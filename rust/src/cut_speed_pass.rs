@@ -6,30 +6,23 @@ use crate::cut_speed;
 use crate::tools;
 use crate::tools::clips::Clips;
 
-// --- S1: the one call ------------------------------------------------------------------------------------------------
-
-/// F3.10 S4 (`same-rate stretches nearer than P.policy.speedGapSeconds merge`): four seconds of
-/// ordinary footage is far enough apart to read as two runs rather than one with a hiccup in it.
+/// F3.10 S4 (`P.policy.speedGapSeconds`): four seconds apart reads as two runs, not one with a hiccup.
 pub const GAP_SECONDS: f64 = 4.0;
 
-/// F3.10 S1 (`the footage total`): the line that tells the model how much there is to save, so
-/// "longer dull stretch → higher rate" has a denominator.
+/// F3.10 S1: tells the model how much there is to save, so "longer dull stretch → higher rate" has a denominator.
 pub const FOOTAGE_HEADER: &str = "FOOTAGE:";
 
-/// F3.10 S4 (`a speed effect over the clip`, ramp `min(1, d/4)`): what a proposed speed asks for at
-/// each edge before F3.3's arithmetic decides whether it can be built.
+/// F3.10 S4: the ramp a proposed speed asks for at each edge, before F3.3 decides whether it can be built.
 pub const PROPOSED_RAMP_SECONDS: f64 = 1.0;
 
-/// F3.10 S3 (`rate ≈ 1? yes → ignored`): how near to 1 a rate has to be to say nothing.
+/// F3.10 S3: how near to 1 a rate has to be to say nothing.
 pub const NEUTRAL_TOLERANCE: f64 = 0.01;
 
-/// F3.10 S1: how much footage the request is about — the clips' own seconds added up, before any
-/// rate shortens them.
+/// F3.10 S1: the clips' own seconds added up, before any rate shortens them.
 pub fn footage_total(clips: &Clips) -> f64 {
     clips.clips().iter().map(|clip| clip.length).sum()
 }
 
-/// One clip's brief line, marked when it carries captions.
 pub fn noted_clip_line(clips: &Clips, n: u32, length: f64) -> String {
     let mut line = cut_captions::clip_line(n, length);
     let captions = clips.captions_of(n).len();
@@ -39,16 +32,13 @@ pub fn noted_clip_line(clips: &Clips, n: u32, length: f64) -> String {
     line
 }
 
-// --- S2/S3: the answer's shape and its three outcomes ----------------------------------------------------------------
-
-/// F3.10 S2 (`tools: set_clip_speed(clip, rate)`): one clip's proposed rate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     pub clip: u32,
     pub rate: f64,
 }
 
-/// What one call came to, in this pass and the decorations'. `Refused` costs no round; only [`Reply::fault`] does.
+/// One call's outcome, here and in the decorations pass; `Refused` costs no round, only [`Reply::fault`] does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Placed(Fx),
@@ -56,7 +46,6 @@ pub enum Answer {
     Refused(String),
 }
 
-/// F3.10 S2/S5: a whole reply.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reply {
     pub effects: Vec<Fx>,
@@ -66,18 +55,15 @@ pub struct Reply {
 
 impl Reply {}
 
-/// F3.10 S3 (`rate ≈ 1?`): is this rate the footage's own speed, so that saying it changes nothing?
 pub fn is_neutral(rate: f64) -> bool {
     (rate - 1.0).abs() < NEUTRAL_TOLERANCE
 }
 
-/// F3.10 S4 (`a speed effect over the clip`): the fades a proposed speed gets.
 pub fn ramp(rate: f64, dur: f64) -> (f64, f64) {
     let asked = PROPOSED_RAMP_SECONDS.min(dur / 4.0);
     cut_speed::ramps(rate, dur, asked, asked)
 }
 
-/// F3.10 S2–S5: the reply turned into effects.
 pub fn place(clips: &Clips, calls: &[Call]) -> Reply {
     let mut reply = place_each(clips, calls, |call| call.clip, place_one);
     reply.effects = merge(&reply.effects);
@@ -93,8 +79,7 @@ fn place_one(batch: &mut Clips, call: &Call) -> Answer {
         Ok(body) => body,
         Err(reason) => return Answer::Refused(reason),
     };
-    // The rate as APPLIED: §3.7 clamps what will not render, and a speed record holding the
-    // asked-for number would promise seconds the render never produces.
+    // The rate as applied: §3.7 clamps what will not render, so the record never promises seconds it cannot give.
     let applied = body
         .get("applied")
         .and_then(|v| v.as_f64())
@@ -116,8 +101,7 @@ fn place_one(batch: &mut Clips, call: &Call) -> Answer {
     })
 }
 
-/// Both passes' walk over a reply: a clip outside the list loses the whole reply, then each call lands by `one`
-/// on a clone of the state, so the caller's clips stay untouched.
+/// Both passes' walk: a clip outside the list loses the whole reply; calls land on a clone of the caller's clips.
 pub fn place_each<C>(
     clips: &Clips,
     calls: &[C],
@@ -151,7 +135,7 @@ pub fn place_each<C>(
     }
 }
 
-/// A tool's answer read as JSON; `Err` is the sentence to refuse the call with.
+/// `Err` is the sentence to refuse the call with.
 pub fn tool_body(answer: &str) -> Result<serde_json::Value, String> {
     let Ok(body) = serde_json::from_str::<serde_json::Value>(answer) else {
         return Err(answer.to_string());
@@ -162,11 +146,7 @@ pub fn tool_body(answer: &str) -> Result<serde_json::Value, String> {
     Ok(body)
 }
 
-// --- S4: same-rate stretches nearer than the gap are one stretch -----------------------------------------------------
-
-/// F3.10 S4 (`same-rate stretches nearer than P.policy.speedGapSeconds merged`): fold runs at ONE
-/// rate that come within [`GAP_SECONDS`] of each other into a single run, taking the later
-/// stretch's fade out.
+/// F3.10 S4: same-rate runs within [`GAP_SECONDS`] fold into one, taking the later one's fade out.
 pub fn merge(fxs: &[Fx]) -> Vec<Fx> {
     let mut speeds: Vec<Fx> = fxs
         .iter()
@@ -192,7 +172,6 @@ pub fn merge(fxs: &[Fx]) -> Vec<Fx> {
         }
     }
 
-    // Everything that was not a speed, in the order it arrived.
     let rest = fxs
         .iter()
         .filter(|fx| !(fx.effect_kind() == Some(crate::cut::EffectKind::Speed) && fx.rate > 0.0))
@@ -201,17 +180,8 @@ pub fn merge(fxs: &[Fx]) -> Vec<Fx> {
     out
 }
 
-// --- S5: what the log says ---------------------------------------------------------------------------------------------
-
-/// F3.10 S5 (`Log ">>> speed: N clip(s) run fast — a of video from b of footage"`): the pass's one line of success,
-/// with an EM dash (U+2014) — verified against `spec/06-effects.md`'s bytes, and unlike F3.9's fallback line, which
-/// spells its break `--`. The two clock times come from [`tools::mm_ss`], which pads: 40 s reads `00:40`, not the
-/// prototype's unpadded `0:40`, because every other status line in this app prints that way.
-///
-/// N counts CLIPS that run fast, judged at each clip's middle through [`cut_speed::rate_at`] — the app's one "what rate
-/// covers this second" rule, so a merged stretch and a lone one are read the same way. The prototype counted the
-/// merged stretches instead, which prints a smaller number than the sentence claims to mean: "2 clip(s) run fast" is
-/// about clips. A clip whose rate came back at 1 (ignored, or refused) is not running fast and is not counted.
+/// F3.10 S5: the pass's success line, em dash (U+2014) as in the spec, clocks padded by [`tools::mm_ss`].
+/// N counts clips running fast at their middle ([`cut_speed::rate_at`]), not merged stretches.
 pub fn runs_fast(clips: &Clips, effects: &[Fx], footage: f64) -> String {
     let merged = merge(effects);
     let mut seconds = 0.0;
@@ -221,7 +191,7 @@ pub fn runs_fast(clips: &Clips, effects: &[Fx], footage: f64) -> String {
         if (rate - 1.0).abs() > NEUTRAL_TOLERANCE {
             fast += 1;
         }
-        // What the clip is worth on screen: its own seconds at the rate covering it.
+        // The clip on screen: its own seconds at the rate covering it.
         seconds += clip.length / cut_speed::applied_rate(rate);
     }
     format!(
@@ -231,14 +201,12 @@ pub fn runs_fast(clips: &Clips, effects: &[Fx], footage: f64) -> String {
     )
 }
 
-/// F3.10 S5 (`"!!! speed: no usable answer — every clip plays at 1"`): the pass gave up after its
-/// one retry, and the cut carries no speeds at all.
+/// F3.10 S5: the pass gave up after its one retry; the cut carries no speeds.
 pub fn no_answer() -> String {
     "!!! speed: no usable answer \u{2014} every clip plays at 1".to_string()
 }
 
-/// F3.10 S5 (`two rounds fail`, with the fault appended and the call put again): what is logged
-/// between the two attempts.
+/// F3.10 S5: what is logged between the two attempts.
 pub fn rejected(problem: &str) -> String {
     format!(">>> speed rejected: {problem}")
 }

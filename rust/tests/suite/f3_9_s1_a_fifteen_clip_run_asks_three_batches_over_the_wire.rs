@@ -1,7 +1,5 @@
-//! F3.9 S1/S2 over a socket, across a whole run: five kept clips go out as ONE batch and fifteen go
-//! out as three, each request asking about its own five and no others. Settings re-read per request:
-//! the second batch dials the address that is in the file when it starts, not the one the first used.
-//! One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide).
+//! F3.9 S1/S2 over a socket, across a whole run: five kept clips go out as one batch and fifteen as three, each asking
+//! about its own five; the settings are re-read per request. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -21,8 +19,7 @@ fn f3_9_s1_a_fifteen_clip_run_asks_three_batches_over_the_wire_and_re_reads_the_
         "P.machine.captionBatch is 5, so fifteen clips are three asks"
     );
 
-    // First server: answers every batch with `finish` and no caption -- a whole answer, not a failure. (§F3.9's
-    // `{clips:[]}` in tool shape: since §3's answer on this item the pass is answered by CALLS.)
+    // First server: every batch answered with `finish` and no caption, a whole answer, not a failure.
     let empty = FakeLlm::start(vec![finish_json()]);
     point_at(&empty.url());
     let first_batch = &all[0..5];
@@ -94,9 +91,7 @@ fn f3_9_s1_a_fifteen_clip_run_asks_three_batches_over_the_wire_and_re_reads_the_
         assert_eq!(fields[4], "llm", "service column: {row}");
         assert_eq!(fields[6], "chat", "kind column: {row}");
         assert_eq!(fields[16], "ok", "outcome column: {row}");
-        // Timed: the wire fields are filled, so the row is the run's own stopwatch (§09 §10 -- how long
-        // until the first byte, and how long on the wire in all). What went out in BYTES is left empty:
-        // the leg measures the seconds and hands the byte count to a caller that counts it.
+        // Timed (§09 §10): the wire fields are filled; the bytes column is left to a caller that counts them.
         assert!(
             !fields[13].is_empty(),
             "first_byte_s filled for a request that really answered: {row}"
@@ -108,7 +103,6 @@ fn f3_9_s1_a_fifteen_clip_run_asks_three_batches_over_the_wire_and_re_reads_the_
     }
 }
 
-/// `cut_captions::batches` behind a name this file reads as §F3.9's S1.
 fn cut_captions_ranges(count: usize) -> Vec<(u32, u32)> {
     naivepost::cut_captions::batches(count)
 }

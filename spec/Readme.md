@@ -1066,15 +1066,15 @@ needed, built in a Debian testing container); both land in `dist/`. Prefer the
 Flatpak where Flatpak exists: the GNOME runtime already carries GTK4, the GTK4
 video sink, GStreamer and an ffmpeg with h264, so nothing is bundled by hand
 and ffmpeg is inside the sandbox. The three servers are not in either; the app
-reaches them over HTTP wherever you run them. The AppImage also expects what
-any desktop has: an icon theme, GL, the X11/Wayland and text libraries. Inside
+reaches them over HTTP wherever you run them. The AppImage carries the Adwaita
+icon theme (every `-symbolic` name the code spells must be in it) and expects
+what any desktop has: GL, the X11/Wayland and text libraries. Inside
 Flatpak the app writes no desktop entry of its own and offers the model no web
 search.
 
 One crate. The pipeline modules in `rust/src` -- transcribe, align, describe, fix, translate,
 the LLM and image clients -- build no widget; the pages are in `rust/src/ui`. They reach it mostly
-for the log (`ui::window::log_line`), and a few modules have a test that fails when their source
-names `gtk4` or a subprocess. No test covers the whole pipeline this way.
+for the log (`ui::window::log_line`).
 
 ## A project on disk
 

@@ -1,12 +1,5 @@
-//! §05-cut#1-screen badge **1** — the preview's picture and the click on it. `spec/inventory/cut.md` §A:
-//! "preview (GtkPicture contain-fit, min height 160, click toggles play)". The panel drew its camera rect,
-//! dim and overlays but showed no frame of the session, and nothing about it was clickable. This proves the
-//! real widgets carry both: a decoded PNG whose intrinsic size is what the program wrote there, and a press
-//! that reaches the transport's own door.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared state
-//! (this window's player, line and recordings), so they run once inside a single `Application::run` and
-//! report through flags the test asserts on — the shape `tests/suite/cut_screen_toolbar_widgets.rs` uses.
+//! §05-cut#1-screen badge 1 — the preview's picture (inventory/cut.md §A: "GtkPicture contain-fit, min height
+//! 160, click toggles play"): a decoded frame at its own size, and a click that reaches the transport.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -20,25 +13,16 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle};
 static RAN_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_CLICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The PNG's own size: the measurement the picture is checked against, so a squashed or missing frame cannot
-/// pass by being merely present.
+/// The PNG's own size, so a squashed or missing frame cannot pass by being merely present.
 const FRAME_W: i32 = 96;
 const FRAME_H: i32 = 54;
 
-/// The folder `build_window` will treat as this window's session: the page asks `startup::session_dir(cwd)`,
-/// so a test that wants its own frames found has to write them where that rule points.
 fn startup_session_dir(root: &std::path::Path) -> std::path::PathBuf {
-    // Same rule the page uses; `session.naivepost` beside the root is its default answer.
     naivepost::startup::session_dir(root)
 }
 
-/// Write one REAL PNG into the frames folder Prepare would have extracted into, named the way
-/// `clock::frame_name` names a frame so `cut_tracks::frame_near` can pick it. A file of junk bytes would
-/// not decode, and the check would then be about a failure rather than about the picture.
-///
-/// The extension is `.jpg`, which is what `frame_paths` lists (Prepare's own stamping rule, `frames.rs` S4:
-/// "‹YYYY-MM-DD_HH-MM-SS.mmm›.jpg"), while the BYTES are a PNG: gdk-pixbuf decodes by content, so the real
-/// image is real without needing a JPEG encoder in this test.
+/// One real PNG, named the way `clock::frame_name` names a frame. The `.jpg` extension is what `frame_paths`
+/// lists; gdk-pixbuf decodes by content, so PNG bytes are fine.
 fn write_frame(tree: &naivepost::layout::Tree, base: &str, second: f64) -> std::path::PathBuf {
     let dir = tree.frames_dir(base);
     std::fs::create_dir_all(&dir).expect("frames folder");
@@ -56,8 +40,6 @@ fn write_frame(tree: &naivepost::layout::Tree, base: &str, second: f64) -> std::
     path
 }
 
-/// A window on the Cut page over a session whose frames exist on disk, cwd pinned to its own temp root so
-/// nothing resolves the project through `rust/`.
 fn cut_page(app: &adw::Application) -> (adw::ApplicationWindow, naivepost::layout::Tree) {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-picture-w-{}", std::process::id()));
@@ -65,13 +47,9 @@ fn cut_page(app: &adw::Application) -> (adw::ApplicationWindow, naivepost::layou
     std::fs::create_dir_all(&root).expect("temp root");
     std::env::set_current_dir(&root).expect("cwd pinned away from rust/");
 
-    // The project the window opens must BE the folder we put frames in: `line_root` (the page's own slot for
-    // its folder) is what `cut_picture::refresh` asks, and it comes from the tree the window was built with.
-    // The window opens over `startup::session_dir(cwd)`, so the session folder is named by that rule rather
-    // than invented here: `line_root` (what `cut_picture::refresh` asks for the folder) comes from it.
+    // The window opens over `startup::session_dir(cwd)`, and `cut_picture::refresh` asks for that folder.
     let session = startup_session_dir(&root);
-    // A `.naivepost` folder is only a tree once its project file exists, and `build_window` fills the
-    // window's folder slot from THAT tree — so the session has to be written before the window opens.
+    // `build_window` fills the folder slot from the tree, which only exists once its project file does.
     let mut seed = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     seed.sources
         .iter_mut()
@@ -82,7 +60,6 @@ fn cut_page(app: &adw::Application) -> (adw::ApplicationWindow, naivepost::layou
         .expect("a .naivepost folder with its file is a project");
 
     let mut model = naivepost::project::load(&session).expect("the session reloads");
-    // Point the footage row at this session so the Cut tab unlocks and the tape is ours.
     model
         .sources
         .iter_mut()
@@ -98,8 +75,6 @@ fn cut_page(app: &adw::Application) -> (adw::ApplicationWindow, naivepost::layou
     (window, tree)
 }
 
-/// S1(a): the picture shows a decoded frame of the second the line stands on, at the PNG's own size, and
-/// never smaller than §A's 160 px floor.
 fn check_the_preview_shows_a_frame(app: &adw::Application) {
     let (window, tree) = cut_page(app);
     let tape = [naivepost::timeline::Recording {
@@ -120,7 +95,6 @@ fn check_the_preview_shows_a_frame(app: &adw::Application) {
     let picture =
         common::find_named(&window, "preview-picture").expect("§A's GtkPicture is on the panel");
     let picture = picture.downcast::<gtk::Picture>().expect("it is a Picture");
-    // Nothing extracted yet: the plate stays empty rather than showing a broken image.
     assert!(
         picture.paintable().is_none(),
         "no frames on disk means no picture, not a broken one"
@@ -131,7 +105,7 @@ fn check_the_preview_shows_a_frame(app: &adw::Application) {
         written.exists(),
         "the frame file the program will list exists"
     );
-    // Stand the line on that second through the page's own door, which is what repaints the frame.
+    // The page's own door repaints the frame.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 10.0 });
     naivepost::ui::cut_picture::refresh(&window);
     settle();
@@ -149,7 +123,6 @@ fn check_the_preview_shows_a_frame(app: &adw::Application) {
         "the picture carries the PNG's own width"
     );
     assert_eq!(shown.intrinsic_height(), FRAME_H, "and its own height");
-    // §A's floor is a number the widget answers with, not one the spec alone asserts.
     let (min_w, min_h) = picture.size_request();
     assert!(
         min_h >= naivepost::ui::cut_picture::PICTURE_MIN_HEIGHT,
@@ -159,7 +132,6 @@ fn check_the_preview_shows_a_frame(app: &adw::Application) {
     RAN_FRAME.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// S1(b): a click on the picture toggles play, through the same door ▶ uses, and a second click pauses.
 fn check_a_click_on_the_picture_toggles_play(app: &adw::Application) {
     let (window, tree) = cut_page(app);
     ui::set_session_recordings(&[naivepost::timeline::Recording {

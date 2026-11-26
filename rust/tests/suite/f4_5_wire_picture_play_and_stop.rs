@@ -1,15 +1,5 @@
-//! F4.5 S1/S6 over a socket: the real `narrate_page` legs driven from a click on the
-//! `narrate-picture` widget, with a fake audio.cpp answering the two HTTP legs (health probe,
-//! TTS speech). This is the wire test the earlier rounds did not have: the rules were pinned in
-//! `narrate_preview_cut.rs`, but nothing drove the page's own `press_preview_picture` /
-//! `press_preview_stop` through a real GTK button with a real server behind it.
-//!
-//! One scenario per binary (process-wide `XDG_CONFIG_HOME` + cwd), the shape F4.4's wire
-//! harness uses. The scenario reuses `speak_tts_wire_harness` (the same fake-audio plumbing)
-//! and points the settings at it, then:
-//!   1. clicks `narrate-picture` → asserts the status says a line is synthesizing or playing;
-//!   2. clicks the transport stop → asserts the status returns ▶ to the step (S6);
-//!   3. asserts the fake saw the health probe and the speech POST the legs made over its socket.
+//! F4.5 S1/S6 over a socket: the page's own `press_preview_picture` / `press_preview_stop` against a real window, with
+//! a fake audio.cpp answering the health probe and the speech POST. One scenario per binary.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,17 +20,11 @@ static RAN_SAW_REQUESTS: AtomicBool = AtomicBool::new(false);
 
 fn run_round(app: &adw::Application) {
     let script = harness::Script::healthy();
-    let fake = harness::FakeAudio::start(script);
+    let fake = harness::fake_audio(script);
     let fixture = harness::fixture("s1s6-play-and-stop");
     harness::point_at(&fake.url());
     harness::point_model_at("index-tts2");
-    // Point the picture and voice players at `/bin/true`: this container has no ffplay, and a
-    // long-lived stub (a `sleep`) is what made this binary sit at 60 s+ inside the parallel suite.
-    // `/bin/true` exits at once, so no player outlives the test. The seam is still the same
-    // three-step precedence (`llm.conf` line → env → default) the app uses in production (§02#1),
-    // so the setting IS the seam, not a test-only hook: the legs still spawn a real child, still
-    // register its pid, still kill it on stop, and still round-trip over the socket with the fake
-    // server for the TTS side.
+    // `/bin/true` players: a long-lived stub kept this binary at 60 s+; the setting is the app's own seam (§02#1).
     unsafe {
         std::env::set_var("NAIVEPOST_PICTURE_PLAYER", "/bin/true");
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
@@ -62,9 +46,7 @@ fn run_round(app: &adw::Application) {
             ..Default::default()
         },
     ];
-    // The play seam reads the CUT off disk (`cut::load`), not the seeded state, so the scenario writes
-    // the files a real session has: the cut, and one footage row whose file exists on disk — without a
-    // recording to cue, S1 answers `no recording covers the start of the cut` and nothing spawns.
+    // The play seam reads the cut off disk, and S1 needs a footage row whose file exists, or nothing spawns.
     naivepost::cut::save(
         &naivepost::cut::Cut {
             segs: segs.clone(),
@@ -83,7 +65,6 @@ fn run_round(app: &adw::Application) {
         ..Default::default()
     };
     naivepost::project::save(&project, fixture.tree.dir()).expect("project written");
-    // F4.6's reference, so the line the preview reaches can be spoken over the socket.
     harness::write_reference(&fixture, b"RIFF fake voice reference");
     let entries = vec![
         Entry {
@@ -124,7 +105,6 @@ fn run_round(app: &adw::Application) {
         .emit_by_name::<()>("clicked", &[]);
     settle();
 
-    // Seed the page with the state it needs to accept a play press.
     ui::set_state(ui::NarrateState {
         entries: entries.clone(),
         segs: segs.clone(),
@@ -153,15 +133,8 @@ fn run_round(app: &adw::Application) {
     ui::refresh(&window);
     settle();
 
-    // S1: drive the page's OWN play seam, the same function the click handler calls, against the
-    // real window. `narrate-picture` is a bare DrawingArea (AGENT.md §07-narrate#1-screen), so a
-    // Button lookup fails; calling the seam is how the other rounds drive the page and it runs the
-    // real legs over the socket.
-    // The seam's RETURN value is what this asserts on, not the status label: the label has two writers,
-    // the seam's own `say` and the preview's tick loop (`tick_loop` -> `stepped_said`), so under a
-    // loaded suite a tick repaints between the press and the read and whatever string is there is
-    // timing-dependent. The returned string is made synchronously from the press's own branch, so a
-    // refusal still fails here and no timer can rewrite it.
+    // S1: the page's own play seam (`narrate-picture` is a bare DrawingArea); its returned sentence is asserted, as
+    // the status label has a second writer, the preview's tick.
     let play_said = ui::narrate_page::press_preview_picture(&window);
     settle();
     assert!(
@@ -172,9 +145,7 @@ fn run_round(app: &adw::Application) {
     );
     RAN_PLAY.store(true, Ordering::SeqCst);
 
-    // S2's "no wav, synthesize" branch asks for the line's take when the preview's tick reaches it, on a worker
-    // (there is no narration switch to keep the lines quiet, §07 §1). Turn the main loop, so the tick runs,
-    // until the fake has been asked to speak, or 20 s pass.
+    // S2: the take is asked on a worker when the preview's tick reaches the line: turn the loop until the fake speaks.
     let mut seen = Vec::new();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while std::time::Instant::now() < until
@@ -186,11 +157,10 @@ fn run_round(app: &adw::Application) {
             glib::MainContext::default().iteration(false);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        seen.extend(fake.drain());
+        seen.extend(fake.rest());
     }
 
-    // S6: the page's OWN stop seam, the same function the transport's ⏹ calls. Same reason as above:
-    // the seam's answer is the observation point, pinned to the const that says whose ▶ it is now.
+    // S6: the page's own stop seam, the one ⏹ calls.
     let stopped_said = ui::narrate_page::press_preview_stop(&window);
     settle();
     assert_eq!(
@@ -200,9 +170,7 @@ fn run_round(app: &adw::Application) {
     );
     RAN_STOP.store(true, Ordering::SeqCst);
 
-    // What the fake saw over the socket: the health probe and the speech POST the legs made for the line
-    // the preview had no take for.
-    seen.extend(fake.drain());
+    seen.extend(fake.rest());
     let paths: Vec<&str> = seen.iter().map(|asked| asked.path.as_str()).collect();
     assert!(
         paths.iter().any(|path| path.ends_with("/health")),

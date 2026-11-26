@@ -1,19 +1,6 @@
-//! F5.5 The `<video>` tag — the two gaps the last round left, pinned against a real session folder on disk.
-//!
-//! `tests/suite/produce_tag_page.rs` pins the walk's shape (bare tag, notes, unwritable page) and
-//! `tests/suite/produce_embed.rs` pins the rules. What neither could catch is what this round fixed in the program:
-//! - **`src=` named an mp4 whatever was rendered.** The walk threw away the video `embed::paths` had already
-//!   resolved for the chosen container and rebuilt the name as `final.mp4`, so an mkv or webm run published a
-//!   page pointing at a file that does not exist.
-//! - **The poster could never happen live.** §F5.6's draw leg writes `publish/thumbnail-plain.png` and its
-//!   print leg writes `publish/thumbnail.png` only from that plain file, so a run whose print pass did not
-//!   happen left the tag with no `poster=` at all even though a picture was on disk.
-//!
-//! Every test here drives `produce_tag_page::build_and_write` — the door `ui::produce_page`'s finish calls
-//! after both halves of ▶ — against a scratch `.naivepost` folder, and reads back the `.html` the program
-//! actually wrote. The poster leg is injected through the seam `build_and_write` already takes (the same
-//! injection `narrate_tts::speak_line` uses for its network legs): the encoder is the program's spawner, and
-//! a test replaces ONLY the spawner, never the work.
+//! F5.5 The `<video>` tag against a real session folder, through `produce_tag_page::build_and_write` (the door the
+//! page's finish calls): `src=` names the container the run wrote, and either thumbnail file becomes the poster. Only
+//! the spawner is replaced, never the work.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -25,7 +12,6 @@ use naivepost::produce_tag_page as tag;
 use naivepost::project::{Codec, Container};
 use naivepost::roles::Language;
 
-/// A project folder of our own: nothing lands in a real project or another test's tree.
 fn tree_in(tag_name: &str) -> (PathBuf, Tree) {
     let dir = std::env::temp_dir().join(format!("np-f55live-{}-{tag_name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -81,7 +67,6 @@ fn write_vtt(tree: &Tree, code: Option<&str>) {
     .unwrap();
 }
 
-/// A PNG the size header a JPEG conversion would accept, written where each pass of §F5.6 puts its picture.
 fn write_png(path: &Path) {
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 64, 36).expect("a surface");
     if let Some(dir) = path.parent() {
@@ -95,8 +80,7 @@ fn write_png(path: &Path) {
     assert!(path.is_file(), "{} exists", path.display());
 }
 
-/// A poster leg that records the argv it was handed and writes the file that argv names last, which is what
-/// makes `page.poster` mean "a jpeg is on disk" rather than "a job was sent".
+/// Records the argv it was handed and writes the file it names last, so `page.poster` means a jpeg is on disk.
 #[derive(Clone, Default)]
 struct Legs {
     calls: Rc<RefCell<Vec<Vec<String>>>>,
@@ -123,7 +107,6 @@ impl Legs {
     }
 }
 
-/// Run the walk through the door the page runs, reading its log into a list a test can search.
 fn run(
     tree: &Tree,
     container: Container,
@@ -148,7 +131,7 @@ fn read_html(tree: &Tree) -> String {
     std::fs::read_to_string(tree.final_html()).expect("the page reads back")
 }
 
-/// The gap: `src=` must name the container the run wrote, because that is the file that exists.
+/// `src=` names the container the run wrote, the file that exists.
 #[test]
 fn f5_5_s1_src_names_the_container_actually_written() {
     for (container, word) in [
@@ -185,8 +168,7 @@ fn f5_5_s1_src_names_the_container_actually_written() {
     );
 }
 
-/// The live poster case: whichever thumbnail file the run left behind becomes the JPEG, and only having
-/// NEITHER counts as no poster.
+/// Whichever thumbnail file the run left becomes the JPEG; only having neither means no poster.
 #[test]
 fn f5_5_s2_poster_made_from_the_picture_on_disk() {
     // (a) the printed picture, which wins when both exist.
@@ -212,7 +194,7 @@ fn f5_5_s2_poster_made_from_the_picture_on_disk() {
         "the tag says so"
     );
 
-    // (b) ONLY the plain draw — the case that used to lose the poster entirely.
+    // (b) Only the plain draw.
     let (_root, tree) = tree_in("poster-plain");
     write_png(&tree.thumbnail_plain_png());
     assert!(
@@ -265,8 +247,7 @@ fn f5_5_s2_poster_made_from_the_picture_on_disk() {
     );
 }
 
-/// §F5.5's track rule, off files on disk: the video's own language first and `default`, everything else
-/// after it without, and only the video's own sidecars counted at all.
+/// §F5.5's track rule: the video's own language first with `default`, then the rest, only its own sidecars counted.
 #[test]
 fn f5_5_s3_tracks_from_disk_own_language_first() {
     let (_root, tree) = tree_in("tracks");
@@ -371,12 +352,9 @@ fn f5_5_s4_the_page_is_the_bare_tag() {
     );
 }
 
-/// JPEG 90 is ffmpeg's `-q:v` ladder rung, and the encoder leg is the program's spawner: this test replaces
-/// only the spawner (the seam `build_and_write` takes) and checks the argv the program built for it, rather
-/// than assuming the conversion happens some other way.
+/// JPEG 90 is ffmpeg's `-q:v` rung, checked on the argv the program built for its spawner.
 #[test]
 fn f5_5_s5_the_poster_argv_is_jpeg_quality_90() {
-    assert_eq!(embed::POSTER_JPEG_QUALITY, 90, "§F5.5 spells the quality");
     let (_root, tree) = tree_in("argv");
     write_png(&tree.thumbnail_png());
     let legs = Legs::default();

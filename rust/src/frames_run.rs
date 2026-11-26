@@ -1,9 +1,5 @@
-//! The frames door: §F1.6's media legs, as [`crate::audio_task`] owns audio.cpp's.
-//!
-//! [`crate::frames`] holds every rule of the pass and takes its legs as closures; nothing there runs a process. This file does: it probes the video's length, sweeps it at
-//! four frames a second through `scdet`, hands the scores to `frames::run`, and runs `frames::extract_plan`'s commands per chunk so the pictures exist before the `.frames` marker says so.
-//!
-//! The row is a DIAL, not a spawned process: its marker program ([`FRAMES_TASK`]) tells [`crate::run_stages::drive_walk`] to call rather than fork, since one row is many ffmpeg calls whose output has to be read.
+//! §F1.6's media legs: probe, scene sweep and extraction for [`crate::frames`]' rules, run as a dial (one row is
+//! many ffmpeg calls whose output must be read).
 
 use std::path::Path;
 
@@ -12,11 +8,9 @@ use crate::project::Project;
 use crate::settings::{self, Paths};
 use crate::{frames, layout, requests, run_stages, subprocess};
 
-/// The marker [`crate::run_stages::drive_walk`] reads as “run this row's frames pass”: the fourth dial kind, beside `AUDIO_TASK`, `VISION_TASK` and `TEXT_TASK`.
 pub const FRAMES_TASK: &str = "naivepost:frames";
 
-/// One footage row per video, each a dial of this module. The index rides along because a frame's name is its second on the FILE's clock (§F1.6 S4),
-/// which needs the offset over the whole session, so the door recomputes the placement and picks this row's entry by position, as [`crate::describe_call::stage`].
+/// One row per video; the index rides along because a frame's name is its second on the file's clock (§F1.6 S4).
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = project
         .sources
@@ -41,7 +35,7 @@ pub fn stage(project: &Project) -> run_stages::Stage {
     }
 }
 
-/// The walk's door for one row: resolve the settings folder and session as the app does, then run the pass. A row naming no source, or whose video is gone, stops naming the missing file (§Failure-is-specific).
+/// A row naming no source, or whose video is gone, stops naming the missing file.
 pub fn run_task(task: &crate::run_stages::Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let paths = settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
@@ -70,7 +64,6 @@ pub fn run_task(task: &crate::run_stages::Task, log: &mut impl FnMut(&str)) -> R
     Ok(())
 }
 
-/// The whole pass for one video: probe, sweep, extract, mark. Returns what [`crate::frames`] recorded; its lines go to `log` here, as `audio_task::transcribe_asr` does.
 pub fn stage_pass(
     tree: &Tree,
     paths: &Paths,
@@ -80,7 +73,6 @@ pub fn stage_pass(
     log: &mut impl FnMut(&str),
 ) -> Result<frames::Outcome, String> {
     let conf = settings::read(paths).unwrap_or_default();
-    // The configured ffmpeg, else the bare name (as `separate_media::program`).
     let ffmpeg = crate::separate_media::program(&conf.ffmpeg);
     let duration = run_stages::probe_duration(&conf.ffmpeg, source_path, log)?;
     let start = clock_start(tree, index);
@@ -88,17 +80,16 @@ pub fn stage_pass(
         .map(|n| n.get())
         .unwrap_or(1);
 
-    // S7: the held pictures, on their own file so a project extracted before the scan existed gets it too.
+    // S7: the held pictures, on their own file so a project extracted before the scan gets it too.
     scan_holds(tree, &ffmpeg, lane, source_path, duration, log)?;
 
-    // S1 first: the marker is the resume marker, and a matching pass owes one sentence and no processes, not even the sweep.
+    // S1 first: a matching marker owes one sentence and no processes, not even the sweep.
     if frames::marker_matches(
         requests::read_frames_marker(tree, lane)?,
         frames::GRID,
         frames::SCENE_THRESHOLD,
     ) {
-        // Already extracted: nothing to say (2026-11-20: one "frames already extracted …, skipping" a recording filled the
-        // log of a resumed 95-recording Prepare).
+        // Already extracted: nothing to say.
         let renamed = rename_session_named(tree, lane, session_zero(tree))?;
         if renamed > 0 {
             log(&format!(
@@ -110,18 +101,17 @@ pub fn stage_pass(
             ..Default::default()
         });
     }
-    // Counts chunks as they are handed over, so the door can print `frames::progress_log`'s string before the ffmpeg calls it stands for; the total is filled in once the seconds are known.
+    // Counted as handed over, so `frames::progress_log`'s line prints before the ffmpeg calls it stands for.
     let next_chunk = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(1));
     let chunk_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(1));
 
-    // S2: the sweep over the WHOLE video. `metadata=print:file=-` puts every frame's score on stdout, which `subprocess::run` hands back; `-f null` throws the pixels away.
+    // S2 over the whole video: `metadata=print:file=-` puts every frame's score on stdout; `-f null` drops the pixels.
     let mut sweep: Vec<String> = vec!["-i".to_string(), source_path.display().to_string()];
     sweep.extend(frames::scene_pass_plan());
     let owned: Vec<&str> = sweep.iter().map(String::as_str).collect();
     let scores = subprocess::run(&ffmpeg, &owned, &mut *log)?;
     // The grid runs to the last picture the sweep saw, not to the end of the sound.
     let duration = frames::picture_end(duration, &frames::parse_scores(&scores));
-    // How many chunks the plan will make, so each progress line can say `i/n` as `frames::run` records it.
     let changes_for_count = frames::scene_changes(
         &frames::parse_scores(&scores),
         frames::SCENE_THRESHOLD,
@@ -158,7 +148,6 @@ pub fn stage_pass(
         cpus,
         &scores,
         |seconds| {
-            // One chunk of the pass: its progress line first, then the extractions it stands for.
             let step = frames::progress_log(
                 next_chunk.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
                 chunk_total.load(std::sync::atomic::Ordering::SeqCst),
@@ -174,8 +163,7 @@ pub fn stage_pass(
     Ok(outcome)
 }
 
-/// This row's first second on the session clock. `fix_transcripts::placement` needs the WHOLE session (leaving one file out slides every other), so it is computed over every
-/// source in project order and this row's entry picked by position. An unreadable project, or a row past its end, starts at zero (§8): inventing an offset would name frames at seconds no camera saw.
+/// Over the whole session (leaving one file out slides every other); unreadable or past the end starts at zero.
 fn clock_start(tree: &Tree, index: usize) -> f64 {
     let Ok(project) = crate::project::load(tree.dir()) else {
         return 0.0;
@@ -192,7 +180,7 @@ fn clock_start(tree: &Tree, index: usize) -> f64 {
     clock.zero + clock.offset(index)
 }
 
-/// The session's zero (the earliest recording's stamp), for turning frame names back into session seconds ([`crate::clock::frame_session_seconds`]); 0 when unreadable or unstamped.
+/// The earliest recording's stamp; 0 when unreadable or unstamped.
 pub fn session_zero(tree: &Tree) -> f64 {
     let Ok(project) = crate::project::load(tree.dir()) else {
         return 0.0;
@@ -205,8 +193,7 @@ pub fn session_zero(tree: &Tree) -> f64 {
     crate::clock::clock(&names).zero
 }
 
-/// A folder an old extraction left with session seconds printed as 1970 dates: renamed in place to real instants (session second plus zero), scaled copies too, so a resumed run does not re-extract.
-/// Answers how many were renamed.
+/// Renames an old extraction's 1970-dated frames (and scaled copies) to real instants; answers how many.
 fn rename_session_named(tree: &Tree, lane: &str, zero: f64) -> Result<usize, String> {
     if zero < crate::clock::SESSION_NAMED_BEFORE {
         return Ok(0);
@@ -219,7 +206,6 @@ fn rename_session_named(tree: &Tree, lane: &str, zero: f64) -> Result<usize, Str
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
-        // The scaled copies are named from their folder's first picture (`describe::scaled_name`).
         let shift = if shift.is_nan() {
             crate::describe_scale::name_base(tree, lane)
         } else {
@@ -245,12 +231,7 @@ fn rename_session_named(tree: &Tree, lane: &str, zero: f64) -> Result<usize, Str
     Ok(renamed)
 }
 
-/// One chunk's frames, extracted for real: `frames::extract_plan`'s command per frame. The bar moves by chunk (S3); the
-/// recording's own line says how many frames it has once they are all in (first rewrite: each worker also said
-/// "N frames extracted (ffmpeg T s)", T being where a one-frame call's output ended, so 0.0 s, beside the real total).
-///
-/// Frames go out on scoped threads bounded by the spec's worker count (one ffmpeg per frame on a 250 ms grid is many short processes). Each thread collects its own log lines, appended in order after the join:
-/// `log` is `&mut dyn FnMut` and cannot cross threads, and interleaved raw lines would read as noise.
+/// Scoped threads bounded by the worker count, each collecting its own lines, appended in order after the join.
 #[allow(clippy::too_many_arguments)]
 fn extract_chunk(
     ffmpeg: &str,
@@ -269,22 +250,19 @@ fn extract_chunk(
     }
     std::fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
     let plans = frames::extract_plan(input, seconds, dir, start);
-    // Pass-level chunks are already `frames::workers` wide; the same clamp inside a chunk keeps a two-frame chunk from spawning twenty threads.
+    // The same clamp inside a chunk keeps a two-frame chunk from spawning twenty threads.
     let threads =
         frames::workers(cpus, seconds.len().max(frames::TINY_JOB_FRAMES + 1)).min(plans.len());
     let mut written = 0usize;
     let mut notes: Vec<String> = Vec::new();
-    // The per-chunk progress goes first, beside this door's own lines about that chunk.
     log(chunk_step);
-    // Every frame's path, the last word of its argv: the file's existence afterwards is the only proof the frame exists.
+    // The file's existence afterwards is the only proof the frame exists.
     let expected: Vec<String> = plans
         .iter()
         .map(|plan| plan.last().cloned().unwrap_or_default())
         .collect();
-    // Scoped so the borrow of `plans` outlives every thread; a failing ffmpeg is carried back as a value.
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        // Chunk (command, expected file) pairs together so a worker knows which file its command should write.
         let pairs: Vec<(&Vec<String>, &String)> = plans.iter().zip(expected.iter()).collect();
         let share = pairs.chunks(pairs.len().div_ceil(threads.max(1)));
         for group in share {
@@ -306,7 +284,7 @@ fn extract_chunk(
                             if Path::new(&out).exists() {
                                 count += 1;
                             } else if near_the_end(plan, end) {
-                                // Past the last picture by under a second (a video stream stopping a frame short of the sweep's last score): said, not failed.
+                                // Past the last picture by under a second: said, not failed.
                                 lines.push(format!(
                                     ">>> [{lane_name}] no picture at the very end ({}) -- skipped",
                                     Path::new(&out)
@@ -351,7 +329,7 @@ fn extract_chunk(
     Ok(written)
 }
 
-/// Whether this extraction asks for a second within the last second of the take (`-ss <s>` against `end`, the take's picture end): the only place a missing picture is the video's short end.
+/// Within the last second of the take: the only place a missing picture is the video's short end.
 fn near_the_end(plan: &[String], end: f64) -> bool {
     plan.iter()
         .position(|arg| arg == "-ss")
@@ -360,9 +338,7 @@ fn near_the_end(plan: &[String], end: f64) -> bool {
         .is_some_and(|second| second + 1.0 >= end)
 }
 
-/// 04 F1.6 S7: scan the recording for visible freezes once, keep them in `holds.tsv` beside its frames, and say so
-/// when it stutters. A file already there, no older than the recording and from the current measure is read, not
-/// made again.
+/// 04 F1.6 S7: visible freezes into `holds.tsv`, said when it stutters; a current file is read, not made again.
 pub fn scan_holds(
     tree: &Tree,
     ffmpeg: &str,
@@ -406,5 +382,4 @@ pub fn scan_holds(
     Ok(holds)
 }
 
-/// The visible freezes of one recording, beside its frames.
 pub const HOLDS_FILE: &str = "holds.tsv";

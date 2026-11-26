@@ -1,5 +1,4 @@
-//! 04 F1.11 (new) "on the recording's own level": the envelope a cut edge or a silence is read from is raised
-//! to the recording's own loud level first, so a quiet recording is judged like a loud one.
+//! 04 F1.11: the envelope a cut edge or silence is read from is raised to the recording's own loud level first.
 
 use naivepost::wave_build;
 
@@ -12,7 +11,7 @@ fn tone(amp: i16, buckets: usize) -> Vec<i16> {
 
 #[test]
 fn f1_11_a_quiet_recording_is_read_on_its_own_level() {
-    // 10-htlc: speech peaking near 800 of 32767, its tails near 150, digital silence between.
+    // Speech peaking near 800 of 32767, its tails near 150, digital silence between.
     let mut quiet = tone(800, 100);
     quiet.extend(tone(150, 20));
     quiet.extend(tone(0, 100));
@@ -35,7 +34,6 @@ fn f1_11_a_quiet_recording_is_read_on_its_own_level() {
     );
     assert_eq!(levelled[150], 0, "silence stays silence");
 
-    // A recording already loud is left exactly as it is.
     let mut loud = tone(30000, 100);
     loud.extend(tone(0, 100));
     assert_eq!(
@@ -44,7 +42,6 @@ fn f1_11_a_quiet_recording_is_read_on_its_own_level() {
     );
     assert_eq!(wave_build::levelled_peaks(&[230, 0, 10]), vec![230, 0, 10]);
 
-    // From stored bytes the same level is reached, only coarser.
     let from_bytes = wave_build::levelled_peaks(&raw);
     assert!(
         from_bytes[0] >= 190 && from_bytes[150] == 0,
@@ -60,7 +57,6 @@ fn f1_11_the_level_is_what_is_said_not_the_room() {
     sparse.extend(tone(4000, 5));
     let levelled = wave_build::levelled_peaks_from_s16(&sparse);
     assert!(levelled[1002] >= 200 && levelled[0] == 0);
-    // And a recording of the room alone is not raised without end.
     assert!(wave_build::level_gain(&[3, 2, 3, 2]) <= wave_build::LEVEL_GAIN_MAX);
     assert_eq!(wave_build::level_gain(&[]), 1.0);
 }

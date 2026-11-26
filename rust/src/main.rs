@@ -9,9 +9,7 @@ use adw::prelude::*;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
 
-    // GTK's own `--help` only prints after a display opens, and this program is routinely started
-    // in a container that has none, so the two modes are answered here instead: before any display
-    // is asked for, and on stdout with exit 0.
+    // Answered before a display opens: GTK's own `--help` needs one, and containers often have none.
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "naivepost — a cut-and-narrate editor for sessions already recorded.\n\
@@ -48,9 +46,7 @@ fn main() -> ExitCode {
 
     let app = adw::Application::builder()
         .application_id(naivepost::ui::APP_ID)
-        // HANDLES_OPEN is what lets a double-click reach `connect_open` at all: without the flag
-        // gio treats a file argument as an error and refuses to start. The desktop hands over
-        // `*.naivepost` folders because of the MIME package settings::install_mime_package writes.
+        // Without HANDLES_OPEN gio refuses a file argument, and a double-clicked `*.naivepost` never opens.
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     app.connect_activate(|app| naivepost::ui::launch::open_at_start(app, &[]));
@@ -61,8 +57,7 @@ fn main() -> ExitCode {
     app.run_with_args::<String>(&[]).into()
 }
 
-// The launch itself lives in [`naivepost::ui::launch`] (F0.6): which project to open, what to leave
-// remembered for the next start, and §7's desktop registration.
+// The launch itself is [`naivepost::ui::launch`] (F0.6).
 fn parse_snapshot(
     args: &[String],
 ) -> Result<(String, PathBuf, PathBuf, naivepost::snapshot_ready::ShotOn), String> {

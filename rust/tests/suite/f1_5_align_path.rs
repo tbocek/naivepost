@@ -1,20 +1,6 @@
-//! F1.5 Forced alignment — the two things only the ▶ path can show (spec/04-prepare.md §F1.5).
-//!
-//! `tests/suite/align.rs` proves [`naivepost::align`]'s rules with closures and no socket, including S1's
-//! refusal text and S6's arithmetic. What a rule test cannot see is the door in front of it
-//! (`audio_task::transcribe_source`, reached only through `run_stages::drive_walk`): a configured
-//! aligner the box does not declare used to fail the WHOLE speech stage, and every sentence the
-//! aligner itself produces (S1's picker line, the halving line, S6's bare-seconds warning) used to be
-//! dropped on the floor with the `Outcome`. Both are the round trip below.
-//!
-//! This file is self-contained rather than a submodule of `tests/common`: the scene scaffolding in
-//! `tests/suite/f1_3_run_path.rs` is ~700 lines of that file's own diarizer ladder, ASR chunk arms and stub
-//! shapes, and sharing it would mean restructuring a green suite for a file that needs one recording,
-//! three endpoints and two stub tools. The env and the working folder are process-wide, so every walk
-//! here runs under `ENV`, one at a time, the same rule that file follows.
+//! F1.5 Forced alignment (§04-prepare §F1.5): what only the ▶ path through `audio_task::transcribe_source` can
+//! show. Env and working folder are process-wide, so every walk runs under `ENV`, one at a time.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,71 +15,43 @@ use naivepost::run_stages;
 use naivepost::services;
 use naivepost::settings::{self, Conf, Paths};
 
-/// The lane of both scenes: the stem of the recording's name, which names the decoded audio and every
-/// sidecar (§F1.3 stores under it).
+/// The stem of the recording's name, which names the decoded audio and every sidecar.
 const LANE: &str = "talk";
-/// The recording row's path, relative to the session folder like every stored path.
 const RECORDING: &str = "sources/talk.wav";
 
-/// The aligner this scene's box declares for `task: align`. Naming an id of our own rather than
-/// `services::ALIGN_PREFERENCE` keeps the preference out of the story: what puts an id on the wire here
-/// is the role, nothing else.
+/// An id of our own rather than `services::ALIGN_PREFERENCE`, so only the role puts it on the wire.
 const DECLARED_ALIGNER: &str = "wav2vec-align";
-/// The id a test types into the settings box that the box does NOT serve. §F1.5 S1's whole point.
+/// Typed into the settings box, and NOT served by the box (§F1.5 S1).
 const REFUSED_ALIGNER: &str = "mms-aligner";
 
-/// The env and the working folder belong to the PROCESS and cargo runs these tests as threads.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// One scene: a session folder, a settings folder whose conf names this scene's fake and stub tools,
-/// and the answers this scene's fake gives. Every switch lives on the scene and is read off the port the
-/// request arrived on — a process-wide switch would let another test's walk be answered with this
-/// scene's refusal and send the suite flaky under `just test`'s thread count.
-// than by a test, so nothing here calls it; `port` is used to key the fake.
+/// One scene: session and settings folders, and its fake's answer switches (per scene, so tests run in parallel).
 struct Scene {
     root: PathBuf,
-    /// This scene's fake address, as the conf holds it: §F1.5 S1's line names the server that refused,
-    /// so a test has to know which one that is.
+    /// As the conf holds it: §F1.5 S1's line names the server that refused.
     url: String,
-    seen: Arc<Mutex<Vec<Seen>>>,
+    fake: common::Fake,
     fakes: SceneFakes,
 }
 
-/// What one request looked like.
-#[derive(Debug, Clone)]
-struct Seen {
-    line: String,
-    body: String,
-}
-
-/// One scene's answer state, shared with its fake's threads through the port-keyed registry.
-/// `align_model` is held here as well as in the conf because the fake's model list has to agree with
-/// what the settings box says: the box is the thing a test is arming, and `align::aligners` compares
-/// it against the list.
+/// One scene's answer state, shared with its fake's threads; `align_model` must agree with the settings box.
 #[derive(Default, Clone)]
 struct SceneFakes {
-    /// The id the settings box names, as the fake read it off the scene that made it.
     align_model: Arc<std::sync::Mutex<String>>,
     /// Answer each aligner window with its word in the first second: what S6 measures as bare.
     words_in_first_second: Arc<std::sync::Mutex<bool>>,
-    /// Refuse the first ask to the first-listed aligner of every window, so S3's halving line and S1's
-    /// picker line are produced by the walk rather than asserted about a closure.
+    /// Refuse the first ask to the first-listed aligner of every window (S3's halving line, S1's picker line).
     align_refuses_first: Arc<std::sync::Mutex<bool>>,
-    /// Asks that went to the first-listed aligner, so only its FIRST is refused.
+    /// Asks that went to the first-listed aligner, so only its first is refused.
     refuser_asks: Arc<AtomicUsize>,
     windows: Arc<AtomicUsize>,
     pieces: Arc<AtomicUsize>,
 }
 
-/// One scene's fake, keyed by its loopback port: which scene a request came from decides what answers
-/// it, and that is what keeps these tests order-free.
-static SCENES: Mutex<Vec<(u16, SceneFakes)>> = Mutex::new(Vec::new());
-
 impl Scene {
-    /// Lay out one scene: `duration` is what the ffprobe stub answers (so it IS the take's length as far
-    /// as the program can know), `silences` what the silencedetect stub prints, and `align_model` goes
-    /// into the settings box, which is the thing §F1.5 S1 is about.
+    /// `duration` is what the ffprobe stub answers, `silences` what silencedetect prints.
     fn new(duration: &str, silences: &[(f64, f64)], align_model: &str) -> Self {
         let root = temp_dir_tagged(&format!(
             "f15-align-{}-{}",
@@ -103,19 +61,20 @@ impl Scene {
         let session = naivepost::startup::session_dir(&root);
         std::fs::create_dir_all(session.join("sources")).expect("the sources folder");
         std::fs::write(session.join(RECORDING), b"wav-bytes").expect("the recording");
-        // The conf gets the ROOTS: `settings::paths_from` appends the `naivepost` folder itself, so
-        // handing it `cfg/naivepost` would read a default conf off the real `$HOME`.
+        // The conf gets the roots: `settings::paths_from` appends `naivepost`, and `cfg/naivepost` would read
+        // a default conf off the real `$HOME`.
         let paths = Paths {
             config_dir: root.join("cfg/naivepost"),
             data_dir: root.join("data/naivepost"),
         };
-        let (url, port, seen) = fake_audio();
         let fakes = SceneFakes::default();
         *fakes.align_model.lock().expect("the arms lock") = align_model.to_string();
-        SCENES
-            .lock()
-            .expect("the scene lock")
-            .push((port, fakes.clone()));
+        let arms = fakes.clone();
+        let fake = common::Fake::answering(move |seen| {
+            let (code, payload) = route(&arms, &seen.path, &seen.body);
+            common::Reply::status(code, payload)
+        });
+        let (url, port) = (fake.url(), fake.port());
         let tools = stubs(
             &format!("{}-{}", std::process::id(), port),
             duration,
@@ -129,19 +88,16 @@ impl Scene {
         Scene {
             root,
             url,
-            seen,
+            fake,
             fakes,
         }
     }
 
-    /// Make this scene's box declare `REFUSED_ALIGNER` instead of the configured id.
-    /// Lay out a scene whose settings box names an aligner its model list does NOT declare — §F1.5 S1's
-    /// refusal. Everything else is `new`'s 40 s take with its one late silence.
+    /// The settings box names an aligner its model list does not declare (§F1.5 S1).
     fn new_refusing(align_model: &str) -> Self {
         Scene::new("40.0", SILENCES, align_model)
     }
 
-    /// Answer every aligner window with its word placed at 0.2 s of the window.
     fn aligner_places_everything_at_the_start(&self) {
         *self
             .fakes
@@ -150,8 +106,7 @@ impl Scene {
             .expect("the arms lock") = true;
     }
 
-    /// Refuse the first-listed aligner's every ask with an out-of-memory answer, so the picker walks on
-    /// to the next one and S1's picker line is produced by the walk rather than asserted about a closure.
+    /// Refuse the first-listed aligner's every ask with out-of-memory, so the picker walks on.
     fn aligner_has_no_room_once(&self) {
         *self
             .fakes
@@ -160,8 +115,7 @@ impl Scene {
             .expect("the arms lock") = true;
     }
 
-    /// The project file: one recording row with SPEAKS ONLY ticked, which is what makes the walk have a
-    /// speech task at all (`prepare_run` answers NONE when nothing is ticked).
+    /// One recording row with speaks only ticked: without it the walk has no speech task.
     fn project(&self) {
         naivepost::project::save(
             &Project {
@@ -187,7 +141,6 @@ impl Scene {
         Tree::new(naivepost::startup::session_dir(&self.root)).expect("the session tree")
     }
 
-    /// Point the process at this scene exactly as the app resolves both.
     fn enter(&self) {
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", self.root.join("data"));
@@ -200,9 +153,7 @@ impl Scene {
         std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("back to the crate folder");
     }
 
-    /// Write `turns.json` and tick the diarizer's resume marker, so the walk asks about alignment and
-    /// not about who spoke. This item is not about the diarizer's ladder; `tests/suite/f1_3_run_path.rs`
-    /// walks that, and a scene here that tripped it would fail for a reason this file is not about.
+    /// Write `turns.json` and tick the diarizer's resume marker, so the walk asks only about alignment.
     fn skip_diarization(&self) {
         naivepost::requests::write_turns(
             &self.tree(),
@@ -216,7 +167,6 @@ impl Scene {
         .expect("turns.json");
     }
 
-    /// The speech stage only: frames, describe and fix belong to other items.
     fn stages(&self) -> Vec<run_stages::Stage> {
         let project = naivepost::project::load(&naivepost::startup::session_dir(&self.root))
             .expect("the project");
@@ -226,8 +176,7 @@ impl Scene {
             .collect()
     }
 
-    /// Walk the speech stage, with no expectation about how it ended: S1's ending IS the thing a test
-    /// names, so `say_outcome` puts the walk's own verdict in the log either way.
+    /// No expectation about how it ended: `say_outcome` logs the walk's verdict either way.
     fn walk(&self) -> Vec<String> {
         let mut queue = naivepost::runqueue::Queue::new();
         let mut procs = Subprocesses::default();
@@ -246,19 +195,15 @@ impl Scene {
         log
     }
 
-    /// Every `POST /v1/tasks/run` this fake answered.
-    fn tasks(&self) -> Vec<Seen> {
-        self.seen
-            .lock()
-            .expect("the record lock")
-            .iter()
-            .filter(|seen| seen.line.contains("/v1/tasks/run"))
-            .cloned()
+    fn tasks(&self) -> Vec<common::Seen> {
+        self.fake
+            .seen()
+            .into_iter()
+            .filter(|seen| seen.line().contains("/v1/tasks/run"))
             .collect()
     }
 }
 
-/// Lay out, walk and leave a scene under the one guard the env needs.
 fn walk(scene: &Scene) -> Vec<String> {
     let _guard = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     scene.enter();
@@ -269,17 +214,9 @@ fn walk(scene: &Scene) -> Vec<String> {
     log
 }
 
-/// §F1.5 S1 through the real door: an aligner named in the settings box that the server does not
-/// declare for alignment is NOT replaced by one it does declare. The pass says why, names the server
-/// that refused, asks the declared aligner nothing, and carries on to the end with the ASR's times.
-///
-/// Before this rule was wired, the `Err` from `align::aligners` was propagated with `?` and the whole
-/// speech stage died with it — and the url handed to `align::not_served` was `""`, so the line that
-/// did get printed named no server at all.
 #[test]
 fn f1_5_s1_a_configured_aligner_that_is_not_served_skips_alignment_and_carries_on() {
-    // The box names `mms-aligner`; the fake declares `wav2vec-align` for `align`, because that is all
-    // a real box can declare -- the refused id is the one that is NOT on its list.
+    // The fake declares only `wav2vec-align`: the refused id is the one not on its list.
     let scene = Scene::new_refusing(REFUSED_ALIGNER);
     let log = walk(&scene);
 
@@ -293,7 +230,6 @@ fn f1_5_s1_a_configured_aligner_that_is_not_served_skips_alignment_and_carries_o
         )),
         "{line}"
     );
-    // The server is named by the address the conf holds, not left blank.
     assert!(
         line.contains(&scene.url),
         "{line} names no server -- the refusal must say which box"
@@ -306,7 +242,6 @@ fn f1_5_s1_a_configured_aligner_that_is_not_served_skips_alignment_and_carries_o
         ),
         "the line is S1's sentence, whole"
     );
-    // The id is not replaced: the declared aligner was never asked.
     assert!(
         !scene
             .tasks()
@@ -319,8 +254,7 @@ fn f1_5_s1_a_configured_aligner_that_is_not_served_skips_alignment_and_carries_o
             .map(|seen| &seen.body)
             .collect::<Vec<_>>()
     );
-    // And the run is not a failure: the ASR's times stand, so `words.json` is there and the segments
-    // were written. `Align::None` answers S4's `Quiet`, so no alignment warning is logged either.
+    // Not a failure: the ASR's times stand; `Align::None` answers S4's `Quiet`, so no alignment warning.
     assert!(
         !log.iter().any(|line| line.contains("speech failed")),
         "a skipped aligner is a working setup, not a failed stage: {log:?}"
@@ -340,15 +274,8 @@ fn f1_5_s1_a_configured_aligner_that_is_not_served_skips_alignment_and_carries_o
     );
 }
 
-/// §F1.5 S6 through the real door: the warning about voiced seconds with no word over them lives in
-/// the aligner's `Outcome`, and the door used to throw that `Outcome` away, so the one visible sign
-/// that the times are wrong never reached a run's log.
-///
-/// The numbers, from `align::BARE_WARN` 10 s and `align::BARE_SHARE` 0.08: the take is 40 s, silent
-/// 34.0-40.0, so voiced is 34 s and the share bound is 0.08 × 34 = 2.72 s. The fake answers each
-/// window's word at 0.2 s into that window, and the windows S2 makes are the ASR's own chunks
-/// (0.0-20.0, 20.0-40.0), so the word covers 0.2±0.25 s and 19.7-20.2 s and everything from 0.45 to
-/// 19.7 and from 20.25 to 34.0 is bare — about 33 s of 34.
+/// `align::BARE_WARN` 10 s, `align::BARE_SHARE` 0.08: voiced is 34 s of 40, bound 2.72 s. Each window's word sits at
+/// 0.2 s of the ASR's own chunks (0-20, 20-40), so about 33 s of 34 is bare.
 #[test]
 fn f1_5_s6_the_bare_voiced_seconds_warning_reaches_the_run() {
     let scene = Scene::new("40.0", SILENCES, DECLARED_ALIGNER);
@@ -364,7 +291,6 @@ fn f1_5_s6_the_bare_voiced_seconds_warning_reaches_the_run() {
         line.contains("the times are wrong, and the cut will drop that footage"),
         "{line}"
     );
-    // Both bounds hold in the numbers printed: N ≥ 10 and N ≥ 8 % of M.
     let (bare, spoken) = align_bare_and_spoken(line);
     assert!(
         align::bare_warns(bare as f64, spoken as f64),
@@ -376,14 +302,9 @@ fn f1_5_s6_the_bare_voiced_seconds_warning_reaches_the_run() {
     );
 }
 
-/// §F1.5 S1's other sentence, through the real door: the box names no aligner, the fake declares two,
-/// and the first of the two (sorted by name, `aaa-refuser` first) refuses every window for want of
-/// room while the second answers. `align::picked_log` says exactly that, and until this round its line
-/// — like S6's — was thrown away with the `Outcome` the door was discarding.
+/// The box names no aligner; the fake declares two and the first by name refuses every window for want of room.
 #[test]
 fn f1_5_s1_the_pickers_line_reaches_the_run_when_the_first_aligner_refuses() {
-    // An empty box: the fake then declares two aligners and `align::aligners` sorts them by name, so
-    // `aaa-refuser` is the one tried first and is the one that has no room.
     let scene = Scene::new("40.0", SILENCES, "");
     scene.aligner_has_no_room_once();
     let log = walk(&scene);
@@ -397,20 +318,18 @@ fn f1_5_s1_the_pickers_line_reaches_the_run_when_the_first_aligner_refuses() {
         &format!(">>> align: {DECLARED_ALIGNER} answers where {FIRST_TRIED_ALIGNER} does not -- using it for the rest of the run"),
         "the line names which one answered and which did not"
     );
-    // The refusal that made it a walk is said too, in front of the line that resolves it.
     assert!(
         log.iter()
             .any(|line| line.contains(FIRST_TRIED_ALIGNER) && line.contains("align:")),
         "the refusing aligner was not named: {log:?}"
     );
-    // And the walk was not a failure despite the first aligner refusing every window.
     assert!(
         scene.tree().words_aligned_json(LANE).exists(),
         "the second aligner served: {log:?}"
     );
 }
 
-/// The two numbers out of S6's printed sentence, which is `!!! align: N s of the M s spoken ...`.
+/// The two numbers out of S6's sentence `!!! align: N s of the M s spoken ...`.
 fn align_bare_and_spoken(line: &str) -> (u64, u64) {
     let rest = line.split("!!! align: ").nth(1).expect("the prefix");
     let mut parts = rest.split(" s of the ");
@@ -432,20 +351,13 @@ fn align_bare_and_spoken(line: &str) -> (u64, u64) {
     (bare, spoken)
 }
 
-/// The aligner the fake declares first by name, i.e. the first `align::aligners` asks when the settings
-/// box names none, because the list is sorted by name after `services::ALIGN_PREFERENCE`. It is the one
-/// that answers `CUDA out of memory`, so the picker has to walk on to `DECLARED_ALIGNER` — which is the
-/// case `align::picked_log` announces, and why this name must sort BEFORE it ("aaa" < "wav2vec").
+/// Answers `CUDA out of memory`; must sort before `DECLARED_ALIGNER` so it is the one `align::aligners` asks first.
 const FIRST_TRIED_ALIGNER: &str = "aaa-refuser";
 
-/// The stub tools. `ffprobe` answers `duration`; `ffmpeg` logs every argv into `argv.log`, prints the
-/// silencedetect pairs on STDERR where the real tool prints them, and answers an aligner clip's cut
-/// with a `silence_end:` line whose number is that cut's START — see [`aligner_cut_start`]. Otherwise it
-/// creates its last argument from its first input; a stub that only succeeded would let a cut that made
-/// nothing count as work.
+/// `ffprobe` answers `duration`; `ffmpeg` logs its argv, prints the silencedetect pairs on stderr, answers an
+/// aligner cut with `silence_end:` at the cut's start, and otherwise creates its last argument.
 fn stubs(tag: &str, duration: &str, silences: &[(f64, f64)]) -> PathBuf {
-    // A DISTINCT folder per call: a shared tag would have the next scene's `remove_dir_all` delete the
-    // stubs a previous scene's conf still names.
+    // A distinct folder per call: the next scene's `remove_dir_all` would delete stubs a conf still names.
     let dir = temp_dir_tagged(&format!("np-f15-tools-{tag}"));
     let probe = dir.join("ffprobe");
     common::write_script(&probe, format!("#!/bin/sh\necho \"{duration}\"\n"))
@@ -457,9 +369,7 @@ fn stubs(tag: &str, duration: &str, silences: &[(f64, f64)]) -> PathBuf {
         })
         .collect();
     let ffmpeg = dir.join("ffmpeg");
-    // The decode's output is a REAL (silent) wav rather than a copy of the input: this stub has no audio
-    // to decode, and §F1.11's envelope reader parses `voice16k.wav` for real, so placeholder bytes would
-    // stop the row with "not a RIFF/WAVE file" before any aligner was asked.
+    // A real (silent) wav: §F1.11's envelope reader parses `voice16k.wav`, so placeholder bytes would stop the row.
     std::fs::write(
         dir.join("silence.wav"),
         crate::common::silent_wav_bytes(20.0),
@@ -481,91 +391,14 @@ fn stubs(tag: &str, duration: &str, silences: &[(f64, f64)]) -> PathBuf {
     dir
 }
 
-/// The fake audio.cpp: §1's three management/task endpoints, answered per path, and every task answer
-/// chosen from the arms of the scene the request arrived on.
-fn fake_audio() -> (String, u16, Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let recorder = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let recorder = recorder.clone();
-            std::thread::spawn(move || {
-                if let Some(row) = serve(stream, port) {
-                    if let Ok(mut held) = recorder.lock() {
-                        held.push(row);
-                    }
-                }
-            });
-        }
-    });
-    (format!("http://127.0.0.1:{port}"), port, seen)
-}
-
-fn serve(mut stream: TcpStream, port: u16) -> Option<Seen> {
-    let mut reader = std::io::BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let request_line = line.trim_end().to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = String::from_utf8_lossy(&body).into_owned();
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let (code, payload) = route(port, &path, &text);
-    let framed = format!(
-        "HTTP/1.1 {code} Whatever\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(Seen {
-        line: request_line,
-        body: text,
-    })
-}
-
-/// Which reply a request gets. The task kinds are told apart by the model id their envelope names — the
-/// envelope §5 fixes has no task field, so the id is the only thing on the wire that says which job was
-/// asked, and the fake serves exactly one id per job.
-fn route(port: u16, path: &str, body: &str) -> (u16, String) {
-    // Which job this envelope asks for is decided by the model id it names, so the ids have to be told
-    // apart before anything answers: `wav2vec-align` and `aaa-refuser` are both aligners, and a request
-    // naming either is an alignment ask whatever else the body happens to contain.
+/// Which reply a request gets: the task kind is told by the model id, the only thing on the wire that names the job.
+fn route(fakes: &SceneFakes, path: &str, body: &str) -> (u16, String) {
     if path.contains("/v1/models") {
         let aligner = DECLARED_ALIGNER;
-        let configured = scene_fakes(port)
-            .map(|fakes| fakes.align_model.lock().expect("the arms lock").clone())
-            .unwrap_or_default();
+        let configured = fakes.align_model.lock().expect("the arms lock").clone();
         let _ = &aligner;
-        // A box with TWO aligners whenever none is configured, so the picker has a list to walk. Neither
-        // is `services::ALIGN_PREFERENCE`, which would sort first and leave the refuser last of all.
-        // The list the picker walks: both aligners only when the box named none (S1's unnamed case);
-        // when it named one, the list holds that declared id alone so the OTHER cannot be asked for it.
+        // Both aligners only when the box named none (neither is `services::ALIGN_PREFERENCE`, which sorts first);
+        // a named one alone otherwise, so the other cannot be asked for it.
         let extra = if configured.is_empty() {
             format!(",{{\"id\":\"{FIRST_TRIED_ALIGNER}\",\"task\":\"align\"}}")
         } else {
@@ -586,20 +419,14 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
     if !path.contains("/v1/tasks/run") {
         return (404, "{\"error\":\"no such thing\"}".to_string());
     }
-    let fakes = scene_fakes(port).expect("every request arrives at a scene that registered itself");
     if body.contains(services::DIAR_MODEL) {
-        // Two voices, both longer than `diarize::ANCHOR_MIN_SECONDS` and inside the smallest rung's
-        // window, which is the shape every rung of the ladder plans. `skip_diarization` normally means
-        // this answer is never reached.
+        // Two voices, both longer than `diarize::ANCHOR_MIN_SECONDS`; `skip_diarization` normally skips this.
         return (200, diar_two_voices());
     }
     if body.contains(DECLARED_ALIGNER) || body.contains(FIRST_TRIED_ALIGNER) {
-        // Every window is asked about the same clip name and the take has one trim, so the aligner's own
-        // ask counter is what says which window this is; `align::ask_span` adds the window's start to the
-        // seconds the answer names.
+        // Every window asks about the same clip name, so the counter says which window this is.
         let window = fakes.windows.fetch_add(1, Ordering::SeqCst);
-        // The first-listed aligner has no room for its first ask, so the picker walks on to the other and
-        // S1's picker line is said by the walk. Refusing every ask would leave no answer at all.
+        // Only the first ask is refused: refusing every ask would leave no answer at all.
         if *fakes.align_refuses_first.lock().expect("the arms lock")
             && body.contains(FIRST_TRIED_ALIGNER)
             && fakes.refuser_asks.fetch_add(1, Ordering::SeqCst) == 0
@@ -614,25 +441,13 @@ fn route(port: u16, path: &str, body: &str) -> (u16, String) {
             ),
         );
     }
-    // The ASR: two words a piece, timed in the piece's own seconds, which `asr::shift` then moves.
     (
         200,
         asr_words(fakes.pieces.fetch_add(1, Ordering::SeqCst) % 2),
     )
 }
 
-fn scene_fakes(port: u16) -> Option<SceneFakes> {
-    SCENES
-        .lock()
-        .expect("the scene lock")
-        .iter()
-        .find(|(each, _)| *each == port)
-        .map(|(_, fakes)| fakes.clone())
-}
-
-/// One ASR piece's answer. Two words per piece, two seconds per piece, so a 40 s take is two pieces
-/// (`asr::chunk_limit` gives 60 s to the qwen3 family the fake declares) and their word counts line up
-/// with the text the aligner is then asked to place.
+/// Two words and two seconds per piece; a 40 s take is two pieces (`asr::chunk_limit` gives qwen3 60 s).
 fn asr_words(piece: usize) -> String {
     let base = piece * 2;
     format!(
@@ -643,10 +458,7 @@ fn asr_words(piece: usize) -> String {
     )
 }
 
-/// An aligner's answer for one window, in that window's OWN seconds (`align::ask_span` adds the
-/// window's start afterwards, and every window here is 20 s of the take). Armed by
-/// `aligner_places_everything_at_the_start`, the word sits at 0.2-0.4 s of the clip; otherwise it
-/// spans the clip, which is what makes a walk that is NOT about S6 measure no bare seconds at all.
+/// In the window's own seconds: at 0.2-0.4 s when armed `bare`, otherwise spanning the clip (no bare seconds).
 fn aligner_words(bare: bool, window: usize) -> String {
     let from = (window % 2) as f64 * 20.0;
     if bare {
@@ -674,6 +486,5 @@ fn diar_two_voices() -> String {
     )
 }
 
-/// The silences both scenes are stated against, kept as one constant so the tests' comments and the
-/// stub they feed cannot drift apart: 34 s of 40 voiced, so `align::BARE_SHARE` 0.08 asks for 2.72 s.
+/// 34 s of 40 voiced, so `align::BARE_SHARE` 0.08 asks for 2.72 s.
 const SILENCES: &[(f64, f64)] = &[(34.0, 40.0)];

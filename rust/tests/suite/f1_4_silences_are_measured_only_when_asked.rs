@@ -1,13 +1,10 @@
-//! §F1.4 S2 / §F1.5 S2 (2026-11-22, review Prepare #11): a recording's quiet stretches are measured by silencedetect
-//! only when the speech recogniser or the aligner asks for them, once for both. A recording whose words are already on
-//! disk asks neither, so a second ▶ Prepare reads no recording through silencedetect. First rewrite: every recording
-//! was measured on every ▶.
+//! §F1.4 S2 / §F1.5 S2: quiet stretches are measured only when the recogniser or the aligner asks, once for both,
+//! so a second ▶ Prepare over words already on disk reads no recording through silencedetect.
 
 use std::os::unix::fs::PermissionsExt;
 
 use naivepost::audio_task::QuietStretches;
 
-/// A stand-in for ffmpeg that writes one line to `ran` each time it is started and reports no silence.
 fn counting_ffmpeg(dir: &std::path::Path, ran: &std::path::Path) -> String {
     let script = dir.join("ffmpeg");
     std::fs::write(

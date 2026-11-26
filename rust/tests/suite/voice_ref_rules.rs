@@ -1,9 +1,5 @@
-//! F4.6 Choose the voice and build the reference — `spec/07-narrate.md`, S1–S5 as plain rules.
-//!
-//! Each step's branch is asserted here without a display: what a picked voice resolves to, what the
-//! automatic pick may take from diarized turns, what ffmpeg is asked for, which wav header the speech
-//! server can read, and when the built reference is thrown away. The page's own wire is proven in
-//! `voice_ref_wire_widgets.rs`.
+//! F4.6 Choose the voice and build the reference (07-narrate), S1–S5 as plain rules without a display; the
+//! page's wire is in `voice_ref_wire_widgets.rs`.
 
 use naivepost::narrate_data;
 use naivepost::narrate_screen::CAPTIONS;
@@ -14,8 +10,6 @@ use crate::common;
 fn files(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
 }
-
-// --- S1: the three kinds of answer, and the two refusals -------------------------------------
 
 #[test]
 fn f4_6_s1_captions_only_speaks_nothing_and_reports_the_switch() {
@@ -33,7 +27,6 @@ fn f4_6_s1_captions_only_speaks_nothing_and_reports_the_switch() {
 
 #[test]
 fn f4_6_s1_an_untagged_narrator_names_the_prepare_step() {
-    // Two slots have recordings; a third was remembered from an older project.
     let choice = voice_ref::pick_voice("narrator3", 2, &files(&[]), "/voices");
     let VoiceChoice::Refused(why) = choice else {
         panic!("an untagged slot must refuse, got {choice:?}");
@@ -106,7 +99,7 @@ fn f4_6_s1_narrator_slot_ids_parse_and_a_file_name_does_not() {
     );
     assert_eq!(naivepost::narrate_rules::narrator_slot("narratorX"), None);
     assert_eq!(naivepost::narrate_rules::narrator_slot("warm.wav"), None);
-    // Slot 0 is not a slot the picker offers, so it refuses rather than choosing nothing.
+    // Slot 0 is not a slot the picker offers.
     assert!(matches!(
         voice_ref::pick_voice("narrator0", 2, &files(&[]), "/v"),
         VoiceChoice::Refused(_)
@@ -115,8 +108,7 @@ fn f4_6_s1_narrator_slot_ids_parse_and_a_file_name_does_not() {
 
 #[test]
 fn f4_6_s1_switching_keeps_the_synthesized_audio_of_the_old_voice() {
-    // The switch keeps what was synthesized because the KEY carries the voice: the same line under two
-    // voices lands on two different cache paths, so neither overwrites the other and both stay playable.
+    // The key carries the voice, so the same line under two voices lands on two cache paths.
     use naivepost::narration::{tts_key, Entry};
     let entry = Entry {
         s: 0.0,
@@ -133,7 +125,6 @@ fn f4_6_s1_switching_keeps_the_synthesized_audio_of_the_old_voice() {
         before, after,
         "the voice is inside the key, so a new voice cannot clobber the old take"
     );
-    // And the sample cache is keyed the same way by name.
     let root = std::env::temp_dir().join(format!("np-f46-key-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("session.naivepost")).expect("session");
@@ -149,11 +140,9 @@ fn f4_6_s1_switching_keeps_the_synthesized_audio_of_the_old_voice() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// --- S2: hand-picked wins; otherwise the floors, the gap, the cap ---------------------------
-
 #[test]
 fn f4_6_s2_hand_picked_takes_win_without_diarization() {
-    // No turns at all: a hand-picked take still builds, because S2 says the takes win outright.
+    // No turns at all: S2's takes win outright.
     let (count, span) = (
         Words::flat(0, None).counter(),
         Words::flat(0, None).spanner(),
@@ -167,7 +156,7 @@ fn f4_6_s2_hand_picked_takes_win_without_diarization() {
         }]),
         "hand-picked takes need no diarization and no cap"
     );
-    // Even one far past the wanted length: the cap is the AUTOMATIC pick's, not the person's.
+    // The cap is the automatic pick's, not the person's.
     let long = voice_ref::plan_reference(&[(0.0, 90.0)], &[], &count, &span, 1);
     match long {
         ReferencePlan::HandPicked(pieces) => {
@@ -180,7 +169,7 @@ fn f4_6_s2_hand_picked_takes_win_without_diarization() {
 #[test]
 fn f4_6_s2_automatic_pick_respects_the_five_second_floor_the_two_second_gap_and_1_5_words_per_second(
 ) {
-    // P.eng.refMinTakeSeconds 5.0: a 4 s spoken span is too short, a 6 s one passes.
+    // P.eng.refMinTakeSeconds 5.0.
     let words = Words::flat(40, Some((0.0, 4.0)));
     let short =
         voice_ref::plan_reference(&[], &[(0.0, 4.0, 1)], &words.counter(), &words.spanner(), 1);
@@ -201,7 +190,7 @@ fn f4_6_s2_automatic_pick_respects_the_five_second_floor_the_two_second_gap_and_
         "a solo turn over the floor with enough words is taken whole"
     );
 
-    // Other-speaker clearance 2 s: somebody else talking within 2 s of the window disqualifies it...
+    // Other-speaker clearance 2 s.
     let crowded = voice_ref::plan_reference(
         &[],
         &[(0.0, 6.0, 1), (7.0, 9.0, 2)],
@@ -214,7 +203,6 @@ fn f4_6_s2_automatic_pick_respects_the_five_second_floor_the_two_second_gap_and_
         ReferencePlan::Unavailable(voice_ref::NO_CLEAN_STRETCH.to_string()),
         "1 s of clearance is inside the 2 s the spec asks for, so the stretch is not solo"
     );
-    // ...while 2 s exactly clears it.
     let clear = voice_ref::plan_reference(
         &[],
         &[(0.0, 6.0, 1), (8.0, 9.0, 2)],
@@ -231,8 +219,7 @@ fn f4_6_s2_automatic_pick_respects_the_five_second_floor_the_two_second_gap_and_
         "at exactly REF_PAD_SECONDS the neighbour is outside the window's guard"
     );
 
-    // P.eng.refMinWordsPerSecond 1.5: 6 s needs 9 words; 8 is too sparse to clone from — but §6 drops a
-    // thin take only when that leaves SOME candidate, so with nothing else on offer the thin one is kept.
+    // P.eng.refMinWordsPerSecond 1.5: 6 s needs 9 words, but §6 drops a thin take only when another is left.
     let thin = Words::flat(8, Some((0.0, 6.0)));
     let sparse =
         voice_ref::plan_reference(&[], &[(0.0, 6.0, 1)], &thin.counter(), &thin.spanner(), 1);
@@ -256,7 +243,7 @@ fn f4_6_s2_automatic_pick_respects_the_five_second_floor_the_two_second_gap_and_
 
 #[test]
 fn f4_6_s2_the_pick_stops_at_fourteen_seconds_and_three_pieces() {
-    // Four long solo turns: the cap is REF_TAKE_MAX 3 pieces, and the wanted length is 14 s.
+    // REF_TAKE_MAX 3 pieces, wanted length 14 s.
     let turns = [
         (0.0, 8.0, 1u32),
         (20.0, 28.0, 1),
@@ -285,7 +272,6 @@ fn f4_6_s2_the_pick_stops_at_fourteen_seconds_and_three_pieces() {
         14.0,
         "P.machine.refWantSeconds spells 14, shared with the status line's 'plenty' mark"
     );
-    // Returned in playing order, not in longest-first order.
     let mut sorted = pieces.clone();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
     assert_eq!(
@@ -315,7 +301,6 @@ fn f4_6_s2_no_diarization_is_said_as_run_prepare_or_pick_by_hand() {
 
 #[test]
 fn f4_6_s2_no_clean_solo_stretch_is_said() {
-    // Diarization exists; every turn fails a floor.
     let turns = [(0.0, 2.0, 1u32), (3.0, 4.0, 2)];
     let words = Words::flat(100, None);
     let plan = voice_ref::plan_reference(&[], &turns, &words.counter(), &words.spanner(), 1);
@@ -326,10 +311,7 @@ fn f4_6_s2_no_clean_solo_stretch_is_said() {
     );
 }
 
-// --- S2's ranking: words said, length only as the tie-break (§07-narrate §4's reference line) ----------
-
-/// §07-narrate#4-parameters-used — P.eng.refPadSeconds is read by the solo test itself: a neighbour 1.9 s
-/// away sits inside the pad and disqualifies the stretch, while one at exactly 2.0 s does not.
+/// §07-narrate §4: P.eng.refPadSeconds is read by the solo test itself.
 #[test]
 fn sec_07_narrate_4_parameters_used_ref_pad_seconds_guards_the_solo_window() {
     assert_eq!(
@@ -337,7 +319,6 @@ fn sec_07_narrate_4_parameters_used_ref_pad_seconds_guards_the_solo_window() {
         2.0,
         "P.eng.refPadSeconds spells 2"
     );
-    // 1.9 s of clearance: inside the pad, so nobody can say the window is solo.
     let words = Words::flat(30, Some((0.0, 6.0)));
     let crowded = voice_ref::plan_reference(
         &[],
@@ -351,7 +332,6 @@ fn sec_07_narrate_4_parameters_used_ref_pad_seconds_guards_the_solo_window() {
         ReferencePlan::Unavailable(voice_ref::NO_CLEAN_STRETCH.to_string()),
         "1.9 s is inside P.eng.refPadSeconds, so the take would carry the other speaker's edge"
     );
-    // Exactly 2.0 s: outside it, and the same turn is usable.
     let clear = voice_ref::plan_reference(
         &[],
         &[(0.0, 6.0, 1u32), (8.0, 9.0, 2)],
@@ -369,17 +349,11 @@ fn sec_07_narrate_4_parameters_used_ref_pad_seconds_guards_the_solo_window() {
     );
 }
 
-/// §07-narrate#4-parameters-used — the automatic ranking goes by the WORDS said in each solo stretch, with
-/// that stretch's own length breaking a tie. Both candidates here clear `refMinWordsPerSecond`, so the floor
-/// cannot be what decides between them.
+/// §07-narrate §4: both candidates clear `refMinWordsPerSecond`, so the floor cannot decide between them.
 #[test]
 fn sec_07_narrate_4_parameters_used_ref_ranking_is_words_said_with_length_as_tie_break() {
-    // A 6 s turn with 30 words against an 8 s turn with 15: both are dense enough (8 s needs 12), but the
-    // shorter one says twice as much, so it is the FIRST piece taken. The answer is re-sorted into time
-    // order before it comes back (§F4.6's cut reads forwards), so what proves the ranking here is which of
-    // the two a cap of ONE keeps — the same rule, seen where the order cannot hide it.
+    // 30 words in 6 s against 15 in 8 s: the answer comes back in time order, so a cap of one shows the ranking.
     let turns = [(0.0, 8.0, 1u32), (20.0, 26.0, 1)];
-    // The denser turn is the SHORT one: words decide, and each stretch keeps its own span.
     let words = Words::flat(15, None);
     let counter = words.per_turn(&[(20.0, 30)]);
     let plan = voice_ref::plan_reference(&[], &turns, &counter, &words.spanner(), 1);
@@ -392,8 +366,7 @@ fn sec_07_narrate_4_parameters_used_ref_ranking_is_words_said_with_length_as_tie
         "neither turn reaches P.machine.refWantSeconds alone, so both are offered: {pieces:?}"
     );
     let wanted = voice_ref::REF_WANT_SECONDS;
-    // Both stretches are longer than the wanted length on their own, so whichever ranks FIRST is the only
-    // piece the loop takes: the stop happens before a second piece can be offered.
+    // Each stretch alone passes the wanted length, so the first ranked is the only piece taken.
     let dense_span = |from: f64, until: f64| Some((from, until));
     let counter = Words::flat(15, None).per_turn(&[(wanted + 20.0, 30)]);
     let capped = voice_ref::plan_reference(
@@ -413,10 +386,7 @@ fn sec_07_narrate_4_parameters_used_ref_ranking_is_words_said_with_length_as_tie
          the wanted length keeps"
     );
 
-    // Equal word counts fall back to length, and the tie is proved by what a stop at the wanted length
-    // KEEPS: three solo turns all saying 27 words — an 18 s one that alone passes P.machine.refWantSeconds,
-    // a 6 s one that would win if length were still the ranking, and a 14 s one. If the short turn ranked
-    // first it would be the only piece taken; instead the 18 s turn does.
+    // Three turns of 27 words: 18 s (alone passes P.machine.refWantSeconds), 6 s and 14 s; the 18 s one is taken.
     let words = Words::flat(27, None);
     let tied = voice_ref::plan_reference(
         &[],
@@ -435,8 +405,6 @@ fn sec_07_narrate_4_parameters_used_ref_ranking_is_words_said_with_length_as_tie
          needed to reach the wanted length"
     );
 }
-
-// --- S3: the level-and-shift leg, the header rule, the rename ------------------------------------------
 
 #[test]
 fn f4_6_s3_the_base_is_leveled_to_minus_16_lufs_and_written_mono_48k() {
@@ -473,7 +441,6 @@ fn f4_6_s3_the_pitch_shift_keeps_the_formants() {
         joined.contains("rubberband=") && joined.contains("formant=preserved"),
         "formants preserved: a shift is a different speaker, not the same one transposed: {joined}"
     );
-    // +3 semitones is 2^(3/12) ~= 1.189207.
     assert!(
         joined.contains("pitch=1.189207"),
         "the slider's semitones become rubberband's linear ratio: {joined}"
@@ -492,7 +459,6 @@ fn f4_6_s3_a_header_the_server_cannot_read_needs_re_cut_and_is_named() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
 
-    // A plain PCM wav at 48 kHz: readable as it stands.
     let plain = dir.join("plain.wav");
     std::fs::write(&plain, wav_bytes(1 /*PCM*/, 48_000)).expect("write plain");
     assert_eq!(voice_ref::wav_header(&plain), Some((1, 48_000)));
@@ -501,7 +467,6 @@ fn f4_6_s3_a_header_the_server_cannot_read_needs_re_cut_and_is_named() {
         "48 kHz PCM is exactly what the server reads"
     );
 
-    // WAVE_FORMAT_EXTENSIBLE (0xFFFE): refused.
     let ext = dir.join("ext.wav");
     std::fs::write(&ext, wav_bytes(0xFFFE, 48_000)).expect("write extensible");
     assert!(
@@ -509,7 +474,7 @@ fn f4_6_s3_a_header_the_server_cannot_read_needs_re_cut_and_is_named() {
         "the extensible tag is the one the server chokes on"
     );
 
-    // Above 48 kHz: also refused, because ffmpeg wrote the extensible header for it.
+    // Above 48 kHz: ffmpeg writes the extensible header for it.
     let hi = dir.join("hi.wav");
     std::fs::write(&hi, wav_bytes(1, 96_000)).expect("write high rate");
     assert!(voice_ref::needs_re_cut(&hi), "96 kHz is over the ceiling");
@@ -548,7 +513,6 @@ fn f4_6_s3_a_ref_without_a_base_is_renamed_to_the_base() {
         "and it moved rather than being copied"
     );
 
-    // Nothing to do when the base is already there, or when neither file exists.
     assert_eq!(
         voice_ref::adopt_existing_reference(&tree),
         None,
@@ -565,16 +529,14 @@ fn f4_6_s3_a_ref_without_a_base_is_renamed_to_the_base() {
 
 #[test]
 fn f4_6_s3_the_build_runs_the_configured_binary_and_names_it_when_it_fails() {
-    // The seam is the configured ffmpeg path: point it at a script that records its argv and writes
-    // a real wav, then check the program actually ran it and landed both files.
+    // The seam is the configured ffmpeg path.
     let root = std::env::temp_dir().join(format!("np-f46-leg-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("session.naivepost/narrate")).expect("narrate/");
     let tree = naivepost::layout::Tree::new(root.join("session.naivepost")).expect("tree");
     let fake = root.join("fake-ffmpeg.sh");
     let log = root.join("argv.log");
-    // A script that records argv and writes whatever output path was passed last, which is how both
-    // ffmpeg passes end here.
+    // Records argv and writes the last argument, which is how both ffmpeg passes end.
     common::write_script(
         &fake,
         format!(
@@ -616,7 +578,6 @@ fn f4_6_s3_the_build_runs_the_configured_binary_and_names_it_when_it_fails() {
         "the pitch pass really ran: {argv}"
     );
 
-    // A missing binary is named, not swallowed.
     let err = voice_ref::build(&tree, "/nonexistent/take.wav", "/definitely/not/here", 0.0)
         .expect_err("a program that is not there must fail");
     assert!(
@@ -625,8 +586,6 @@ fn f4_6_s3_the_build_runs_the_configured_binary_and_names_it_when_it_fails() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
-
-// --- S4: the take floor, the merge, the invalidation ---------------------------------------
 
 #[test]
 fn f4_6_s4_a_take_needs_0_4_seconds_and_says_the_length_it_got() {
@@ -660,7 +619,7 @@ fn f4_6_s4_changing_takes_pitch_or_voice_drops_the_shifted_reference() {
     std::fs::write(&base, b"base").expect("base");
     std::fs::write(&served, b"served").expect("served");
 
-    // Pitch: only the shifted copy goes; the base survives to be re-shifted.
+    // Pitch: the base survives to be re-shifted.
     assert_eq!(
         voice_ref::invalidate_for_change(&tree, voice_ref::Changed::Pitch),
         1,
@@ -682,7 +641,6 @@ fn f4_6_s4_changing_takes_pitch_or_voice_drops_the_shifted_reference() {
 
     std::fs::write(&base, b"base").expect("base again");
     std::fs::write(&served, b"served").expect("served again");
-    // Voice: same rule as takes -- the base came from something else entirely.
     assert_eq!(
         voice_ref::invalidate_for_change(&tree, voice_ref::Changed::Voice),
         2,
@@ -690,8 +648,6 @@ fn f4_6_s4_changing_takes_pitch_or_voice_drops_the_shifted_reference() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
-
-// --- S5: the sample cache is keyed by voice and text --------------------------------------
 
 #[test]
 fn f4_6_s5_the_sample_is_cached_per_voice_and_text() {
@@ -732,8 +688,7 @@ fn f4_6_s5_the_sample_is_cached_per_voice_and_text() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A minimal RIFF/WAVE header with the given format tag and sample rate, plus a data chunk. Only the
-/// header matters to these tests; the payload is filler.
+/// Only the header matters to these tests; the payload is filler.
 fn wav_bytes(format_tag: u16, rate: u32) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     out.extend_from_slice(b"RIFF");
@@ -753,14 +708,10 @@ fn wav_bytes(format_tag: u16, rate: u32) -> Vec<u8> {
     out
 }
 
-// --- S1/S2/S3 as the program runs them: recut_for_voice ------------------------------------
-
-/// Write a fake ffmpeg that records every call's argv and writes its last argument, and point a
-/// settings file at it. Returns (script, argv log).
+/// Also points a settings file at it. Returns (script, argv log).
 fn fake_ffmpeg(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let script = dir.join("fake-ffmpeg.sh");
     let log = dir.join("argv.log");
-    // A script that records argv and writes whatever output path was passed last.
     common::write_script(
         &script,
         format!(
@@ -777,16 +728,14 @@ fn fake_ffmpeg(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf
     (script, log)
 }
 
-/// The session folder a fake ffmpeg was built for: the fake lives INSIDE the session so one
-/// `remove_dir_all` of the root takes the script, its argv log, the recording and the reference with
-/// it. The session itself is `root/session.naivepost`.
+/// The fake lives inside the session root, so one `remove_dir_all` takes everything with it.
 pub fn recut_root(tag: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("np-f46-recut-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("session.naivepost")).expect("session folder");
     root
 }
-/// turns and transcript words S2 reads. `tagged` decides whether the project names a recording at all.
+/// `tagged` decides whether the project names a recording at all.
 fn recut_session(
     root: &std::path::Path,
     tagged: bool,
@@ -794,8 +743,7 @@ fn recut_session(
 ) -> (naivepost::layout::Tree, String) {
     let session = root.join("session.naivepost");
     std::fs::create_dir_all(&session).expect("session folder");
-    // The recording lives OUTSIDE the project on purpose: a project path is `project:` + root-relative
-    // and the source here is a recording on the machine, so the test uses an absolute temp path.
+    // Outside the project on purpose: the source is a recording on the machine, so an absolute path.
     let take = root.join("narrator-mic.wav");
     std::fs::write(&take, wav_bytes(1, 48_000)).expect("the recording the reference is cut from");
     let tree = naivepost::layout::Tree::new(&session).expect("tree");
@@ -829,8 +777,7 @@ fn recut_session(
     (tree, source)
 }
 
-/// What a word source answers about one window: how many words fall inside it, and what span those words
-/// actually occupy (`None` = the diarizer guessed over silence).
+/// Words inside a window and the span they occupy (`None` = the diarizer guessed over silence).
 #[derive(Clone, Copy)]
 struct Words {
     count: usize,
@@ -838,23 +785,19 @@ struct Words {
 }
 
 impl Words {
-    /// Every window answers the same pair — enough for a rule test that only cares about one turn.
     const fn flat(count: usize, span: Option<(f64, f64)>) -> Self {
         Self { count, span }
     }
 
-    /// The counter half of the pair `plan_reference` is given.
     fn counter(self) -> impl Fn(f64, f64) -> usize {
         move |_, _| self.count
     }
 
-    /// The narrowing half. See [`Words::counter`].
     fn spanner(self) -> impl Fn(f64, f64) -> Option<(f64, f64)> {
         move |from, until| self.span.or(Some((from, until)))
     }
 
-    /// A source whose answer depends on which window is asked about: `(turn, count)` pairs, matched on the
-    // turn's own start, so a ranking test can say which stretch said more.
+    /// `(turn start, count)` pairs, so a ranking test can say which stretch said more.
     fn per_turn(self, answers: &[(f64, usize)]) -> impl Fn(f64, f64) -> usize {
         let answers: Vec<(f64, usize)> = answers.to_vec();
         move |from, _until| {
@@ -867,7 +810,6 @@ impl Words {
     }
 }
 
-/// 6 s per line at 10 words clears P.eng.refMinWordsPerSecond (1.5) by a wide margin.
 const WORDS_PER_LINE: usize = 10;
 
 fn words_for_window(from: f64, until: f64) -> usize {
@@ -875,8 +817,7 @@ fn words_for_window(from: f64, until: f64) -> usize {
     (seconds * WORDS_PER_LINE as f64) as usize
 }
 
-/// The recut tests' narrowing answer: the diarizer's turn stands as spoken, words filling it edge to
-/// edge. Those tests are about which turns are chosen and how they are cut, not about the narrowing.
+/// The diarizer's turn as spoken, filled edge to edge with words.
 fn full_span(from: f64, until: f64) -> Option<(f64, f64)> {
     Some((from, until))
 }
@@ -909,7 +850,7 @@ fn f4_6_s1_s3_the_missing_reference_is_cut_from_the_recorded_seconds() {
     );
 
     let argv = std::fs::read_to_string(&log).expect("argv recorded");
-    // The fake recorded one argument per line, so a call is read by joining with spaces first.
+    // The fake recorded one argument per line.
     let joined = argv.replace('\n', " ");
     assert!(
         joined.contains("-ss 0.000 -to 6.000"),
@@ -948,8 +889,7 @@ fn f4_6_s1_an_untagged_narrator_is_answered_with_s2s_own_sentence_and_no_file_is
     let root = recut_root("untagged");
     let (tree, _source) = recut_session(&root, false, true);
     let (script, log) = fake_ffmpeg(&root);
-    // The scenario's project has NO narrator-1 source at all: nothing was tagged, so the build cannot
-    // name a recording and answers S2's own sentence.
+    // Nothing was tagged narrator 1, so the build answers S2's own sentence.
     assert_eq!(
         naivepost::narrate_data::read_voice(&tree),
         naivepost::narrate_data::OWN_VOICE,
@@ -1030,9 +970,7 @@ fn f4_6_s3_a_lone_voice_ref_wav_is_adopted_as_the_base_before_anything_is_cut() 
         "the rename is said, so the log shows the history was kept: {:?}",
         built.said
     );
-    // The base is now the levelled one (the fake wrote 'x'), so the old file is gone from `served`'s
-    // old place only by the rename -- and the base it became is what the level pass overwrote. The
-    // point S3 makes is that a lone ref is never silently discarded: it is named and moved first.
+    // S3: a lone ref is never silently discarded; it is moved to the base first.
     assert!(built.base.exists() && built.served.exists());
     let _ = std::fs::remove_dir_all(tree.dir());
     let _ = std::fs::remove_file(&script);
@@ -1063,15 +1001,8 @@ fn f4_6_s4_the_build_shifts_the_base_at_the_pitch_the_project_holds() {
     let _ = std::fs::remove_file(&script);
 }
 
-// --- S1 / §A.7: which voice the take band is drawn for ---------------------------------------
-//
-// The band's own lane geometry has a widget test (`sec_07_narrate_1_screen_widgets`); what lives here is
-// the QUESTION behind it — does this voice have anything to select from — because that question is answered
-// from the project, not from `voice_ref_base.wav`: §F4.6 S4 deletes the built reference on every take,
-// pitch or voice change, so a rule keyed to that file hides the band on the very ＋ press that made a take.
-
-/// A session with one narrator-1 row pointing at `take`, and no built reference anywhere: the state right
-/// after Prepare tagged a recording and before any line was spoken.
+/// Right after Prepare tagged a recording. The band asks the project, not `voice_ref_base.wav`, which §F4.6 S4
+/// deletes on every take, pitch or voice change.
 fn band_session(root: &std::path::Path, take: &std::path::Path) -> naivepost::layout::Tree {
     let session = root.join("session.naivepost");
     std::fs::create_dir_all(&session).expect("session folder");
@@ -1098,22 +1029,21 @@ fn f4_6_s1_the_take_band_shows_only_for_a_voice_with_a_recording_captions_and_a_
     let tree = band_session(&root, &take);
     let project = naivepost::project::load(tree.dir()).expect("the project the test wrote");
 
-    // Captions speak nothing, so there is nothing to drag a take out of, whatever is on disk.
+    // Captions speak nothing, so there is nothing to drag a take out of.
     assert!(
         !naivepost::narrate_band_face::recording_exists(&tree, &project, CAPTIONS),
         "captions-only gets no take band (§A.7)"
     );
-    // An empty voice id is the same choice spelled differently (the picker stores "" for captions).
+    // The picker stores "" for captions.
     assert!(
         !naivepost::narrate_band_face::recording_exists(&tree, &project, ""),
         "an unset voice is captions, so no band"
     );
-    // A voices-folder id whose file went away: §S1's "voice X is no longer in DIR", asked of the folder.
     assert!(
         !naivepost::narrate_band_face::recording_exists(&tree, &project, "gone"),
         "a voices-folder id with no .wav in the folder has no recording to draw"
     );
-    // The tagged row exists but its file does not: still no band, which is §A.7's "with a recording".
+    // The row exists but its file does not: §A.7's "with a recording".
     let missing_root = root.join("elsewhere");
     std::fs::create_dir_all(&missing_root).expect("folder");
     let missing = band_session(&missing_root, &missing_root.join("vanished.wav"));
@@ -1122,7 +1052,6 @@ fn f4_6_s1_the_take_band_shows_only_for_a_voice_with_a_recording_captions_and_a_
         !naivepost::narrate_band_face::recording_exists(&missing, &missing_project, "narrator1"),
         "a tagged row whose file is gone answers 'no recording', not 'empty band'"
     );
-    // And the same slot WITH its file is the positive case the next test measures.
     assert!(
         naivepost::narrate_band_face::recording_exists(&tree, &project, "narrator1"),
         "the slot Prepare tagged, with its file on disk, is exactly §A.7's case for showing the band"
@@ -1137,16 +1066,12 @@ fn f4_6_s1_the_take_band_shows_only_for_a_voice_with_a_recording_spans_the_recor
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scratch folder");
     let take = root.join("narrator-mic.wav");
-    // 30 s of 8 kHz mono PCM: a real header and real sample count, so the seconds come from the file.
+    // A real header and sample count, so the seconds come from the file.
     naivepost::snapshot::write_silence_wav(&take, 8_000, 30 * 8_000).expect("the recording");
     let tree = band_session(&root, &take);
     let project = naivepost::project::load(tree.dir()).expect("the project the test wrote");
-    // No built reference at all: S4 has not run, and §F4.6 S4 would delete it again anyway, so the band
-    // must measure the RECORDING rather than answer None because `narrate/` is empty.
-    // The session folder first: `band_seconds` asks `ui::narrate_band::recording_seconds()` before it looks
-    // at anything it is handed, and that door reads the RUNNING program's session (`startup::session_dir`
-    // off the cwd), which a unit test cannot stand up — an earlier round's snapshot leaves a 45 s reference
-    // in `rust/session.naivepost/`, and here it would be read as this test's own.
+    // `band_seconds` first asks the running session (`startup::session_dir` off the cwd), where a snapshot may
+    // have left a 45 s reference, so that file is removed first.
     let session = std::env::current_dir().unwrap().join("session.naivepost");
     let reference = (naivepost::layout::Tree::new(&session).expect("the program's session folder"))
         .voice_ref_base_wav();
@@ -1155,15 +1080,13 @@ fn f4_6_s1_the_take_band_shows_only_for_a_voice_with_a_recording_spans_the_recor
         naivepost::voice_ref::wav_header(&reference).is_none(),
         "this run has no built reference, which is the state being tested"
     );
-    // The band's own seconds, asked the way the painter asks them: `band_seconds` is given the tree and
-    // project explicitly, so it cannot pick up a reference left in another test's scratch folder.
+    // Given the tree and project explicitly, so no other test's reference is picked up.
     let seconds = naivepost::narrate_band_face::band_seconds(&tree, &project, "narrator1")
         .expect("the recording itself sizes the band");
     assert!(
         (seconds - 30.0).abs() < 0.5,
         "the band spans the recording's own 30 s, got {seconds}"
     );
-    // Captions still get nothing, even with a recording sitting under the slot.
     assert!(
         naivepost::narrate_band_face::band_seconds(&tree, &project, CAPTIONS).is_none(),
         "captions have no band to size"
@@ -1171,10 +1094,7 @@ fn f4_6_s1_the_take_band_shows_only_for_a_voice_with_a_recording_spans_the_recor
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// §F4.6 S2/S3 with the narrator on several recordings: the take band shows them all, end to end, so the hand
-/// picks lie in more than one file, and each piece of the reference is cut from the recording its take is in, in
-/// the order the recordings were made. The first rewrite read the takes of the one recording the flow was handed,
-/// so picks made anywhere else were silently left out of the voice.
+/// §F4.6 S2/S3: each piece of the reference is cut from the recording its take is in, oldest recording first.
 #[test]
 fn f4_6_s3_hand_picked_takes_are_cut_from_each_narrator_recording_they_lie_in() {
     let root = recut_root("several");
@@ -1185,7 +1105,7 @@ fn f4_6_s3_hand_picked_takes_are_cut_from_each_narrator_recording_they_lie_in() 
         std::fs::write(session.join("sources").join(name), wav_bytes(1, 48_000)).unwrap();
     }
     let mut project = naivepost::project::Project::default();
-    // Listed newest first, the way the user's project lists them: the reference still plays oldest first.
+    // Listed newest first, as the user's project lists them.
     for name in ["2026-10-25 10-05-00.wav", "2026-10-25 10-00-00.wav"] {
         project.sources.push(naivepost::project::Source {
             path: format!("project:sources/{name}"),

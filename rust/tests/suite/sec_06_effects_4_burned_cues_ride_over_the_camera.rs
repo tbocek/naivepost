@@ -1,7 +1,5 @@
-//! §06-effects#4-render (`Text/Image: composited after the camera and burned subtitles`) and 08 F5.2 S5 (`filter
-//! graph of §4 + burned subtitles`): the picture is framed by the camera first, then the burned cues are printed on
-//! the finished frame, then the titles and images over them. First rewrite: `subtitles=` ran before the camera, so a
-//! zoom magnified the cues with the picture and a close-up cropped them off the bottom of the frame.
+//! §06-effects#4-render and 08 F5.2 S5: the camera frames the picture first, then burned cues are printed on the
+//! finished frame, then titles and images over them, so a zoom never magnifies or crops the cues.
 
 use naivepost::cut::Fx;
 use naivepost::produce_render as render;
@@ -64,8 +62,7 @@ fn sec_06_effects_4_render_the_burned_cues_come_after_the_camera_in_the_chain() 
     }
 }
 
-/// Through ffmpeg, the graph the encode hands it: a cue at the bottom of a black clip under a close-up on the
-/// middle is still in the finished frame (cropped away, it left no light pixel at all).
+/// Through ffmpeg: a bottom cue under a close-up on the middle is still in the finished frame.
 #[test]
 fn sec_06_effects_4_render_a_close_up_does_not_crop_the_burned_cue_away() {
     let scratch = common::temp_root("burned-pixels");
@@ -100,7 +97,7 @@ fn sec_06_effects_4_render_a_close_up_does_not_crop_the_burned_cue_away() {
         lit > 200,
         "the cue is printed on the finished frame ({lit} light pixels)"
     );
-    // And at the bottom, where the cue stands, not magnified up into the picture's middle.
+    // At the bottom where the cue stands, not magnified into the middle.
     let top_half = out.stdout[..640 * 180]
         .iter()
         .filter(|level| **level > 160)

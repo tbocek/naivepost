@@ -1,11 +1,5 @@
-//! 04 F1.17 (new): choppy video made smooth. A recording whose visible freezes can be filled in ([`crate::holds`]) is sent
-//! to the frame-interpolation service named under Settings · Video; the service takes the repeated frames out
-//! and fills the holes with RIFE, and the result's pictures replace the ones in the project's copy of the
-//! recording. Its sound, its length and its name stay, so nothing made from it has to be made again.
-//!
-//! The service is the one at `llm/deblur` (job API): `POST api/jobs` `{name,size,mode:"rife",settings:{fps}}`,
-//! `PUT api/jobs/<id>/upload?offset=N` in slices, `GET api/jobs/<id>` until `state` is `done`,
-//! `GET api/jobs/<id>/download`, `DELETE api/jobs/<id>`.
+//! 04 F1.17: a recording with fillable freezes goes to the frame-interpolation service (Settings · Video),
+//! whose RIFE pictures replace the project copy's; its sound, length and name stay.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -18,15 +12,12 @@ use crate::{settings, subprocess};
 pub const SMOOTH_TASK: &str = "naivepost:smooth";
 /// How much of a file goes up in one request (the service's own page sends 16 MiB).
 pub const UPLOAD_SLICE: u64 = 16 << 20;
-/// How often the job is asked how far it is.
 pub const POLL: Duration = Duration::from_secs(5);
-/// Where a recording is kept as it was before its pictures were replaced, inside `sources/`.
+/// Inside `sources/`: a recording as it was before its pictures were replaced.
 pub const BEFORE_DIR: &str = ".before-smooth";
 /// Beside a recording's frames: the size and time of the file that was smoothed, so it is not sent again.
 pub const DONE_MARKER: &str = ".smoothed";
 
-/// The stage: one row per footage recording, planned only when a video server is set. A row whose recording
-/// smoothing cannot help does nothing and says nothing.
 pub fn stage(project: &crate::project::Project) -> Stage {
     let server_set = settings::from_environment()
         .and_then(|paths| settings::read(&paths).ok())
@@ -57,12 +48,10 @@ pub fn stage(project: &crate::project::Project) -> Stage {
     }
 }
 
-/// What the service says of a job.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Job {
     pub id: String,
-    /// What the service took the job as: `rife` from a frame-interpolation service, nothing (or another word) from one
-    /// that does something else with the pictures ([`not_interpolation`]).
+    /// `rife` from a frame-interpolation service; anything else is not one ([`not_interpolation`]).
     pub mode: String,
     pub state: String,
     pub received: u64,
@@ -72,8 +61,7 @@ pub struct Job {
     pub last: String,
 }
 
-/// `None` unless the body names the job and its state: every later call is addressed by the id, so a job without
-/// one could only be polled at `api/jobs//`.
+/// `None` unless the body names the job and its state: every later call is addressed by the id.
 pub fn parse_job(body: &str) -> Option<Job> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
     let text = |key: &str| {
@@ -100,10 +88,7 @@ pub fn parse_job(body: &str) -> Option<Job> {
     })
 }
 
-/// S4: a job the service did not take as `rife` is not this stage's: the server at the address does something else
-/// with pictures. 2026-11-20: the address of 11-scaling's server had become a deblur-only service ("Deblur a video"),
-/// which took the job with no mode and ran its generative LTX workflow over it; had its ComfyUI not been missing a
-/// node, the lecture's pictures would have been replaced by a deblur made for another video's prompt.
+/// S4: a job not taken as `rife` is not this stage's; the server does something else with pictures.
 pub fn not_interpolation(lane: &str, base: &str, job: &Job) -> Option<String> {
     if job.mode == "rife" {
         return None;
@@ -118,8 +103,7 @@ pub fn not_interpolation(lane: &str, base: &str, job: &Job) -> Option<String> {
     ))
 }
 
-/// The body that opens a job: the whole video, on its own frame rate, repeated frames filled (the service's
-/// default, said outright so a change of that default changes nothing here).
+/// The whole video at its own frame rate, repeated frames filled (said outright, not left to the default).
 pub fn job_request(name: &str, size: u64, fps: f64) -> String {
     serde_json::json!({
         "name": name,
@@ -130,7 +114,6 @@ pub fn job_request(name: &str, size: u64, fps: f64) -> String {
     .to_string()
 }
 
-/// A stream's frame rate out of ffprobe's "60/1" or "30000/1001".
 pub fn frame_rate(text: &str) -> Option<f64> {
     let text = text.trim();
     let (up, down) = text.split_once('/').unwrap_or((text, "1"));
@@ -138,7 +121,6 @@ pub fn frame_rate(text: &str) -> Option<f64> {
     (down > 0.0 && up > 0.0).then(|| (up / down * 1000.0).round() / 1000.0)
 }
 
-/// How far a running job is, for the status line: the frames it counts in its last line when it has one.
 pub fn progress_words(job: &Job) -> String {
     let counted = job.last.split(',').next().unwrap_or("").trim();
     if job.state == "running" && counted.contains(" frames") {
@@ -148,7 +130,6 @@ pub fn progress_words(job: &Job) -> String {
     }
 }
 
-/// How far through its frames a running job says it is, 0..1.
 pub fn progress_fraction(job: &Job) -> f64 {
     let counted = job.last.split_whitespace().next().unwrap_or("");
     match counted.split_once('/') {
@@ -160,8 +141,7 @@ pub fn progress_fraction(job: &Job) -> f64 {
     }
 }
 
-/// ffmpeg's arguments that put the smoothed pictures under the recording's own sound: the result's video, every
-/// other stream of the original, nothing encoded again, cut to the original's length.
+/// The result's video under the original's other streams, not re-encoded, cut to the original's length.
 pub fn mux_args(result: &Path, original: &Path, out: &Path, seconds: f64) -> Vec<String> {
     vec![
         "-y".into(),
@@ -183,8 +163,7 @@ pub fn mux_args(result: &Path, original: &Path, out: &Path, seconds: f64) -> Vec
     ]
 }
 
-/// ffmpeg's arguments for what is sent: the recording's picture alone, not encoded again, in an MP4 (whose
-/// length is its pictures' length).
+/// The picture alone, not re-encoded, in an MP4 (whose length is its pictures').
 pub fn picture_only_args(original: &Path, out: &Path) -> Vec<String> {
     vec![
         "-y".into(),
@@ -199,7 +178,6 @@ pub fn picture_only_args(original: &Path, out: &Path) -> Vec<String> {
     ]
 }
 
-/// What is said when a recording was smoothed.
 pub fn done_log(lane: &str, freezes_before: usize, freezes_after: usize) -> String {
     format!(">>> [{lane}] smoothed: {freezes_before} visible freeze(s) before, {freezes_after} now")
 }
@@ -314,7 +292,6 @@ impl Service {
     }
 }
 
-/// The Settings test: is the service there, and does it speak the job API?
 pub fn test(server: &str, key: &str) -> Result<String, String> {
     let service = Service {
         base: server.trim().to_string(),
@@ -352,8 +329,7 @@ pub fn test(server: &str, key: &str) -> Result<String, String> {
     }
 }
 
-/// One recording: nothing unless its freezes can be filled in and it was not smoothed as it stands; else up, wait, down, and its
-/// pictures replaced. `reached` is told how far the job is (0..1 and the words for the status line).
+/// Nothing unless its freezes can be filled and it was not smoothed as it stands; `reached` gets 0..1 and words.
 pub fn run_task(
     task: &Task,
     log: &mut impl FnMut(&str),
@@ -376,7 +352,6 @@ pub fn run_task(
     smooth_source(&tree, &conf, &source, log, reached)
 }
 
-/// [`run_task`] once the settings and the project are read: one recording, `source` as the project names it.
 pub fn smooth_source(
     tree: &Tree,
     conf: &settings::Conf,
@@ -439,16 +414,12 @@ pub fn smooth_source(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // What goes up is the picture alone, in an MP4: the service counts the frames it owes from the file's
-    // length, and a recording whose sound outlasts its picture by a few frames (every OBS recording here)
-    // failed its last check ("the joined video is not 1343 frames from time 0 (… 1340)"). The sound is not
-    // the service's business anyway: the recording's own is put back under the result.
+    // The picture alone: the service counts frames from the file's length, and a longer sound fails its check.
     reached(0.0, "sending");
     let upload = path.with_extension("smooth.upload.part.mp4");
     let plan = picture_only_args(&path, &upload);
     let owned: Vec<&str> = plan.iter().map(String::as_str).collect();
-    // Every way out after this leaves no `.part` behind and no job on the service (first rewrite: a failed encode,
-    // poll, download or mux left its part file, and the job stood on the server).
+    // Every way out after this leaves no `.part` behind and no job on the service.
     if let Err(why) = subprocess::run(&ffmpeg, &owned, |_| {}) {
         let _ = std::fs::remove_file(&upload);
         return Err(why);
@@ -477,7 +448,7 @@ pub fn smooth_source(
         let _ = service.call("POST", &format!("api/jobs/{id}/cancel"), None);
         let _ = service.call("DELETE", &format!("api/jobs/{id}"), None);
     };
-    // Before a byte goes up: whatever else the service would do with the pictures, they are not to replace these.
+    // Before a byte goes up: a service that is not interpolating must not replace these pictures.
     if let Some(why) = not_interpolation(&lane, &service.base, &job) {
         abandon(&service);
         let _ = std::fs::remove_file(&upload);
@@ -598,8 +569,7 @@ pub fn smooth_source(
             let _ = file.set_modified(time);
         }
     }
-    // The sound's curve is kept under the file's size and time, and the size is new: without this the Cut page
-    // finds no curve for a smoothed recording.
+    // The waveform is keyed by the file's size and time, and the size is new.
     crate::wave_build::ensure(tree, &lane, &path, &mut |_| {})?;
     let _ = std::fs::remove_file(tree.frames_dir(&lane).join(crate::frames_run::HOLDS_FILE));
     let after = crate::frames_run::scan_holds(tree, &ffmpeg, &lane, &path, seconds, &mut |_| {})?;

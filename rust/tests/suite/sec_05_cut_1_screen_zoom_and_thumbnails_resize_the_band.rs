@@ -1,10 +1,5 @@
-//! §05-cut §1 / §A: the toolbar's zoom − / + and the grip at the bottom of the picture rows change what the
-//! tracks band PAINTS. A real Cut page over real footage, the real buttons clicked and the real grip pulled, and after every press the band's own
-//! scene (`cut_view::band_scene_for`, the painter's input) and its fitted height are read: zoom moves the
-//! pixels a second the band is drawn at, the thumbnail size moves the height of every picture row. At either
-//! end the press says it can go no further. The first rewrite's 🖼 buttons only rewrote their own
-//! label (the size they set was read by nothing), and its zoom buttons measured their floor over an old 480 px
-//! placeholder strip instead of the band the person looks at.
+//! §05-cut §1 / §A: zoom − / + and the picture rows' grip change what the band paints, read off the band's own
+//! scene and fitted height after every real press; at either end the press says it can go no further.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -43,8 +38,7 @@ fn press(window: &adw::ApplicationWindow, name: &str) {
     common::settle_workers();
 }
 
-/// The session's length: short enough that its fit on a desktop-wide band is ABOVE the 4 px/s open zoom, which
-/// is the case where a stored zoom under the fit would paint the tape across a corner of the band.
+/// Short enough that its fit on a desktop-wide band is above the 4 px/s open zoom.
 const SECONDS: f64 = 120.0;
 
 #[test]
@@ -77,7 +71,7 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
         common::settle_workers();
         common::settle();
 
-        // At open a short session is drawn at the open zoom, under its fit: − cannot widen it further, and says so.
+        // At open a short session is drawn under its fit: − cannot widen it, and says so.
         let view = ui::cut_view::wheel_gestures_view(&window);
         let opened = ui::cut_view::band_scene_for().pps;
         assert!(
@@ -97,7 +91,6 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             status(&window)
         );
 
-        // Zoom +: every press draws the band at more pixels a second, until the ceiling says so.
         let mut painted = opened;
         let mut first = true;
         let mut at_limit = false;
@@ -105,7 +98,7 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             press(&window, "zoom-in-button");
             let now = ui::cut_view::band_scene_for().pps;
             if now > painted + 1e-9 {
-                // From under the fit, the first + goes straight to it: one press is always visible.
+                // From under the fit, the first + goes straight to it.
                 if first {
                     assert!(
                         now >= view / SECONDS - 1e-6,
@@ -130,7 +123,6 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             "the ceiling is ZOOM_MAX, got {painted}"
         );
 
-        // Zoom −: every press draws it at fewer, until the whole session is on the band.
         let mut at_floor = false;
         for _ in 0..60 {
             press(&window, "zoom-out-button");
@@ -148,14 +140,12 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             break;
         }
         assert!(at_floor, "the ladder reaches its floor in 60 presses");
-        // The floor is the band's own fit: the session across the band the person sees, not across 480 px.
         assert!(
             (painted - view / SECONDS).abs() < 0.05,
             "the floor fits the session on the band: {painted} px/s over a {view} px view"
         );
 
-        // The grip at the bottom of the picture row (§1 badge 2): the pointer turns into the up-down arrow
-        // there, and only there, which is the whole of how anyone finds out the rows resize.
+        // The pointer turns into the up-down arrow at the grip and only there.
         let grips = |window: &adw::ApplicationWindow| -> Vec<f64> {
             let mut found = Vec::new();
             let mut y = 0.0;
@@ -171,8 +161,7 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             }
             found
         };
-        // The row's two grips, top to bottom: the line above its sound strip, and its bottom edge, which is the one
-        // that makes the thumbnails larger and the one this test pulls.
+        // The row's two grips top to bottom: the line above its sound strip, and its bottom edge, pulled here.
         let edges = |window: &adw::ApplicationWindow| -> Vec<f64> {
             let all = grips(window);
             all[all.len() - 1..].to_vec()
@@ -200,7 +189,6 @@ fn sec_05_cut_1_screen_zoom_and_thumbnails_resize_the_band() {
             let _ = window;
         };
 
-        // Pulled down 30 px: the thumbnails are 30 px taller, the band grows, and the edge is where the hand let go.
         let tall = band_height(&window);
         pull(&window, edge, 30.0);
         assert_eq!(ui::cut_tracks::thumb_px(), 94, "64 px and the 30 px pulled");

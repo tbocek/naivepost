@@ -1,13 +1,5 @@
-//! F4.7's WIRE through the real widgets: every edit on a line row is fired the way a click fires it,
-//! and the check is what the record says afterwards — the state list, `narration.json` on disk, and the
-//! text that came back on the status line. Nothing here pokes state to make a branch reachable: the
-//! presses go through `line-add-below-N`, `narrate-add-line`, `line-remove-N`, `line-reroll-N` and the
-//! row's own time entry (`line-time-N`, Enter = activate).
-//!
-//! The speak leg underneath the re-roll runs for real against a fake audio.cpp on a loopback port, so
-//! the take file the re-roll leaves behind is a file the program actually addressed, not one this test
-//! imagined. One scenario per binary (cwd and XDG are process-wide), one application, exactly one
-//! `#[test]`, in the shape `tests/suite/sample_play_wire_widgets.rs` uses.
+//! F4.7's wire through the real widgets: each line-row edit is fired as a click fires it and checked in the state,
+//! `narration.json` and the status line; the re-roll's speak leg dials a fake audio.cpp.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -27,7 +19,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 
 static RAN_EDIT_WIRE: AtomicBool = AtomicBool::new(false);
 
@@ -43,15 +35,13 @@ fn session_tree() -> Tree {
     Tree::new(&dir).expect("the seeded session folder ends in .naivepost")
 }
 
-/// Whether `narration.json` holds a line `matches` accepts. A file mid-write reads as "not yet".
+/// Whether `narration.json` holds a line `matches` accepts; a file mid-write reads as not yet.
 fn on_disk_has(tree: &Tree, matches: impl Fn(&Entry) -> bool) -> bool {
     naivepost::narration::load(tree)
         .map(|narration| narration.entries.iter().any(matches))
         .unwrap_or(false)
 }
 
-/// Read one entry out of the record on disk by its words, so the assertion is about the FILE and not
-/// about the page's memory.
 fn saved_line_with(tree: &Tree, needle: &str) -> Option<Entry> {
     naivepost::narration::load(tree)
         .expect("narration.json parses")
@@ -60,8 +50,7 @@ fn saved_line_with(tree: &Tree, needle: &str) -> Option<Entry> {
         .find(|entry| entry.text == needle)
 }
 
-/// Type into a row's real text box. Writing the buffer moves the widget AND emits `changed`, which is the
-/// signal the page wired — the same path a keystroke takes.
+/// Type into a row's real text box: writing the buffer emits `changed`, the path a keystroke takes.
 fn type_in_box(window: &adw::ApplicationWindow, index: usize, text: &str) {
     widget_in(window, &format!("line-text-{index}"))
         .unwrap_or_else(|| panic!("row {index} carries an editable text box"))
@@ -70,7 +59,6 @@ fn type_in_box(window: &adw::ApplicationWindow, index: usize, text: &str) {
         .expect("the row's box is a wrapping TextView");
 }
 
-/// The text box's face, read back off the widget.
 fn box_text(window: &adw::ApplicationWindow, index: usize) -> String {
     let found = widget_in(window, &format!("line-text-{index}"))
         .expect("row {index} carries an editable text box");
@@ -81,11 +69,11 @@ fn box_text(window: &adw::ApplicationWindow, index: usize) -> String {
     )
 }
 
-/// §F4.7 (**Text**) through the widgets: a typed tag reaches the line at once, reaches DISK only after
-/// the 400 ms beat, survives a tab leave and a window close, and a `[tag @N]` moves the line.
+/// §F4.7 Text: a typed tag reaches the line at once and disk after the 400 ms beat, and survives a tab leave and a
+/// window close; a `[tag @N]` moves the line.
 fn text_block(app: &adw::Application) {
     let tree = session_tree();
-    // Two clips again, so a `@N` can name a second in the other one and be refused for it.
+    // Two clips, so a `@N` can name a second in the other one and be refused for it.
     let spoken = Entry {
         s: 0.0,
         e: 10.0,
@@ -155,10 +143,9 @@ fn text_block(app: &adw::Application) {
     ui::refresh(&window);
     settle();
 
-    // --- (f) typing a placement tag: the line changes NOW, the file changes after the beat -------
+    // (f) a placement tag: the line changes now, the file after the beat.
     type_in_box(&window, 0, "[top] a caption typed in the box");
-    // Nothing was written yet, read before the loop turns: the beat is real time, and on a busy machine
-    // it is over by the time a `settle` returns.
+    // Read before the loop turns: the beat is real time and may be over by the time a `settle` returns.
     assert!(
         saved_line_with(&tree, "a caption typed in the box").is_none(),
         "typing does not write per character"
@@ -191,8 +178,7 @@ fn text_block(app: &adw::Application) {
         "the box and the record show the same thing"
     );
 
-    // --- (g) emptying the box keeps the delivery and does NOT delete the line -------------------
-    // Back to a spoken line first, so there is an old emotion to keep.
+    // (g) emptying the box keeps the delivery and does not delete the line.
     type_in_box(&window, 0, "[angry] words with a delivery");
     settle();
     common::wait_until("the autosave writing the delivery line", || {
@@ -221,7 +207,7 @@ fn text_block(app: &adw::Application) {
         "emptying a box keeps the old emotion"
     );
 
-    // --- (h) a `[tag @N]` inside the clip moves it; one outside is refused and said -------------
+    // (h) a `[tag @N]` inside the clip moves it; one outside is refused and said.
     type_in_box(&window, 0, "[calm @6] moved by the tag");
     settle();
     let moved = ui::read_state()
@@ -236,7 +222,6 @@ fn text_block(app: &adw::Application) {
         "the tag moved the line inside its clip"
     );
     assert_eq!(moved.emotion, "calm", "and kept its delivery");
-    // A second past the clip's last usable second: the line stays and the status says where it stayed.
     let before = ui::read_state()
         .entries
         .iter()
@@ -262,7 +247,7 @@ fn text_block(app: &adw::Application) {
         status_text(&window)
     );
 
-    // --- (i) leaving the tab flushes what was typed, without any test poking the flag ------------
+    // (i) leaving the tab flushes what was typed.
     type_in_box(&window, 0, "half-typed when the tab changed");
     assert!(
         saved_line_with(&tree, "half-typed when the tab changed").is_none(),
@@ -283,7 +268,7 @@ fn text_block(app: &adw::Application) {
             .collect::<Vec<_>>())
     );
 
-    // --- (j) closing the window flushes too ------------------------------------------------------
+    // (j) closing the window flushes too.
     ui::tab_button(&window, Page::Narrate)
         .expect("the shell has a Narrate tab")
         .emit_by_name::<()>("clicked", &[]);
@@ -303,14 +288,9 @@ fn text_block(app: &adw::Application) {
     settle();
 }
 
-/// f4_7_s5_refit_on_entering_the_tab_writes_the_lines_it_moved — §F4.7's Refit through the real tab
-/// button, in its OWN window and its OWN folder: arriving at Narrate must move the line AND write it
-/// (the app did the work; nobody typed), which is the rule that cannot live in the block above — that
-/// window starts on Prepare, so its Narrate visit is already this window's last one, and F0.1's
-/// "a switch with no pending write must not touch the file" would be undone by a write made on arrival.
+/// §F4.7 Refit, in its own window and folder: arriving at Narrate moves the line and writes it, nobody typing.
 fn refit_block(app: &adw::Application) {
-    // A folder of its own: this block rewrites both `cut/cut.json` and `narration.json` to make the cut
-    // look as if it moved, and the blocks that run after it read those same files.
+    // A folder of its own: this block rewrites `cut/cut.json` and `narration.json`, which later blocks read.
     let root = std::env::temp_dir().join(format!("np-f47-refit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("config")).expect("config root");
@@ -318,8 +298,7 @@ fn refit_block(app: &adw::Application) {
     std::env::set_current_dir(&root).expect("cwd pinned to the refit root");
     let tree = session_tree();
     naivepost::project::save(&Project::default(), tree.dir()).expect("a project to open");
-    // The file carries a line on clip 0-10 at 2 s in; the cut on disk starts that clip at 12 instead,
-    // so the video under the words moved two seconds and the line must follow it.
+    // The line sits on clip 0-10 at 2 s; the cut on disk starts that clip at 12, so the line must follow.
     naivepost::narration::save(
         &naivepost::narration::Narration {
             entries: vec![Entry {
@@ -357,7 +336,6 @@ fn refit_block(app: &adw::Application) {
     hold_last_window(window.clone());
     window.present();
     settle();
-    // The toolkit's own way in: click the Narrate tab.
     ui::tab_button(&window, Page::Narrate)
         .expect("the shell has a Narrate tab")
         .emit_by_name::<()>("clicked", &[]);
@@ -389,7 +367,6 @@ fn refit_block(app: &adw::Application) {
         Some((12.0, 30.0, 4.0)),
         "and the rows show the same numbers the file now holds, so a later flush cannot undo it"
     );
-    // The folder is this block's own, so nothing needs restoring for whoever runs next.
     window.close();
     settle();
     let _ = std::fs::remove_dir_all(&root);
@@ -404,11 +381,11 @@ fn run_round(app: &adw::Application) {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
-        // The player seam: a real child is spawned and `/bin/true` takes its arguments and exits 0.
+        // The player seam: `/bin/true` takes its arguments and exits 0.
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -440,8 +417,7 @@ fn run_round(app: &adw::Application) {
         ..Default::default()
     };
     naivepost::cut::save(&cut, &tree).expect("cut.json written");
-    // F4.4 S1 asks whether a reference exists before dialling; plant one so the re-roll reaches the
-    // wire instead of stopping at the missing file.
+    // F4.4 S1 checks for a reference before dialling; plant one so the re-roll reaches the wire.
     let reference = tree.voice_ref_wav();
     std::fs::create_dir_all(reference.parent().expect("narrate/ has a parent"))
         .expect("narrate/ made");
@@ -456,7 +432,7 @@ fn run_round(app: &adw::Application) {
         .emit_by_name::<()>("clicked", &[]);
     settle();
 
-    // TWO entries on TWO DIFFERENT clips, so a move to another clip is possible at all.
+    // Two entries on two clips, so a move to another clip is possible.
     let first = Entry {
         s: 0.0,
         e: 10.0,
@@ -503,7 +479,7 @@ fn run_round(app: &adw::Application) {
     ui::refresh(&window);
     settle();
 
-    // ---- (a) ＋ below inserts a NEW row and leaves the clicked row's own second alone ----------
+    // (a) ＋ below inserts a new row and leaves the clicked row's own second alone.
     let before = ui::read_state();
     assert_eq!(before.entries.len(), 2, "two rows to start with");
     assert_eq!(
@@ -531,7 +507,6 @@ fn run_round(app: &adw::Application) {
         added.entries[1].at, 2.5,
         "the new row starts half a second after its audio"
     );
-    // §F4.7: the row is part of the narration record, so the click writes it — nobody had to type.
     common::wait_until("the added row reaching narration.json", || {
         naivepost::narration::load(&tree)
             .map(|narration| narration.entries.len() == 3)
@@ -552,10 +527,9 @@ fn run_round(app: &adw::Application) {
         below.iter().map(|e| (e.s, e.at)).collect::<Vec<_>>()
     );
 
-    // ---- (b) transport ＋: a free second adds, a speaking second refuses ----------------------
+    // (b) transport ＋: a free second adds, a speaking second refuses.
     let mut free = ui::read_state();
-    // 8.0 is inside clip 0-10, more than 1 s clear of both lines already there, and past the first
-    // line's estimated end (13 chars / 15 + 0.2 = ~1.07 s of speech from 2.0).
+    // 8.0: inside clip 0-10, over 1 s clear of both lines, past the first line's estimated end (~1.07 s from 2.0).
     free.session = 8.0;
     ui::set_state(free);
     ui::refresh(&window);
@@ -573,9 +547,6 @@ fn run_round(app: &adw::Application) {
         "the add says where: {}",
         status_text(&window)
     );
-    // f4_7_s1_add_at_playhead_click_lands_at_the_second_and_reaches_the_file: §F4.7's free add is "a
-    // line HERE", so the row carries the playhead's own second as a clip-relative offset (8.0 into the
-    // 0-10 clip), and the click wrote the record without anyone typing in a box.
     let landed = ui::read_state()
         .entries
         .iter()
@@ -626,8 +597,7 @@ fn run_round(app: &adw::Application) {
         status_text(&window)
     );
 
-    // ---- (c) 🗑 the last line of a clip marks that clip silent ON DISK -------------------------
-    // Reset to the two-entry pair so entry 1 really is its clip's only line.
+    // (c) 🗑 on the last line of a clip marks that clip silent on disk; reset so entry 1 is its clip's only line.
     let only = ui::NarrateState {
         entries: vec![first.clone()],
         ..ui::read_state()
@@ -635,7 +605,6 @@ fn run_round(app: &adw::Application) {
     ui::set_state(only);
     ui::refresh(&window);
     settle();
-    // Now put the second clip's line back so there are two again, then delete it.
     let pair = ui::NarrateState {
         entries: vec![first.clone(), second.clone()],
         ..ui::read_state()
@@ -658,7 +627,7 @@ fn run_round(app: &adw::Application) {
         record.silent
     );
 
-    // ---- (d) ↻ bumps the roll and keeps the old take ------------------------------------------
+    // (d) ↻ bumps the roll and keeps the old take.
     let take = naivepost::produce_stamp::wav_of(&tree, &first, Some("narrator1"), 0)
         .expect("a spoken line has a take path");
     std::fs::create_dir_all(take.parent().expect("tts/ has a parent")).expect("tts/ made");
@@ -669,7 +638,7 @@ fn run_round(app: &adw::Application) {
         "the roll starts at zero"
     );
     button(&window, "line-reroll-0").emit_by_name::<()>("clicked", &[]);
-    // The new take is dialled on a worker (§03-shell §1): it lands before the next check reads the page.
+    // The new take is dialled on a worker (§03-shell §1).
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the re-roll's worker answered"
@@ -682,7 +651,7 @@ fn run_round(app: &adw::Application) {
         take.display()
     );
 
-    // ---- (e) the time field: commit into another clip, refuse a gap, write the box back -------
+    // (e) the time field: commit into another clip, refuse a gap, write the box back.
     let field = time_field(&window, 0);
     field.set_text("12.0");
     field.emit_by_name::<()>("activate", &[]);
@@ -708,7 +677,6 @@ fn run_round(app: &adw::Application) {
         status_text(&window)
     );
 
-    // A second outside the cut: nothing moves, and the box goes back to where the line really is.
     let field = time_field(&window, 0);
     field.set_text("25.0");
     field.emit_by_name::<()>("activate", &[]);
@@ -738,8 +706,7 @@ fn run_round(app: &adw::Application) {
     RAN_EDIT_WIRE.store(true, Ordering::SeqCst);
     window.close();
     settle();
-    // §F4.7 (**Text**) runs last in this binary: it closes its own window, and the page's published state
-    // is process-wide, so one scenario per binary keeps the two blocks from reading each other's rows.
+    // Text runs last: it closes its own window, and the page's published state is process-wide.
     text_block(app);
     refit_block(app);
     let _ = std::fs::remove_dir_all(&root);

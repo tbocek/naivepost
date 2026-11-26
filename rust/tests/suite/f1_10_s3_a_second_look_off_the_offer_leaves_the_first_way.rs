@@ -1,5 +1,4 @@
-//! F1.10's second look over a socket: an answer that is none of the ways offered does not stand. The first way does,
-//! said once and filed, so the next run asks nothing. One scenario per binary (the harness re-points process-wide env).
+//! F1.10's second look over a socket: an answer none of the offered ways does not stand; the first way does.
 
 use crate::suite::join_live_harness as harness;
 

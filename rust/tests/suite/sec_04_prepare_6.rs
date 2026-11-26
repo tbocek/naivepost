@@ -1,21 +1,16 @@
-//! §04-prepare.md §6 ("Details confirmed against the code") — first bullet: diarization is a TWO-PASS
-//! anchored scan. `tests/suite/diar_anchored_pass.rs` pins the arithmetic of one rung (windows, anchor size,
-//! the matching rule) and `tests/suite/diar_scan_ladder.rs` pins which rung serves; what neither could pin is
-//! that the live walk runs pass 2 at all and says §6's lines while doing it. That is [`naivepost::diar_scan`]
-//! driven here with fake asks — no socket, the way the ladder file does.
+//! §04-prepare §6 first bullet: diarization is a two-pass anchored scan; `diar_scan` driven with fake asks shows
+//! the live walk runs pass 2 and says §6's lines.
 
 use naivepost::diar_scan::{self};
 use naivepost::diarize;
 use naivepost::requests::Turn;
 use naivepost::transcribe::SAMPLE_RATE;
 
-/// The lane name these scans log under — `[talk]` in every line read back below.
 const BASE: &str = "talk";
 /// A recording long enough that pass 1 strides more than once: ten 90 s windows at the top rung.
 const LENGTH: f64 = 600.0;
 const MODEL: &str = "sortformer-diar";
 
-/// A turn in seconds, which is how a test thinks.
 fn turn(slot: u32, from: f64, to: f64) -> Turn {
     Turn {
         start_sample: (from * SAMPLE_RATE as f64) as u64,
@@ -37,16 +32,14 @@ fn speaks(slot: u32, from: f64, every: f64, seconds: f64, times: usize) -> Vec<T
         .collect()
 }
 
-/// A two-voice room any rung can hold: each voice gets `diarize::anchor_per(90)` = 12 s of the anchor, so
-/// the anchor is 24 s and the 90 s rung leaves 65 s of new audio per placement window.
+/// Two voices, 12 s each of the anchor: the 90 s rung leaves 65 s of new audio per placement window.
 fn two_voices() -> Vec<Turn> {
     let mut turns = speaks(0, 1.0, 8.0, 6.0, 4);
     turns.extend(speaks(1, 3.0, 8.0, 6.0, 4));
     turns
 }
 
-/// A room no rung can hold: seven voices, each taking a quarter of whatever window is in use, so the
-/// anchor eats the window at every rung and `plan` refuses all three.
+/// Seven voices, each a quarter of any window: the anchor eats every rung and `plan` refuses all three.
 fn crowded_room() -> Vec<Turn> {
     let mut turns = speaks(0, 1.0, 8.0, 6.0, 4);
     for slot in 1..7 {
@@ -55,8 +48,7 @@ fn crowded_room() -> Vec<Turn> {
     turns
 }
 
-/// What one run recorded: the log lines in order, pass 1's window widths, and every pass-2 ask as the
-/// (span, anchor length) pair it was sent.
+/// What one run recorded: log lines, pass 1's window widths, every pass-2 ask as (span, anchor length).
 #[derive(Default)]
 struct Walk {
     said: std::cell::RefCell<Vec<String>>,
@@ -82,9 +74,7 @@ impl Walk {
         }
     }
 
-    /// Pass 1's ask for a talk whose windows share no speech: in every window the two voices speak in the
-    /// middle third only (12 s each), so neighbouring windows have nothing in common to be linked by and
-    /// pass 2 has to say whose voice is whose.
+    /// Pass 1's ask for windows that share no speech, so pass 2 has to say whose voice is whose.
     fn scan_apart(&self) -> impl FnMut(&[(f64, f64)]) -> ScanAnswer + '_ {
         move |windows: &[(f64, f64)]| {
             self.scanned.borrow_mut().push(
@@ -124,7 +114,6 @@ impl Walk {
         self.said.borrow().clone()
     }
 
-    /// How many log lines contain `needle` — how a test counts one pass's lines without matching the others.
     fn countains(&self, needle: &str) -> usize {
         self.lines()
             .iter()
@@ -139,7 +128,6 @@ impl Walk {
 
 /// What pass 1 answers a whole rung with: one turn list per window it was sent.
 type ScanAnswer = Result<Vec<Vec<Turn>>, String>;
-/// What pass 2 answers one placement with.
 type PlacementAnswer = Result<Vec<Turn>, String>;
 
 /// The two passes' counts, each said once per window of its own pass, with the anchor line between them.
@@ -156,15 +144,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         walk.log(),
     )
     .expect("the top rung holds a two-voice room");
-    // Pass 2 is asked here because no two neighbouring windows share speech to be linked by (`scan_apart`); a
-    // talk whose windows do link is never asked a second time (the test after the next).
+    // Pass 2 is asked because no neighbouring windows share speech (`scan_apart`).
     assert!(
         walk.countains("share too little speech") == 1,
         "the walk says why it asks again: {:?}",
         walk.lines()
     );
 
-    // Pass 1: one `finding voices i/10` per window, spelled exactly as `diarize::scan_log` spells it.
     let lines = walk.lines();
     let expected: Vec<String> = (0..10)
         .map(|index| diarize::scan_log(BASE, index, 10))
@@ -183,7 +169,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         "ten 90 s windows over 600 s at a two-thirds stride"
     );
 
-    // The anchor line, verbatim, once, after pass 1 and before any placement line.
     let anchor_seconds = 2.0 * diarize::anchor_per(90.0);
     let anchor_line = format!(
         ">>> [{BASE}] anchor: 2 voice(s) in {} s of a 90 s window -- {} s of new audio each",
@@ -215,7 +200,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         "pass 1, then the anchor, then pass 2: {lines:?}"
     );
 
-    // Pass 2: one line per span, and the spans are the ones `plan` left to place.
     let placements = walk.placements();
     assert_eq!(placements.len(), 10, "one request per span left to place");
     let placement_lines: Vec<&String> = lines
@@ -233,15 +217,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     {
         assert_eq!(placement_lines[index], &want, "pass 2's line {}", index + 1);
     }
-    // Every pass-2 ask was offered the anchor: the number it must prepend is the anchor's own width, so a
-    // bare-audio ask (0.0) or a wrong-length one would be pass 1 asked again rather than pass 2 placing.
+    // Every pass-2 ask carries the anchor's width: 0.0 would be pass 1 asked again.
     for ((from, to), offered) in &placements {
         assert!(
             (offered - anchor_seconds).abs() < 1e-9,
             "span {from}..{to} was offered {offered} s of anchor, not {anchor_seconds}: the server must hear the reference in front"
         );
     }
-    // And the spans cover the recording without overlap, each short enough to leave room for the anchor.
     assert_eq!(placements.first().unwrap().0 .0, 0.0);
     for pair in placements.windows(2) {
         assert!(
@@ -255,22 +237,18 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     );
 }
 
-/// A slot the anchor reaches keeps that voice's id; a slot it never heard earns a fresh one above every
-/// anchor slot — inventing an id is the only answer that cannot put a stranger's words in a known mouth.
+/// An anchored slot keeps its voice's id; a slot the anchor never heard earns a fresh one above every anchor slot.
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diarization_names_a_slot_the_anchor_never_heard(
 ) {
     // The anchor holds two voices, 12 s each: block 0 occupies the anchor file's 0..12 s, block 1 its 12..24 s.
     let anchor_seconds = 2.0 * diarize::anchor_per(90.0);
-    // Slot 0 speaks inside the anchor's first block (a real overlap) and again in the new audio; slot 5 starts
-    // past the whole anchor, so its reach into the reference is nil — well under MIN_ANCHOR_OVERLAP. A turn
-    // wholly inside the anchor is the reference itself and is not placed again.
+    // Slot 0 overlaps the anchor's first block, slot 5 never reaches it, and one turn is the reference itself.
     let answer = vec![
         turn(0, 1.0, 5.0),
         turn(0, anchor_seconds + 6.0, anchor_seconds + 9.0),
         turn(5, anchor_seconds + 1.0, anchor_seconds + 4.0),
     ];
-    // Pass 2 on its own: the anchor and the spans `plan` leaves for a two-voice room, every span answered alike.
     let windows = diarize::scan_windows(LENGTH, 90.0);
     let heard: Vec<Vec<Turn>> = windows.iter().map(|_| two_voices()).collect();
     let diarize::Scan::Planned {
@@ -313,9 +291,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         "the bound the thin claim falls under"
     );
 
-    // Where the placed turns land: the answer's zero is the anchor file's start, so a turn `t` seconds in is
-    // `t − anchor` seconds into its span on the recording, and the reference's own turn is not placed again.
-    // The first rewrite added the anchor's start and width instead, and kept the reference's turn.
+    // The answer's zero is the anchor file's start: a turn `t` s in is `t − anchor` s into its span.
     let seconds = |sample: u64| sample as f64 / SAMPLE_RATE as f64;
     let spans = walk.placements();
     assert_eq!(
@@ -338,12 +314,11 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     }
 }
 
-/// Sound with no voice long enough to anchor on is an ANSWER: the line is said and the turns are empty,
-/// so an absent `turns.json` is never read as a run that did not happen.
+/// Sound with no voice long enough to anchor on is an answer: the line is said and the turns are empty.
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diarization_no_voice_says_so_and_returns_no_turns(
 ) {
-    // Two-second flickers: under `diarize::ANCHOR_MIN_SECONDS` (4 s), so no voice qualifies anywhere.
+    // Two-second flickers, under `diarize::ANCHOR_MIN_SECONDS`, so no voice qualifies.
     let flickers = speaks(0, 1.0, 5.0, diarize::ANCHOR_MIN_SECONDS - 2.0, 10);
     let walk = Walk::new();
     let rung = diar_scan::run(
@@ -367,10 +342,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
         "nothing to place when nothing was anchored: {:?}",
         walk.lines()
     );
-    // The turns are what was heard — flickers and all, since `plan` returns NoVoice rather than a trimmed
-    // list; the point is the rung served and the step wrote its file instead of failing.
-    // Every window answers with the same ten flickers of the recording's first minute, and the windows are
-    // linked into one recording: each flicker is there once, not once per window that heard it.
+    // `plan` returns NoVoice rather than a trimmed list, and the linked windows hold each flicker once.
     assert_eq!(
         rung.turns.len(),
         flickers.len(),
@@ -379,8 +351,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     );
 }
 
-/// Every rung refusing fails, naming the model and the LAST rung's numbers — and costing no placement line,
-/// because a refused rung is a rung the run never used.
+/// Every rung refusing fails, naming the model and the last rung's numbers, with no placement line.
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diarization_an_anchor_too_long_for_every_rung_refuses_naming_the_last_one(
 ) {
@@ -396,7 +367,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_diariza
     .expect_err("seven voices' anchor fits no rung");
 
     assert!(why.contains(MODEL), "the diarization model is named: {why}");
-    // `diarize::anchor_too_long` spells "anchor too long (X s of Y s window)" for the last refusal.
     let last = diarize::ladder()[diarize::ladder().len() - 1];
     assert!(
         why.ends_with(&format!(" s of {} s window)", trim(last))),

@@ -1,5 +1,5 @@
 //! §09 §2 S3: a `finish` that its own checks refuse does not end the run: the refusal goes back to the model, which
-//! goes on. First rewrite: the run ended on the call, so its check list ("still missing …") never reached the model.
+//! goes on.
 
 use std::cell::Cell;
 

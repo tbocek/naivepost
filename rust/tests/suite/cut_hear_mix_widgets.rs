@@ -1,10 +1,5 @@
-//! F2.5 — the wire: a real drag of the Cut page's `preview-volume` slider reaches `cut_hear`, moving
-//! the same one-number state tests/suite/cut_hear_mix.rs asserts from the logic side, and the page's mix seam
-//! hands back exactly what the rules return.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (this window's preview-volume slot and preview player), so they run once and report through
-//! flags the test asserts on — the shape tests/suite/cut_line_place_step_widgets.rs uses.
+//! F2.5 through the widgets: dragging `preview-volume` reaches `cut_hear`'s one-number state, and the page's mix
+//! seam hands back what the rules return. One `#[test]`: the checks share process-wide state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,7 +16,6 @@ static RAN_VOLUME: AtomicBool = AtomicBool::new(false);
 fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Application) {
     let window = cut_window(app);
 
-    // The real widget, by its stable name — not a value written straight to the seam.
     let scale = ui::preview_volume_scale(&window).expect("the Cut page carries preview-volume");
     assert!(
         scale.is_mapped(),
@@ -33,9 +27,7 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
         scale.height(),
         scale.is_mapped()
     );
-    // Measured, not assumed: a GTK4 horizontal Scale laid out in this page comes to ~96 x 10 px even
-    // though 120 was requested (the trough does not fill the request). What matters for F2.5 S6 is that
-    // it is drawn and grabbable, so assert against the measured floor, not the requested number.
+    // GTK4 lays this Scale out at ~96 x 10 px though 120 was requested, so the measured floor is asserted.
     assert!(
         scale.width() > 60,
         "slider wide enough to drag, got {} px",
@@ -51,7 +43,7 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
         Some(cut_hear::VOLUME_TIP.to_string()),
         "the tooltip is the shared sentence, verbatim, so it cannot drift from the module's"
     );
-    // Inventory \u{a7}A group 2: "icon + 0..100" -- the theme's speaker ahead of the trough, drawn, and no word.
+    // Inventory §A group 2: "icon + 0..100", the theme's speaker ahead of the trough and no word.
     let row = scale
         .parent()
         .expect("the slider sits in the volume row, not loose in the page column");
@@ -86,7 +78,6 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
         "0..100 at step 1 — what a slider reads as, while the property under it is 0..1"
     );
 
-    // Untouched means full: an unset control is audible, not mute.
     assert_eq!(
         ui::preview_volume(),
         cut_hear::VOLUME_DEFAULT,
@@ -98,8 +89,7 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
         "and the player starts at that same one number"
     );
 
-    // Drag it to 40 the way a drag does: setting the widget's value fires `value-changed` for real, and
-    // the wired handler forwards to `set_preview_volume`.
+    // `set_value` fires `value-changed` for real, and the handler forwards to `set_preview_volume`.
     scale.set_value(40.0);
     settle();
     assert_eq!(
@@ -117,7 +107,6 @@ fn check_the_volume_slider_hands_one_number_to_every_preview(app: &adw::Applicat
         "the live player carries the identical number — one volume, every preview"
     );
 
-    // A second move proves it is not a one-shot and that both ends of the clamp hold.
     scale.set_value(100.0);
     settle();
     assert_eq!(ui::preview_volume(), 1.0, "full travel is full gain");

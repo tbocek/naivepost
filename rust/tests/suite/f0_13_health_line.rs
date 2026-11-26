@@ -21,8 +21,6 @@ fn f0_13_s18_the_audio_row_says_how_long_health_took() {
         line.contains("indextts2"),
         "{ITEM} S18: and names the voice it will narrate with: {line:?}"
     );
-    // Zero is what the stand-in used to answer with; a timed leg can still be that fast, so the rule
-    // this pins is the WORDING, which only a real measurement can fill in.
     assert!(
         checks::audio_health_verdict(0, &[]).is_err(),
         "{ITEM} S18: health without a catalogue is still a refusal"

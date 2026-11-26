@@ -3,7 +3,6 @@
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// The four levels §1 names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Progress,
@@ -13,9 +12,7 @@ pub enum Level {
 }
 
 impl Level {
-    /// The buffer tag a line of this level is drawn with, or `None` for the plain case: a progress
-    /// line and an unmarked line take the log view's own foreground, which is what keeps the log
-    /// readable in a dark theme rather than painted with a hardcoded grey.
+    /// `None` for progress and unmarked lines: they take the view's own foreground, readable in a dark theme.
     pub fn tag(self) -> Option<&'static str> {
         match self {
             Self::Failure => Some(FAILURE_TAG),
@@ -26,19 +23,15 @@ impl Level {
 }
 
 pub const FAILURE_COLOUR: &str = "#c01c28";
-/// How far a detail is dimmed, as a foreground mixed 45 % towards the log's own background colour:
-/// the value §1's "detail dimmed" means here, spelled as a colour because this GTK build has no
-/// `fade-alpha` property on `GtkTextTag` (asked for it, GTK answered "Can't find property").
+/// A detail's foreground, 45 % towards the log's background: GTK's `GtkTextTag` has no `fade-alpha`.
 pub const DETAIL_COLOUR: &str = "#6f6f6f";
 
 pub const FAILURE_TAG: &str = "log-failure";
 pub const DETAIL_TAG: &str = "log-detail";
 
-/// The progress marker, and the failure marker: the first four characters of a line, as §7 spells
-/// them.
+/// The progress and failure markers, as §7 spells them.
 const PROGRESS_MARK: &str = ">>> ";
 const FAILURE_MARK: &str = "!!! ";
-/// The detail indent: four spaces, §1's "four-space prefix".
 const DETAIL_MARK: &str = "    ";
 
 pub fn level_of(line: &str) -> Level {
@@ -53,7 +46,7 @@ pub fn level_of(line: &str) -> Level {
     }
 }
 
-/// Its marker is its first four characters and nothing more — §1 names the prefixes as `>>> `, `!!!
+/// The line without its four-character marker (a detail's indent trimmed).
 pub fn body_of(line: &str) -> &str {
     match level_of(line) {
         Level::Progress => &line[PROGRESS_MARK.len()..],
@@ -63,8 +56,7 @@ pub fn body_of(line: &str) -> &str {
     }
 }
 
-/// Make the buffer carry the two level tags. Idempotent, and called before a tag is ever applied so
-/// a line is never drawn plain merely because nobody installed them.
+/// Idempotent; called before any tag is applied, so a line is never drawn plain for lack of them.
 pub fn install_tags(buffer: &gtk::TextBuffer) {
     if buffer.tag_table().lookup(FAILURE_TAG).is_none() {
         buffer.create_tag(Some(FAILURE_TAG), &[("foreground", &FAILURE_COLOUR)]);
@@ -82,8 +74,7 @@ pub fn paint(buffer: &gtk::TextBuffer, line: &str) {
     buffer.insert(&mut buffer.end_iter(), "\n");
     if let Some(tag) = level.tag() {
         let from = buffer.iter_at_offset(start);
-        // The tag covers every buffer line this message occupies, which is one: a log line never
-        // contains a newline of its own, the view wraps it visually without adding buffer lines.
+        // A log line never contains a newline of its own, so the tag covers one buffer line.
         let to = buffer
             .iter_at_line(from.line() + 1)
             .unwrap_or_else(|| buffer.end_iter());

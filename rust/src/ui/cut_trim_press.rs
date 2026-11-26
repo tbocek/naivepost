@@ -1,5 +1,4 @@
-//! F2.8 S1 — the Cut page's trim PRESS half. `cut_trim` holds the RULES; this holds what only the page can
-//! supply: what gets persisted and pushed to history, and the live re-seek that scrubs the picture.
+//! F2.8 S1 — the Cut page's trim press: what gets persisted and pushed to history, and the live re-seek.
 
 use crate::cut::Cut;
 use crate::cut_trim;
@@ -7,16 +6,13 @@ use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::window;
 use adw::prelude::*;
 
-/// The placeholder strip's recorders' row height: one lane row, short because it carries a plate, not pictures.
+/// One lane row: short, it carries a plate, not pictures.
 pub const LANE_H: f64 = 18.0;
-/// The placeholder strip's wave row height (§27 Tracks: "each row's first audio track as a strip below it").
 pub const WAVE_H: f64 = 18.0;
 
-/// The strip's TOTAL height when every row is drawn. `window.rs` sizes the drawing area with this.
 pub const STRIP_H: f64 = cut_trim::RULER_H + cut_trim::BAR_H + LANE_H + WAVE_H;
 
-/// [`paint_laid_pieces`] with the caller's bar geometry (`top`, and `plate_from_top` as the bar's height), so
-/// the placeholder strip and the PAINTED band show the same pieces.
+/// [`paint_laid_pieces`] with the caller's bar geometry (`plate_from_top` is the bar's height).
 pub fn paint_laid_pieces_in(
     cr: &cairo::Context,
     w: f64,
@@ -47,17 +43,15 @@ pub fn paint_laid_pieces_in(
     }
 }
 
-/// §7 bullet 7 / F2.8 S1: the trim's release. The drag only updates state; THIS door writes `cut.json`, so
-/// the file holds the edge the hand left.
+/// F2.8 S1: the trim's release; the drag only updates state, this writes `cut.json`.
 pub fn end_release() {
-    // The gesture ends HERE, so the write below is the first one the hold is allowed.
+    // The gesture ends here, so the write below is the first the hold allows.
     crate::cut_save::end_gesture();
     window::save_insert_cut(&window::newest_review_cut());
     land_trim(&window::main_window());
 }
 
-/// S1 on release: what a trim settles once the hand lets go. A neighbour landed against within a frame joins,
-/// and effects over what the trim took away are clamped. Mid-drag a join would lose the far side of a border.
+/// S1 on release: a neighbour within a frame joins and effects are clamped (mid-drag a join loses the far side).
 pub fn land_trim(window: &adw::ApplicationWindow) {
     let Some((index, border)) = CUT_PAGE.with(|page| page.trimmed.take()) else {
         return;
@@ -76,13 +70,10 @@ pub fn land_trim(window: &adw::ApplicationWindow) {
     window::clamp_effects_to_cut(window);
 }
 
-/// How far before an end edge a paused picture is shown: inside the last frame the scene keeps, not on the first one
-/// cut away (and the red line inside the scene, so the preview shows the scene's own camera).
+/// How far before an end edge a paused picture is shown: inside the last kept frame, not the first cut one.
 pub const END_PICTURE_LEAD_S: f64 = 0.01;
 
-/// F2.8 S1: the picture follows the dragged edge, playing or paused. Playing, the preview is re-sought to the edge;
-/// paused, the red line goes to it and the still shows that frame, a start its first frame and an end its last kept
-/// one. `false` when the scene is gone (a release that joined two scenes) or nothing could be shown.
+/// F2.8 S1: the picture follows the dragged edge. `false` when the scene is gone or nothing could be shown.
 pub fn scrub_edge(index: usize, border: cut_trim::Border) -> bool {
     let Some(seg) = crate::ui::window::newest_review_cut()
         .segs
@@ -99,10 +90,8 @@ pub fn scrub_edge(index: usize, border: cut_trim::Border) -> bool {
     scrub_picture(shown)
 }
 
-/// F2.8 S1: the picture to `at_secs`. A RUNNING preview is re-sought there in the built-in player the footage plays
-/// through; a paused one (2026-11-22, the person: "it follows the drag") gets the red line there and shows that
-/// second's still, as a frame step does. The release calls this too, so the LAST edge always reaches the picture
-/// despite the [`crate::cut_trim::SCRUB_MS`] throttle. Answers whether the picture was moved.
+/// F2.8 S1: a running preview is re-sought; a paused one gets the red line and that second's still. The release
+/// calls this too, so the last edge reaches the picture despite the [`crate::cut_trim::SCRUB_MS`] throttle.
 pub fn scrub_picture(at_secs: f64) -> bool {
     let Some(window) = crate::ui::window_policy::built_window() else {
         return false;
@@ -122,9 +111,7 @@ pub fn scrub_picture(at_secs: f64) -> bool {
     crate::ui::cut_record_play::follow_in_video(&window, at_secs)
 }
 
-/// F2.8 S1 with the drag in hand remembered: `first` says whether THIS move is the hold's first, the only one
-/// that spends an Undo step (§7; [`cut_trim::pushes_undo`], `cut_rules::picking_up_edits`). Mid-drag updates
-/// write and persist the cut but leave history alone, so one ↶ takes back a whole drag.
+/// `first`: this move is the hold's first, the only one that spends an Undo step (§7), so one ↶ takes a whole drag.
 pub fn press_border_move(
     window: &adw::ApplicationWindow,
     index: usize,
@@ -133,9 +120,7 @@ pub fn press_border_move(
     first: bool,
 ) -> f64 {
     let mut cut_ = crate::ui::window::newest_review_cut();
-    // An insert has no clip border (rule 8): moved as a clip's, an over-insert's edge left the seconds it uncovered
-    // as a hole in the cut, the footage under it lost (2026-11-19). Its edges resize it through
-    // `cut_insert_edge`; whatever route reached here with one changes nothing.
+    // An insert has no clip border (rule 8): its edges resize it through `cut_insert_edge`, here it changes nothing.
     if let Some(card) = cut_.segs.get(index).filter(|seg| !cut_trim::trimmable(seg)) {
         return match border {
             cut_trim::Border::Start => card.s,
@@ -170,11 +155,10 @@ pub fn press_border_move(
     if crate::cut_rules::picking_up_edits(first) {
         window::record_edit(window, &cut_);
     } else {
-        // The drag's own Undo step is amended.
         crate::ui::window_history_zoom::amend_edit(window, &cut_);
     }
-    // S1: a playing picture follows the edge, at the second the cut now holds (a clamp may stop short of the
-    // pointer). A paused one is moved by the drag's own callers: a nudge of a held edge never moves the line (F2.4 S2).
+    // A playing picture follows the edge at the second the cut holds (a clamp may stop short of the pointer); a
+    // paused one is moved by the drag's callers, as a nudge never moves the line (F2.4 S2).
     if crate::ui::window::preview_player().transport.playing {
         scrub_edge(index, border);
     }

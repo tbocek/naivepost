@@ -1,9 +1,5 @@
-// §11 §4 "Model calls at a glance" / §04 F1.1 S4: what a ▶ press says it is about to ask, before any stage runs.
-//
-// 11-news (2026-11-21), a first run: the log opened with "prepare: 0 frames → 0 vision · 0 lines → 0 fixer" and
-// "Prepare: retake ×3 · cached", then described and fixed twelve recordings. Nothing was on disk yet, so the counts
-// were zeros, describe and fix were left out as if they asked nobody, and the table's "· cached" read as answers
-// already in hand.
+//! §11 §4 "Model calls at a glance" / §04 F1.1 S4: a first run's ▶ bill counts nothing it cannot count yet — no
+//! row of zeros, describe and fix named, the cache said in words once.
 
 use crate::common::CallOf;
 use naivepost::layout::Tree;

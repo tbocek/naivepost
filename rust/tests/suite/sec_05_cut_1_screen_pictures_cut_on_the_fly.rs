@@ -1,7 +1,5 @@
-//! §05-cut#1-screen "Pictures": the film strip's pictures are cut from the recording itself, on the fly, at the
-//! seconds the zoom asks for, and kept in the temp folder (`naivepost-thumbs/`), so the band has pictures before
-//! Prepare ever ran and at any zoom. The first rewrite drew only Prepare's frames: a recording Prepare had not
-//! reached was blank film, and between sparse frames the same picture stretched across many cells.
+//! §05-cut §1 "Pictures": film strip pictures are cut from the recording on the fly at the zoom's seconds and
+//! kept in `naivepost-thumbs/`, so the band has pictures before Prepare ran and at any zoom.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,7 +57,6 @@ fn sec_05_cut_1_screen_the_film_strip_is_cut_from_the_recording_on_the_fly() {
         window.set_default_size(1280, 900);
         window.present();
         common::wait_for_stable_layout(&window);
-        // The band draws, asks for its cells' pictures, and repaints as they land: wait on the fact itself.
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(20) {
             common::settle();
@@ -99,7 +96,6 @@ fn sec_05_cut_1_screen_the_film_strip_is_cut_from_the_recording_on_the_fly() {
                 .all(|path| !path.to_string_lossy().contains(".part.")),
             "and no half-written file is left: {cached:?}"
         );
-        // A repaint asks nothing again: what is cut is answered from the cache.
         let before = ui::cut_film_cache::counts_for_test();
         ui::cut_picture_rows::repaint_bands();
         common::settle();

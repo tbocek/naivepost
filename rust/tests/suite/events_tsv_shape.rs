@@ -1,16 +1,5 @@
-//! §01-project-and-files#6-text-formats, the `events.tsv` row: `start\tend\ttext` per frame,
-//! times with two decimals, a `same` row extending the row before it WHEN READ.
-//!
-//! The point of this file is that the stage which APPENDS rows chunk by chunk
-//! (`describe::events_rows` + `describe::write_chunk`) and the readers the live flows use
-//! (`fix_transcripts::load_events` for the fix pass, `ui/produce_languages::read_all_events` for the
-//! upload brief, `describe::read_events` for the resume) agree on one shape. They did not: the writer
-//! emitted `at\ttext`, every reader refused it, and both live callers swallowed that error into an
-//! empty picture context. Every file here is therefore written by the program's own writer and read
-//! back by the program's own readers; only s4 plants bytes by hand, because it stands for a project
-//! an older version wrote.
-//!
-//! §6 states no user action, so there is no widget test here — these are the format's rules.
+//! §01-project-and-files#6-text-formats — the `events.tsv` row (`start\tend\ttext`, two decimals, `same` folds
+//! when read): the describe stage's writer and every live reader agree on it.
 
 use std::fs;
 
@@ -22,13 +11,10 @@ use naivepost::layout::Tree;
 use naivepost::textfmt::{self, FrameEvent};
 use naivepost::tools::describe::{Batch, Event};
 
-/// A scratch project folder under the name Describe files its work in.
 fn scratch(tag: &str) -> (std::path::PathBuf, Tree) {
     project(tag)
 }
 
-/// S1: what the describe stage writes, its readers parse. This is the round's whole complaint in one
-/// test: the same bytes must satisfy the appender's shape and the fold-a-`same` reader's expectation.
 #[test]
 fn sec_01_project_and_files_6_text_formats_s1_what_the_describe_stage_writes_the_readers_parse() {
     let (_root, tree) = scratch("s1");
@@ -41,13 +27,12 @@ fn sec_01_project_and_files_6_text_formats_s1_what_the_describe_stage_writes_the
     let rows = describe::events_rows(&frames, &events, true, 6.0);
     describe::write_chunk(&tree, "lecture", &rows, Some("On the slide.")).expect("the chunk lands");
 
-    // §6's three columns, times with two decimals, one row per frame.
     assert_eq!(
         fs::read_to_string(tree.events_tsv("lecture")).unwrap(),
         "0.00\t1.00\tsame\n1.00\t4.50\ta slide changes\n4.50\t6.00\tsame\n"
     );
 
-    // The reader that folds `same`: the event keeps the end the writer gave it, not its own second.
+    // The fold keeps the end the writer gave the event, not its own second.
     let folded = textfmt::read_events(&tree.events_tsv("lecture")).unwrap();
     assert_eq!(
         folded.len(),
@@ -60,7 +45,6 @@ fn sec_01_project_and_files_6_text_formats_s1_what_the_describe_stage_writes_the
         "the words arrive intact, not as a number"
     );
 
-    // And through the fix pass's own door, on the same file.
     let via_fix = fix::load_events(&tree, "lecture");
     assert_eq!(
         via_fix, folded,
@@ -72,8 +56,7 @@ fn sec_01_project_and_files_6_text_formats_s1_what_the_describe_stage_writes_the
     );
 }
 
-/// S2: written per frame, folded when read (§6). Consecutive `same` rows extend the reading in front
-/// of them, and the file's last row ends where the batch's coverage ended.
+/// Consecutive `same` rows extend the reading in front of them; the last row ends where the batch's coverage ended.
 #[test]
 fn sec_01_project_and_files_6_text_formats_s2_one_row_per_frame_and_same_extends_the_previous_row_when_read(
 ) {
@@ -107,9 +90,7 @@ fn sec_01_project_and_files_6_text_formats_s2_one_row_per_frame_and_same_extends
     assert_eq!(read[0].text, "title slide");
 }
 
-/// S3: the F1.7 S6 rule survives the shape change — a cold batch's FIRST frame is never written
-/// `same`, because there is nothing behind it to be the same as; §6 force-writes `Calm; same view.`
-/// there instead. In §6's columns now.
+/// F1.7 S6: a cold batch's first frame is never `same`; §6 force-writes `Calm; same view.` there.
 #[test]
 fn sec_01_project_and_files_6_text_formats_s3_a_cold_batch_writes_the_calm_line_for_its_first_frame(
 ) {
@@ -128,8 +109,6 @@ fn sec_01_project_and_files_6_text_formats_s3_a_cold_batch_writes_the_calm_line_
     let warm = describe::events_rows(&frames, &[], true, 2.0);
     assert_eq!(warm, vec!["0.00\t1.00\tsame", "1.00\t2.00\tsame"]);
 
-    // Both halves reach the file unchanged, and the cold file opens on a real reading instead of a
-    // `same` that claims a fact about a second nobody watched.
     describe::write_chunk(&tree, "cold", &cold, None).unwrap();
     assert_eq!(
         fs::read_to_string(tree.events_tsv("cold")).unwrap(),
@@ -138,8 +117,6 @@ fn sec_01_project_and_files_6_text_formats_s3_a_cold_batch_writes_the_calm_line_
             Batch::SAME_WITHOUT_HISTORY
         )
     );
-    // Read back, the forced line IS the file's first event (it is not a `same`, so nothing folds it
-    // away) and the `same` after it extends that event rather than adding one (§6's fold rule).
     let read_back = textfmt::read_events(&tree.events_tsv("cold")).unwrap();
     assert_eq!(
         read_back,
@@ -157,9 +134,7 @@ fn sec_01_project_and_files_6_text_formats_s3_a_cold_batch_writes_the_calm_line_
             .iter()
             .map(|e| (e.start, e.end))
             .collect::<Vec<_>>(),
-        // §6's fold is "a `same` row extends the previous row", and `read_events` follows it exactly:
-        // a file of nothing but `same` rows has no real reading to extend, so nothing comes back. The
-        // resume does not read this folded — `describe::read_events` keeps every row (§F1.7 S2).
+        // Only `same` rows: nothing real to extend, so nothing comes back (the resume reads rows unfolded).
         Vec::<(f64, f64)>::new(),
         "a `same` extends a real reading in front of it, and this file holds none"
     );
@@ -173,9 +148,7 @@ fn sec_01_project_and_files_6_text_formats_s3_a_cold_batch_writes_the_calm_line_
     );
 }
 
-/// S4: a project an older version wrote holds the two-column file (`start\ttext`, no end). Reading it
-/// as an error would be swallowed by both live callers and silently empty the picture context they
-/// send, so it reads: such a row ends where it started.
+/// Bytes planted by hand: an older version wrote `start\ttext`; such a row ends where it started.
 #[test]
 fn sec_01_project_and_files_6_text_formats_s4_a_legacy_two_column_file_still_reads() {
     let (_root, tree) = scratch("s4");
@@ -198,32 +171,28 @@ fn sec_01_project_and_files_6_text_formats_s4_a_legacy_two_column_file_still_rea
         "and the fix pass gets it too"
     );
 
-    // A `same` after it still extends it, so the old file folds the way the new one does.
     fs::write(&path, "1.0\ta slide changes\n2.0\tsame\n").unwrap();
     let folded = textfmt::read_events(&path).unwrap();
     assert_eq!(folded.len(), 1);
     assert_eq!((folded[0].start, folded[0].end), (1.0, 2.0));
 
-    // The describe stage's own resume reader takes the same shape.
     let rows = describe::read_events(&tree, "lecture");
     assert_eq!(
         rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(),
         vec!["a slide changes", "same"]
     );
 
-    // One field is still a broken row, named by file and reason: nothing is silently dropped.
     fs::write(&path, "1.0\n").unwrap();
     let err = textfmt::read_events(&path).unwrap_err();
     assert!(err.contains("events.tsv"), "{err}");
     assert!(err.contains("expected start, end and text"), "{err}");
 }
 
-/// S5: the resume marker is the row's START second (§6's per-frame row, F1.7 S2's skip rule), and the
-/// rolling window handed to the model carries the readings' TEXT with no leading end number in it.
+/// The resume marker is the row's start second; the model's rolling window carries text with no end number.
 #[test]
 fn sec_01_project_and_files_6_text_formats_s5_the_resume_skips_the_chunks_already_in_the_file() {
     let (_root, tree) = scratch("s5");
-    // Eight frames, four per request: chunks start at index 0 (t=0) and index 4 (t=4).
+    // Eight frames, four per request: chunks start at t=0 and t=4.
     let frames: Vec<f64> = (0..8).map(|i| i as f64).collect();
     let first = describe::events_rows(
         &frames[..4],
@@ -244,7 +213,6 @@ fn sec_01_project_and_files_6_text_formats_s5_the_resume_skips_the_chunks_alread
         "the answered chunk is skipped, the untouched one runs again"
     );
 
-    // Second chunk: now both starts have a row.
     let second = describe::events_rows(
         &frames[4..],
         &[Event {
@@ -262,8 +230,6 @@ fn sec_01_project_and_files_6_text_formats_s5_the_resume_skips_the_chunks_alread
         vec![0, 4]
     );
 
-    // What the next request quotes as "Just before this:" is the readings themselves: §6's middle
-    // column must never leak into them.
     let seeded = describe::seed_history(&done);
     assert_eq!(seeded.len(), 3, "the last three rows, oldest first");
     assert!(
@@ -277,7 +243,5 @@ fn sec_01_project_and_files_6_text_formats_s5_the_resume_skips_the_chunks_alread
         vec!["same", "same", "same"],
         "the window is the readings verbatim, `same` ones included: {seeded:?}"
     );
-    // The event that opened the run is further back than the window, and still in the file the skip
-    // rule reads — which is what makes the window a window rather than the whole log.
     assert!(done.iter().any(|row| row.text == "graph appears"));
 }

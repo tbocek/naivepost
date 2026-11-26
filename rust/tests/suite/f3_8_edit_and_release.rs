@@ -1,14 +1,6 @@
-// F3.8 Hold, move, resize, edit, remove — the two doors the first pass left unwired.
-//
-// `band_hold_widgets.rs` proves a press on a band reaches every rule in `naivepost::fx_band`. What it could not
-// catch is that the two ENDPOINTS of §S1's "Insert becomes ✎ Edit" and §S2's "hold drops when the line walks off"
-// had no door: the button relabelled to ✎ Edit still opened the insert chooser, and `HOLD_RELEASE_SECONDS` was a
-// number nothing read. Both are wired now, so both are checked here through the widgets that reach them.
-//
-// One application, one `connect_activate`, exactly one `Application::run` (the `g_application_run` rule the other
-// widget rounds follow): all checks live inside that single activate and each drops its window before the next.
-// cwd is pinned to our own temp root before the run because the presses resolve the project through
-// `startup::session_dir(current_dir())`. No sleeps: `settle()` pumps the glib context.
+// F3.8: the button relabelled ✎ Edit opens the held effect's form (§S1/S4), the hold drops when the line walks off the
+// band (§S2, `HOLD_RELEASE_SECONDS`), camera rects move and resize on the picture (§S3), and a burst of keystrokes
+// commits once (§S5). One application, one `Application::run`; the cwd is pinned to a temp root before it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,14 +23,12 @@ static RAN_ZOOM_RESIZED: AtomicBool = AtomicBool::new(false);
 static RAN_ZOOM_REFUSALS: AtomicBool = AtomicBool::new(false);
 static RAN_DEBOUNCE: AtomicBool = AtomicBool::new(false);
 
-/// A placed zoom's rectangle in the preview's px, through the same door the panel paints with (`camera_at`'s
-/// reading of the record), so a test presses where the frame actually is rather than where it guesses it is.
+/// In the preview's px, through the door the panel paints with (`camera_at`), so a press lands where the frame is.
 fn camera_box(record: &Fx, fit: (f64, f64)) -> (f64, f64, f64, f64) {
     naivepost::ui::cut_preview_frame::camera_rect_px(&naivepost::fx_zoom::rect_of(record), fit)
 }
 
-/// A cut with ONE placed zoom at 20 s, wide enough that its rectangle covers a useful part of the preview and the
-/// centre starts well away from both the frame centre and the clamp bounds.
+/// One zoom at 20 s, its rectangle large and its centre away from the frame centre and the clamp bounds.
 fn one_zoom() -> Cut {
     let mut cut_ = Cut::default();
     cut_.fx.push(Fx {
@@ -55,8 +45,7 @@ fn one_zoom() -> Cut {
     cut_
 }
 
-/// The wide record, copied from `band_hold_widgets`: 10 s at this zoom clears both pixel floors, so nothing in
-/// these checks trips over a bar too narrow to hold.
+/// 10 s at this zoom clears both pixel floors.
 fn wide_zoom(t: f64) -> Fx {
     Fx {
         kind: "zoom".to_string(),
@@ -83,8 +72,6 @@ fn tape() -> Cut {
     cut_
 }
 
-/// A window on the Cut tab with `seeded` as its cut — the same staging `band_hold_widgets` uses, including the
-/// `reopen_history_on` + `seed_review_cut` order and the refresh that actually draws the lane's bars.
 fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -101,8 +88,7 @@ fn cut_page(app: &adw::Application, seeded: &Cut) -> adw::ApplicationWindow {
     window
 }
 
-/// Press the page's ⧉ Insert / ✎ Edit button the way the toolkit does, and hand back what landed on the status
-/// line — which is the only place the returned sentence can be read, because the wire prints rather than returns.
+/// Returns the status line: the wire prints its sentence rather than returning it.
 fn click_insert(window: &adw::ApplicationWindow) -> String {
     ui::line_step_button(window, "insert-button")
         .expect("the Cut page drew an insert-button")
@@ -112,7 +98,7 @@ fn click_insert(window: &adw::ApplicationWindow) -> String {
 }
 
 fn round(app: &adw::Application) {
-    // --- S4/S1: the button labelled ✎ Edit opens the HELD EFFECT'S FORM, not the chooser ----------------
+    // S4/S1: the button labelled ✎ Edit opens the held effect's form, not the chooser.
     let window = cut_page(app, &tape());
     ui::note_place(true);
     ui::set_line_position(&window, LinePos { t: 20.0 });
@@ -146,7 +132,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- S4: a record that went away says the miss sentence and writes nothing -------------------------
+    // S4: a record that went away says the miss sentence and writes nothing.
     let seeded = tape();
     let window = cut_page(app, &seeded);
     ui::remove_effect_at(&window, 0);
@@ -168,7 +154,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- S2: walking the line off the band drops the hold through the page's own line door --------------
+    // S2: walking the line off the band drops the hold, through the page's own line door.
     let window = cut_page(app, &tape());
     ui::note_place(true);
     ui::set_held_effect(Some(wide_zoom(20.0)));
@@ -187,7 +173,7 @@ fn round(app: &adw::Application) {
         ui::cut_hand::held_effect().is_none(),
         "a line a full second past the band's end must have dropped the hold"
     );
-    // And the near miss: a frame outside keeps it, so a mid-drag crossing does not snatch the band away.
+    // A frame outside keeps it, so a mid-drag crossing does not snatch the band away.
     ui::set_held_effect(Some(wide_zoom(20.0)));
     ui::set_line_position(
         &window,
@@ -202,12 +188,11 @@ fn round(app: &adw::Application) {
     RAN_HOLD_DROPS.store(true, Ordering::SeqCst);
     window.close();
     settle();
-    // --- S3: a placed camera rect dragged on the picture MOVES, and one ↶ takes it back ----------------
+    // S3: a placed camera rect dragged on the picture moves, and one ↶ takes it back.
     let window = cut_page(app, &one_zoom());
     let fit = (ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
     let before = ui::window_preview::newest_review_cut().fx[0].clone();
     let box_px = camera_box(&before, fit);
-    // A press in the interior, dragged both axes: the centre travels, `hf` does not.
     let inside = (box_px.0 + box_px.2 / 2.0, box_px.1 + box_px.3 / 2.0);
     let said = naivepost::ui::cut_zoom_hand::zoom_box_edit_on_release(
         &window,
@@ -230,7 +215,6 @@ fn round(app: &adw::Application) {
         "and the other axis moved with it"
     );
     assert_eq!(moved_rec.hf, before.hf, "a slide never sizes the camera");
-    // One ↶ takes this gesture back alone, because the write went through `record_edit`.
     ui::press_undo(&window);
     settle();
     let back = ui::window_preview::newest_review_cut().fx[0].clone();
@@ -240,7 +224,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- S3: an edge drag RESIZES, and the other axis stays put ---------------------------------------
+    // S3: an edge drag resizes, and the other axis stays put.
     let window = cut_page(app, &one_zoom());
     let fit = (ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
     let before = ui::window_preview::newest_review_cut().fx[0].clone();
@@ -275,7 +259,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- S3: an armed or held press is not a camera drag at all ----------------------------------------
+    // S3: an armed or held press is not a camera drag at all.
     let window = cut_page(app, &one_zoom());
     let fit = (ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H);
     let box_px = camera_box(&ui::window_preview::newest_review_cut().fx[0], fit);
@@ -322,9 +306,8 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- S5: a burst of keystrokes commits ONCE, after the pause ---------------------------------------
+    // S5: a burst of keystrokes commits once, after the pause.
     let window = cut_page(app, &tape());
-    // Nothing lands before the pause runs out: that is the whole rule, stated as the gate's own answer.
     assert!(
         !fx_band::keystroke_lands(0.0, fx_band::DEBOUNCE_MS),
         "a keystroke that just happened does not land"
@@ -333,7 +316,6 @@ fn round(app: &adw::Application) {
         fx_band::keystroke_lands(fx_band::DEBOUNCE_MS, fx_band::DEBOUNCE_MS),
         "the same one lands once the pause has run out"
     );
-    // Open the caption form through the door the widget fires, then land a box so the form has a real record.
     ui::note_place(true);
     ui::set_line_position(&window, LinePos { t: 20.0 });
     ui::press_text_item(&window);
@@ -350,14 +332,12 @@ fn round(app: &adw::Application) {
     settle();
     length.set_text("45");
     settle();
-    // Wait ON A CONDITION: the debounced commit re-reads the entry into the form's stored state, so the form saying
-    // 45 is the observable fact. No fixed sleep -- on a loaded machine the timer can take longer than one guess.
+    // The debounced commit re-reads the entry: wait for the form to say 45, not a fixed sleep.
     common::wait_until(
         "the debounced commit moved the typed length into the caption form",
         || ui::text_form_open().is_some_and(|form| (form.dur - 45.0).abs() < 1e-9),
     );
-    // The caption has no words yet, so the burst's ONE answer is refused: nothing lands in the cut, and the refusal
-    // stands inside the form where its note was, and on the status row (F3.8 S5, 2026-11-19: no Apply).
+    // No words yet, so the burst's one answer is refused: nothing lands, the refusal shows in the form and status row.
     assert_eq!(
         ui::window_preview::newest_review_cut().fx.len(),
         2,
@@ -378,7 +358,6 @@ fn round(app: &adw::Application) {
         naivepost::fx_text::NO_WORDS,
         "the refusal took the note's place inside the form"
     );
-    // The words make it a caption: the next answer lands, and the note comes back.
     ui::text_type_words(&window, "hello");
     common::wait_until("the typed words placed the caption", || {
         ui::window_preview::newest_review_cut().fx.len() == 3
@@ -402,13 +381,11 @@ fn round(app: &adw::Application) {
     settle();
 }
 
-/// One of this window's widgets by name, found from the window itself: a tree-wide search can land on another
-/// window's copy, because a closed window survives.
+/// Found from the window itself: a closed window survives, so a tree-wide search can land on its copy.
 fn widget_in(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     common::widget_in(window, name)
 }
 
-/// One of a form's entries by name, fired through the widget rather than a form-local reader.
 fn entry_in(window: &adw::ApplicationWindow, name: &str) -> gtk::Entry {
     widget_in(window, name)
         .unwrap_or_else(|| panic!("the form drew no {name}"))
@@ -509,10 +486,8 @@ fn f3_8_s5_a_burst_of_keystrokes_commits_once_after_the_pause() {
     );
 }
 
-/// The checks all live in ONE application activation: `g_application_run` refuses a second claimant of the default
-/// main context, and the round's checks depend on each other's ordering (cwd, the last window). Each `f3_8_s*`
-/// entry point runs the round and asserts only that its own check reported; the round is idempotent because
-/// `ONCE` guards the activation.
+/// One activation: `g_application_run` refuses a second claimant and the checks depend on each other's order; `ONCE`
+/// guards it, so each `f3_8_s*` entry runs the round and asserts its own check.
 fn run_round() {
     let root = std::env::temp_dir().join(format!("np-f38-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");

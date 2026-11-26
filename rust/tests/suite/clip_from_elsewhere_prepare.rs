@@ -1,6 +1,5 @@
-//! A clip from elsewhere (§03-shell §4's 🎞, 2026-11-22): a source that is not a recording of the session. It has no
-//! place on the session's clock (a date in its name moves nothing), and Prepare leaves it out of the talk: no
-//! transcription, no fix, no text gate or description, no sound lining up; only its frames are taken.
+//! A clip from elsewhere (§03-shell §4's 🎞): no place on the session's clock, and Prepare takes only its frames
+//! (no transcription, fix, text gate, description or sound lining up).
 
 use naivepost::project::{Project, Source};
 

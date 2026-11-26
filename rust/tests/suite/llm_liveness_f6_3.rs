@@ -1,71 +1,38 @@
-//! F6.3 — `spec/09-llm-and-tools.md` §4, liveness and the gate, checked against `naivepost::llm_liveness`.
-//!
-//! §4 has no numbered steps, so its bullets are the steps here: s1 the watch (the stall, the heartbeat's three
-//! shapes, the tail, the unstreamed ceiling), s2 slots, s3 how many at once, s4 what the prototype kept. No clock
-//! and no threads: every moment is a `now` in whole seconds handed to the module, so 4m45s and 5m00s are both
-//! just numbers and the boundary between them is an assertion rather than a wait.
-//!
-//! The live half — a real socket that answers nothing, under the same rules — lives in its own binary,
-//! `tests/suite/llm_liveness_f6_3_live.rs`, because §4's two bounds are read once per process and a pure call here would
-//! fix them at their real values before a live check could shorten them.
-//!
-//! # Ids used
-//!
-//! `P.eng.llmStallMinutes` (5), `P.eng.llmWholeMinutes` (10), `P.machine.slots` (default 1, one count per model)
-//! and `P.eng.llmTailChars` (90 shown / 360 kept). §4 cites the first three by name; the tail bound comes from
-//! §10's row.
+//! F6.3 `spec/09-llm-and-tools.md` §4, liveness and the gate, against `naivepost::llm_liveness`: every moment is a
+//! `now` in whole seconds, so no clock and no threads. The live half is `llm_liveness_f6_3_live.rs`.
 
 use crate::common::params;
 use naivepost::llm_liveness as live;
 use naivepost::produce_render as render;
-
-const ITEM: &str = "F6.3";
 
 /// A streamed call that started at t=0 and has said nothing.
 fn silent() -> live::Watch {
     live::Watch::streamed("narrate", 0)
 }
 
-/// Every test names the item it covers; §4's bullets stand in for S-numbers, so the suffix says which one.
-fn item(part: &str) -> String {
-    format!("{ITEM} {part}")
-}
-
-// ---- s1: the stall ------------------------------------------------------------------
-
-// ---- s1: the stall ------------------------------------------------------------------
-
 #[test]
 fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
-    assert!(item("silence, not length").starts_with(ITEM), "{ITEM}");
-    // §4's whole point: a streamed call may run as long as it takes. Twenty minutes of tokens is not a failure;
-    // five minutes of nothing is. The bound is P.eng.llmStallMinutes (5).
     assert_eq!(live::STALL_MINUTES, 5);
 
-    // Alive at 4m45s — the guard looks four times per heartbeat, so this poll happens and says nothing alarming.
     let mut watch = silent();
     let before = watch.poll(285);
     assert!(
         !matches!(before, live::Poll::GaveUp { .. }),
         "{before:?} at 4m45s"
     );
-    // The next poll is 15 s later and it is the one that ends the call: a poll every quarter of the heartbeat is
-    // what catches a stall on the bound rather than up to a minute after it.
+    // The poll 15 s later ends it: polling every quarter heartbeat catches a stall on the bound.
     let given_up = watch.poll(300);
     let live::Poll::GaveUp { log, blame } = given_up else {
         panic!("5m0s of silence must end it: {given_up:?}")
     };
-    // Byte-exact §4 line — em dash before "giving up".
     assert_eq!(log, ">>> narrate: nothing for 5m0s \u{2014} giving up");
-    // Nothing ever arrived, so the caller says so in §4's first shape.
     assert_eq!(blame, "nothing arrived in 5m0s");
 
-    // A call that answered and then went quiet is reported differently: how long it had been going comes first,
-    // because that is what tells a reader to blame the prompt's size rather than the connection. ASCII `--`.
+    // A call that answered then went quiet leads with how long it ran (blame the prompt's size); ASCII `--`.
     let mut spoke = live::Watch::streamed("publish", 0);
     spoke.byte_arrived(120);
     spoke.wrote("{\"title\": \"x\"}", false);
-    let later = spoke.poll(420); // 7 minutes in, 5 of them silent
+    let later = spoke.poll(420);
     let live::Poll::GaveUp { log, blame } = later else {
         panic!("expected a give-up: {later:?}")
     };
@@ -75,9 +42,7 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
         "stopped answering after 7m0s -- nothing more for 5m0s"
     );
 
-    // Length alone never ends a streamed call: twenty minutes of steady tokens is healthy. `byte_arrived` then `wrote` is what a
-    // reader loop does — a byte arrived *and* it meant something; the two facts stay separate because a keep-alive
-    // proves life and writes nothing.
+    // `byte_arrived` and `wrote` stay separate: a keep-alive proves life and writes nothing.
     let mut busy = live::Watch::streamed("suggest", 0);
     for minute in 1..=20 {
         busy.byte_arrived(minute * 60);
@@ -91,10 +56,6 @@ fn f6_3_s1_a_streamed_call_is_given_up_for_silence_not_for_length() {
 
 #[test]
 fn f6_3_s1_any_byte_off_the_wire_counts_keep_alives_included() {
-    assert!(item("any byte counts").starts_with(ITEM), "{ITEM}");
-    // §4: "any byte off the wire counts, including keep-alives the event parser never sees". A ping is proof the
-    // server is there, which is the only thing the rule asks — so a call that produces no text for ten minutes but
-    // keeps talking is alive, and `wrote` is not what resets the clock.
     let mut watch = live::Watch::streamed("describe", 0);
     for at in (45..=600).step_by(45) {
         watch.byte_arrived(at);
@@ -103,17 +64,15 @@ fn f6_3_s1_any_byte_off_the_wire_counts_keep_alives_included() {
             "keep-alive at {at}s"
         );
     }
-    // Ten minutes in with nothing but pings: still going. Any byte refreshes the minute's clock too — a keep-alive
-    // is an event worth reporting on, and §4's line for it is "nothing yet", since no text has arrived.
+    // Pings only: §4's line for a keep-alive is "nothing yet", since no text has arrived.
     let line = watch.poll(600);
     assert_eq!(
         line,
         live::Poll::Heartbeat(">>> describe: nothing yet, 10m0s in".to_string())
     );
-    // One poll later in the same minute says nothing again: a ping is not a heartbeat every fifteen seconds.
+    // Same minute: a ping does not make the heartbeat speak again.
     assert_eq!(watch.poll(645), live::Poll::Idle);
 
-    // Stop the pings and the same call dies five minutes later.
     let given_up = watch.poll(900);
     assert!(
         matches!(given_up, live::Poll::GaveUp { .. }),
@@ -121,13 +80,8 @@ fn f6_3_s1_any_byte_off_the_wire_counts_keep_alives_included() {
     );
 }
 
-// ---- s1: the heartbeat --------------------------------------------------------------
-
 #[test]
 fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
-    assert!(item("three shapes").starts_with(ITEM), "{ITEM}");
-    // Two looks inside one minute say something once: the guard polls four times a heartbeat and a log that
-    // repeated every fifteen seconds would be a scroll, not a signal.
     let mut watch = silent();
     assert_eq!(watch.poll(15), live::Poll::Idle);
     assert_eq!(watch.poll(30), live::Poll::Idle);
@@ -143,20 +97,16 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
         "the same minute says it once"
     );
 
-    // Shape two: bytes arrived and there is nothing worth quoting — reasoning alone is the model talking to itself,
-    // so it only reaches the line when there is no answer at all (see the tail test). Sizes are spelled as the
-    // prototype spells them.
+    // Shape two: sizes only; reasoning is quoted only when there is no answer at all.
     let mut sizes = live::Watch::streamed("suggest", 0);
     sizes.byte_arrived(60);
     sizes.wrote("ok", true);
-    // Reasoning alone is still counted; it is only quoted when there is no answer (see the tail test).
     assert_eq!(
         sizes.poll(120),
         live::Poll::Heartbeat(
             ">>> suggest: 2 B thinking, 0 B reply, 2m0s in \u{2014} \"ok\"".to_string()
         )
     );
-    // A long answer carries its tail too, on the same line as the sizes.
     let mut big = live::Watch::streamed("suggest", 0);
     big.byte_arrived(60);
     big.wrote(&"t".repeat(1536), true);
@@ -170,7 +120,7 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
         "the tail is on the line: {line:?}"
     );
 
-    // Shape three: an unstreamed call has no bytes to show at all, so both sizes stay off the line entirely.
+    // An unstreamed call has no bytes, so both sizes stay off the line.
     let mut quiet = live::Watch::unstreamed("fix", 0);
     assert_eq!(
         quiet.poll(60),
@@ -186,11 +136,10 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
         assert_eq!(live::size_spelling(bytes), want, "{bytes} bytes");
     }
 
-    // Shape three: the same plus the tail, em dash before the Go-quoted text.
+    // Shape three: sizes plus the Go-quoted tail after an em dash.
     let mut tail = live::Watch::streamed("cut", 0);
     tail.byte_arrived(30);
     tail.wrote("{\"segments\": [{\"start\": 12.5,", false);
-    // The first line comes a minute after the guard was armed, and says how long the call has been running.
     let line = tail.poll(90);
     let live::Poll::Heartbeat(line) = line else {
         panic!("a heartbeat: {line:?}")
@@ -204,7 +153,7 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
         "{line}"
     );
 
-    // Durations as §4 prints them (and deliberately not as §3's worded waits).
+    // Durations as §4 prints them, not as §3's worded waits.
     for (seconds, want) in [
         (0u64, "0s"),
         (59, "59s"),
@@ -219,14 +168,11 @@ fn f6_3_s1_the_heartbeat_is_once_a_minute_in_three_shapes() {
 
 #[test]
 fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
-    assert!(item("the tail").starts_with(ITEM), "{ITEM}");
-    // Whitespace is collapsed before the line is written, so the tail the reader sees holds no runs of spaces —
-    // and the cut keeps the LAST bytes, which is where a stuck model repeats itself.
+    // Whitespace is collapsed before the cut, which keeps the last bytes (where a stuck model repeats itself).
     let padded = format!("{}{}{}", "z".repeat(300), " ".repeat(200), "b".repeat(40));
     let tail = live::tail_of(&padded);
     assert!(!tail.contains("  "), "runs collapsed: {tail:?}");
     assert!(tail.starts_with('\u{2026}'), "{tail:?}");
-    // The LAST bytes are what is kept — that is where a stuck model repeats itself.
     assert!(tail.ends_with(&"b".repeat(40)), "{tail:?}");
     let body = &tail['\u{2026}'.len_utf8()..];
     assert_eq!(
@@ -237,8 +183,7 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
     assert_eq!(live::TAIL_BYTES, 90);
     assert_eq!(live::TAIL_KEPT_BYTES, 360, "and 360 kept");
 
-    // A cut landing inside a multi-byte character steps FORWARD to a boundary: half a letter prints as a
-    // replacement character exactly where the interesting text is.
+    // A cut inside a multi-byte character steps forward to a boundary.
     let multibyte = "\u{00e9}".repeat(200); // 2 bytes each, so byte 90 from the end is mid-letter.
     let tail = live::tail_of(&multibyte);
     let body = tail.strip_prefix('\u{2026}').expect("a clipped tail");
@@ -250,7 +195,6 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
         body.len()
     );
 
-    // Short text is not clipped, so it carries no ellipsis — and a tail of nothing is no tail at all.
     assert_eq!(live::tail_of("the answer"), "the answer");
     assert_eq!(live::tail_of("   \n\t  "), "");
 
@@ -258,14 +202,14 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
     let mut watch = live::Watch::streamed("suggest", 0);
     watch.byte_arrived(30);
     watch.wrote("thinking about the cut", true);
-    let reasoning_only = watch.poll(60); // the guard's first minute
+    let reasoning_only = watch.poll(60);
     assert!(
         format!("{reasoning_only:?}").contains("thinking about the cut"),
         "{reasoning_only:?}"
     );
     watch.byte_arrived(120);
     watch.wrote("the answer is here", false);
-    let with_answer = watch.poll(120); // the next line is due a minute after that one, whatever bytes arrived
+    let with_answer = watch.poll(120);
     let text = format!("{with_answer:?}");
     assert!(text.contains("the answer is here"), "{text}");
     assert!(
@@ -273,17 +217,13 @@ fn f6_3_s1_the_tail_collapses_then_cuts_and_never_splits_a_letter() {
         "the answer wins: {text}"
     );
 
-    // Go-quoting: the escapes that would break a log line; anything else is left as it stands, because the tail
-    // exists to be read off a terminal, not to be re-parsed.
+    // Go-quoting escapes only what would break a log line.
     let quoted = live::go_quote("a\"b\u{5c}c\nd");
     assert_eq!(quoted.as_bytes(), b"\"a\\\"b\\\\c\\nd\"");
 }
 
 #[test]
 fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
-    assert!(item("the ceiling").starts_with(ITEM), "{ITEM}");
-    // §4: the guard also ticks for an unstreamed call, where X and Y stay 0 — it logs "nothing yet" every minute
-    // and is never given up for silence. Only the ceiling ends it.
     let mut watch = live::Watch::unstreamed("publish", 0);
     for minute in 1..=9 {
         let line = watch.poll(minute * 60);
@@ -293,19 +233,15 @@ fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
             "minute {minute}"
         );
     }
-    // Nine minutes of silence would have killed a streamed call four minutes ago.
     let over = watch.poll(600);
     let live::Poll::GaveUp { log, blame } = over else {
         panic!("the 10-minute ceiling ends it: {over:?}")
     };
     assert_eq!(log, ">>> publish: nothing for 10m0s \u{2014} giving up");
-    // Not the stall's sentence: this call was never judged by silence.
     assert_eq!(blame, "no answer in 10m0s");
     assert_eq!(live::WHOLE_MINUTES, 10);
 
-    // §4's note is why both rules exist: every call is streamed now, so the stall rule holds for all. The
-    // prototype left two thinking jobs unstreamed — the upload text and textedit — where they sat under this
-    // ceiling with no stall rule at all, which is the bug this item closes.
+    // Every call is streamed now, so the stall rule holds for all (§4's note).
     const {
         assert!(
             live::STALL_MINUTES < live::WHOLE_MINUTES,
@@ -314,17 +250,13 @@ fn f6_3_s1_an_unstreamed_call_is_never_given_up_for_silence() {
     };
 }
 
-// ---- s2: slots ----------------------------------------------------------------------
-
 #[test]
 fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
-    assert!(item("slots").starts_with(ITEM), "{ITEM}");
     let mut gate = live::Gate::new("llm", 1);
-    // Free: taken, and nothing to log — a run that never waits should not say anything about waiting.
+    // Free: taken, with nothing logged.
     assert_eq!(gate.acquire("publish"), live::Acquisition::Taken);
     assert_eq!(gate.holders(), vec!["publish".to_string()]);
 
-    // §4's line, byte-exact: ASCII `--`, the model, the count, the holders in brackets.
     let second = gate.acquire("narrate");
     assert_eq!(
         second,
@@ -332,18 +264,16 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
             log: ">>> narrate: waiting for llm -- busy with publish".to_string()
         }
     );
-    // Said once. A caller polls this every few seconds, so repeating it would bury the log in one fact.
+    // Said once: a caller polls every few seconds.
     assert_eq!(
         gate.acquire("narrate"),
         live::Acquisition::Waiting { log: String::new() }
     );
 
-    // Release hands the slot to whoever waited longest — first come first served, without the waiter having to
-    // ask again to be noticed.
+    // Release hands the slot to whoever waited longest, without the waiter asking again.
     gate.release("publish");
     assert_eq!(gate.holders(), vec!["narrate".to_string()]);
 
-    // Three arrive while it is busy and leave in the order they arrived.
     let mut queue = live::Gate::new("llm", 1);
     queue.acquire("publish");
     for step in ["narrate", "suggest", "transcript"] {
@@ -370,9 +300,7 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
         "first come first served"
     );
 
-    // A second wait is news again — once the step has actually been served in between. The flag belongs to a step,
-    // so re-asking while still queued stays quiet (§3: "say it once"); a *later* call that queues behind someone
-    // else is a different wait and gets its own line.
+    // A wait after being served gets its own line; re-asking while still queued stays quiet (§3).
     let mut twice = live::Gate::new("llm", 1);
     twice.acquire("publish");
     assert!(
@@ -382,9 +310,9 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
         matches!(twice.acquire("narrate"), live::Acquisition::Waiting { log } if log.is_empty()),
         "the second ask in the same queue says nothing"
     );
-    twice.release("publish"); // narrate was next in line and is now on the wire
+    twice.release("publish");
     assert_eq!(twice.holders(), ["narrate".to_string()]);
-    // narrate finishes its call and asks again later; by then describe holds the slot, so this is a new wait.
+    // describe now holds the slot, so narrate's next ask is a new wait.
     twice.release("narrate");
     assert_eq!(twice.acquire("describe"), live::Acquisition::Taken);
     let again = twice.acquire("narrate");
@@ -396,9 +324,7 @@ fn f6_3_s2_a_busy_model_queues_the_next_step_and_says_so_once() {
 
 #[test]
 fn f6_3_s2_each_server_has_its_own_gate_of_one_turn() {
-    assert!(item("one turn per server").starts_with(ITEM), "{ITEM}");
-    // 02 §1: each server is given one of this app's requests at a time, and requests to different servers run
-    // side by side. A busy LLM server says nothing about the audio server: they are separate gates.
+    // 02 §1: one request per server at a time; different servers are separate gates.
     let mut llm = live::Gate::new("https://ai.example/upstream/llamacpp", 1);
     assert_eq!(llm.acquire("publish"), live::Acquisition::Taken);
     assert!(
@@ -412,7 +338,7 @@ fn f6_3_s2_each_server_has_its_own_gate_of_one_turn() {
         "the audio server takes its own request meanwhile"
     );
 
-    // The gate itself takes any count; a wild one is clamped, so a gate is never one nothing can enter.
+    // A wild count is clamped, so a gate is never one nothing can enter.
     assert_eq!(live::clamped_slots(0), live::SLOTS_MIN);
     assert_eq!(live::clamped_slots(4), 4);
     assert_eq!(live::clamped_slots(live::SLOTS_MAX), live::SLOTS_MAX);
@@ -423,15 +349,11 @@ fn f6_3_s2_each_server_has_its_own_gate_of_one_turn() {
 
 #[test]
 fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
-    assert!(item("queue is not a stall").starts_with(ITEM), "{ITEM}");
-    // ⏹ during a queue.
     let mut gate = live::Gate::new("llm", 1);
     gate.acquire("publish");
     gate.acquire("narrate");
     assert!(gate.cancel_waiting("narrate"), "there was a wait to cancel");
     assert!(!gate.cancel_waiting("narrate"), "and there is not one now");
-    // With nobody left waiting the gate is simply busy: a new asker joins the queue rather than being turned away,
-    // and gets the slot when the holder gives it up.
     assert!(matches!(
         gate.acquire("suggest"),
         live::Acquisition::Waiting { .. }
@@ -439,8 +361,7 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
     gate.release("publish");
     assert_eq!(gate.holders(), vec!["suggest".to_string()]);
 
-    // §4: "the watch starts once the request is on the wire", so three minutes in a queue are never three minutes
-    // of "nothing yet" — and certainly not a stall. The caller builds the Watch at the moment it is Taken.
+    // §4: the watch starts once the request is on the wire; the caller builds it when Taken.
     let mut gate = live::Gate::new("llm", 1);
     gate.acquire("publish");
     let queued_at = 0u64;
@@ -448,17 +369,13 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
         gate.acquire("narrate"),
         live::Acquisition::Waiting { .. }
     ));
-    // ... three minutes pass, with the step polling and waiting ...
-    // The first ask named the queue; these do not repeat it.
     for at in [60, 120, 180] {
         assert!(
             matches!(gate.acquire("narrate"), live::Acquisition::Waiting { log } if log.is_empty()),
             "at {at}"
         );
     }
-    // The hand-off happens as the slot comes free, and the queued step learns of it on its next ask: being told
-    // "still waiting" after its turn arrived would leave a slot nobody used. It is admitted silently — §3 speaks
-    // about queueing, not about starting.
+    // The queued step learns of the hand-off on its next ask and is admitted silently (§3 speaks of queueing).
     gate.release("publish");
     assert_eq!(gate.acquire("narrate"), live::Acquisition::Taken);
     let taken_at = 180;
@@ -467,8 +384,7 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
         "the queue lasted three minutes"
     );
 
-    // The watch starts here. Its first heartbeat is a minute after the wire, not after the ask: a poll at the
-    // moment it was taken, and one two minutes later, say nothing about the queue.
+    // The first heartbeat is a minute after the wire, not after the ask.
     let mut watch = live::Watch::streamed("narrate", taken_at);
     assert_eq!(watch.poll(taken_at), live::Poll::Idle);
     assert_eq!(watch.poll(taken_at + 59), live::Poll::Idle);
@@ -476,21 +392,14 @@ fn f6_3_s2_the_wait_is_cancellable_and_is_not_the_watch_s_business() {
         watch.poll(taken_at + 60),
         live::Poll::Heartbeat(">>> narrate: nothing yet, 1m0s in".to_string())
     );
-    // And the stall clock is measured from the wire too: five minutes of silence after being taken ends it, and
-    // the three queued minutes are not part of it.
     assert!(
         !matches!(watch.poll(taken_at + 240), live::Poll::GaveUp { .. }),
         "queueing time is not silence"
     );
 }
 
-// ---- s3: how many at once -----------------------------------------------------------
-
 #[test]
 fn f6_3_s3_independent_requests_may_use_every_slot_dependent_ones_never() {
-    assert!(item("in flight").starts_with(ITEM), "{ITEM}");
-    // Slots are per model and shared by whoever asks, so a step may only use all of them when its own requests
-    // do not depend on each other.
     assert_eq!(live::in_flight(true, 4), 4);
     assert_eq!(live::in_flight(false, 4), 1);
     assert_eq!(
@@ -498,20 +407,17 @@ fn f6_3_s3_independent_requests_may_use_every_slot_dependent_ones_never() {
         1,
         "one slot is one at a time either way"
     );
-    // The clamp applies here too: a wild count does not mean an unbounded fan-out.
     assert_eq!(live::in_flight(true, 0), 1);
     assert_eq!(live::in_flight(true, 99), live::SLOTS_MAX as usize);
 
-    // Independent (§4's list): describe chunks of different videos, fix blocks, the retake pool's runs, subtitle
-    // translations, one TTS line per slot. Translations are the clearest — German does not wait for French.
+    // Independent (§4's list): describe chunks, fix blocks, retake runs, translations, TTS lines.
     assert_eq!(
         live::in_flight(true, 3),
         3,
         "subtitle translations: one per slot"
     );
 
-    // Dependent, whatever N is: the join pass (F1.10), whose every window leaves out what the joins before it
-    // took — asking about window 3 before window 2 answered asks about the wrong footage.
+    // Dependent: the join pass (F1.10), whose windows leave out what the joins before them took.
     assert_eq!(
         live::in_flight(false, 8),
         1,
@@ -525,12 +431,8 @@ fn f6_3_s3_independent_requests_may_use_every_slot_dependent_ones_never() {
     );
 }
 
-// ---- s4: what the prototype kept ----------------------------------------------------
-
 #[test]
 fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent() {
-    assert!(item("one at a time").starts_with(ITEM), "{ITEM}");
-    // The prototype held the LLM to one request at a time in code; the rewrite holds every server to that.
     let mut gate = live::Gate::new("llm", 1);
     assert_eq!(gate.acquire("publish"), live::Acquisition::Taken);
     assert!(
@@ -538,17 +440,14 @@ fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent(
         "one at a time"
     );
 
-    // The prototype's other rule, kept: only when the holder was a *different* step does anything get said. A
-    // step queued behind its own earlier call waits silently — naming the holder would name the asker, and
-    // "publish is waiting for publish" says less than nothing.
+    // A step queued behind its own earlier call waits silently: "publish is waiting for publish" says nothing.
     let mut same = live::Gate::new("llm", 1);
     assert_eq!(same.acquire("publish"), live::Acquisition::Taken);
     assert_eq!(
         same.acquire("publish"),
         live::Acquisition::Waiting { log: String::new() }
     );
-    // Two slots, both held by one step, and a third step still gets a line that names the holder once rather
-    // than twice.
+    // Two slots held by one step: a third step's line names the holder once.
     let mut two = live::Gate::new("llm", 2);
     two.acquire("describe");
     two.acquire("fix");
@@ -567,12 +466,8 @@ fn f6_3_s4_one_slot_reproduces_the_prototype_and_a_step_behind_itself_is_silent(
     );
 }
 
-// ---- s5: the ids -------------------------------------------------------------------
-
 #[test]
 fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
-    assert!(item("the ids").starts_with(ITEM), "{ITEM}");
-    // §10's rows quoted: 5 / 10 / 1, and one `P.machine.slots` row covering all seven models.
     let stall = params::find("P.eng.llmStallMinutes").expect("catalogued");
     assert_eq!(stall.spelled, "5");
     assert_eq!(stall.from, "llm_liveness::STALL_MINUTES");
@@ -583,19 +478,18 @@ fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
     assert_eq!(whole.from, "llm_liveness::WHOLE_MINUTES");
     assert_eq!(params::family("P.eng.llmWholeMinutes"), params::Family::Eng);
 
-    // No per-model count is catalogued any more: requests go one at a time per server (02 §1).
+    // No per-model count is catalogued: one request at a time per server (02 §1).
     assert!(params::find("P.machine.slots").is_none());
 
-    // The module reads them by name: no second copy of either bound where a change would miss it.
+    // The module reads the bounds by name: no second copy.
     let source =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/llm_liveness.rs"))
             .expect("the module");
     let body = |name: &str| -> String {
-        // The free function, not the method of the same name where there are two.
         let at = source
             .match_indices(&format!("pub fn {name}("))
             .map(|(at, _)| at)
-            // The free function, not a method of the same name: a method's signature line carries `&self`.
+            // The free function, not a method of the same name (whose signature carries `&self`).
             .find(|at| {
                 !source[*at..]
                     .split('\n')
@@ -605,15 +499,12 @@ fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
             })
             .unwrap_or_else(|| panic!("{name}'s body"));
         let rest = &source[at..];
-        // A function's own closing brace sits at four spaces; a guard clause inside it closes deeper, so the end
-        // is the LAST such line rather than the first — otherwise the slice stops at the first `return` and the
-        // bound the test looks for falls outside it.
+        // The function's own closing brace is the last line at four spaces; a guard clause closes deeper.
         let end = rest.rfind("\n    }").unwrap_or(rest.len());
         rest[..end].to_string()
     };
     let poll = body("poll");
-    // The bounds are read through the watch's own fields, which hold `STALL_MINUTES * 60` / `WHOLE_MINUTES * 60`
-    // unless a caller supplied a configured value — so the constants still have exactly one home.
+    // The watch's fields hold `STALL_MINUTES * 60` unless configured, so the constants keep one home.
     assert!(
         poll.contains("self.stall_seconds") && poll.contains("WHOLE_MINUTES * 60"),
         "{poll}"
@@ -625,7 +516,6 @@ fn f6_3_s5_the_three_numbers_are_catalogued_and_have_one_home() {
         );
     }
     assert!(source.contains("STALL_MINUTES * 60"));
-    // The tail bound too: `tail_of` reads TAIL_BYTES, never 90.
     let tail = body("tail_of");
     assert!(tail.contains("TAIL_BYTES"), "{tail}");
     assert!(!tail.contains("90"), "a literal 90 in tail_of: {tail}");

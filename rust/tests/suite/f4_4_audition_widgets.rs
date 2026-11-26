@@ -1,18 +1,7 @@
-//! F4.4's OTHER half over a socket and a real child process: a row's ▶ that ends with a take must put
-//! that take on a PLAYER, at the level the render would give it, and a take already on disk must be
-//! replayed without paying audio.cpp a second time.
-//!
-//! The click is `line-speak-0`'s own `clicked` emission; the TTS legs cross a loopback socket to a fake
-//! audio.cpp; the players are real children of a shell script that logs the argv it was handed. That seam
-//! is the app's own — `P.eng.voicePlayer` / `P.eng.picturePlayer` resolve Settings → `NAIVEPOST_VOICE_PLAYER`
-//! / `NAIVEPOST_PICTURE_PLAYER` → `gst-play-1.0`, so nothing here is a test-only hook.
-//!
-//! What is pinned: spec/07-narrate.md S3 + inventory/narrate.md §C.4 ("sound equals the render's: whole clip
-//! ducked by game volume when it speaks", "audition from lead-in … and carry on down the cut"), and B.2's
-//! cache rule (a take already in `narrate/tts/` costs nothing).
-//!
-//! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`, every
-//! fact staged inside `run_round` and asserted by a `#[test]` — the shape `tests/suite/speak_tts_wire_widgets.rs`.
+//! F4.4 over a socket and a real child process: a row's ▶ puts its take on a voice player at the render's level over
+//! the cut's picture from the lead-in (07 S3), and a take already on disk replays with no second audio.cpp call
+//! (B.2). The players are a recording shell script set through `P.eng.voicePlayer` / `P.eng.picturePlayer`.
+//! One scenario per binary.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,17 +20,14 @@ use crate::common;
 use common::{hold_last_window, narrate_button, release_last_window, settle, status_text};
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 
-/// The session's one footage row, and the stub file written at it: `footage_path` matches a one-camera
-/// session's single row by its stem, and then insists the path is a file before it will cue a picture.
+/// The one footage row's stem; `footage_path` cues a picture only when the path is a file.
 static PROJECT_SOURCE: &str = "take.mp4";
 
-/// The game level saved into `naivepost.json`. `narrate_preview_leg::game_volume_for` reads it off the
-/// project file, so the number the player is asked for travels the app's own route.
+/// Saved in `naivepost.json`, read back by `narrate_preview_leg::game_volume_for`.
 static GAME_VOLUME: f64 = 0.4;
 
-/// The scenario's entry, shared by the seeding code and by the assertions so both mean one line.
 fn entry() -> Entry {
     Entry {
         s: 0.0,
@@ -54,15 +40,12 @@ fn entry() -> Entry {
     }
 }
 
-/// The lead-in the press is expected to cue from: `narrate_screen::audition` hands `Audition::Speak` this
-/// very number (`at - P.eng.narrationRunInSeconds`, floored at the previous line's end, which is 0 here).
+/// `at - P.eng.narrationRunInSeconds`, floored at the previous line's end (0 here).
 fn lead_in() -> f64 {
     (entry().at - naivepost::narrate_screen::AUDITION_LEAD_SECONDS).max(0.0)
 }
 
-/// One player spawn as the recorder logged it. The voice's argv is the voice player's own flags
-/// (`audio_argv`: `--volume=<g> -s <s> <file>` for the default `gst-play-1.0`); the picture's is the real player's flags (`--volume=<g> … -s <t> <files…>`,
-/// [`crate::narrate_preview_media::bed_argv`]), so each key is read under either spelling.
+/// One argv value read under either spelling: `--volume=<g>` in the word, `-s <t>` in the word after it.
 fn arg_of(line: &str, key: &str) -> f64 {
     let long = key.to_string();
     let short = match key {
@@ -73,7 +56,6 @@ fn arg_of(line: &str, key: &str) -> f64 {
     let words: Vec<&str> = line.split_whitespace().collect();
     let found = words.iter().find(|arg| arg.starts_with(&long)).map(|arg| {
         let rest = arg.trim_start_matches(&long).to_string();
-        // `--volume=0.800` answers `gain=`; a bare word is the value that follows its flag (`-s 2.0`).
         if rest.is_empty() || rest.replace('.', "").parse::<f64>().is_err() {
             let next = words
                 .iter()
@@ -85,7 +67,6 @@ fn arg_of(line: &str, key: &str) -> f64 {
         }
     });
     let value = found.or_else(|| {
-        // `--volume=0.400` carries its value in the word; `-s 0.000` in the word after it.
         if short.ends_with('=') {
             return words
                 .iter()
@@ -104,9 +85,7 @@ fn arg_of(line: &str, key: &str) -> f64 {
         .unwrap_or_else(|why| panic!("{key} parses as a number in {line}: {why}"))
 }
 
-/// The scenario's facts. `run_round` fills it once and asserts the waits inside itself, so a press that
-/// produced no player aborts the scenario where it happened instead of leaving a test to read nothing (a
-/// panic cannot unwind through libgio's activate trampoline, which is why the waits are not in the tests).
+/// Filled once by `run_round`, which asserts its waits itself: a panic cannot unwind through libgio's activate.
 struct Stage {
     status_after_first: String,
     speech_after_first: usize,
@@ -114,11 +93,8 @@ struct Stage {
     take: PathBuf,
     bytes_after_first: Vec<u8>,
     bytes_after_second: Vec<u8>,
-    /// The voice / picture call each press ended with — the audition's heard half, straight off the argv
-    /// the recorder logged (`<tag> <file> start=… gain=…`).
     voice_first: Vec<String>,
     picture_first: Vec<String>,
-    /// Every voice line the scenario logged, so the replay check sees the same file named by both presses.
     voice_second: Vec<String>,
 }
 
@@ -126,14 +102,12 @@ static STAGE: OnceLock<Stage> = OnceLock::new();
 static RAN_FIRST: AtomicBool = AtomicBool::new(false);
 static RAN_SECOND: AtomicBool = AtomicBool::new(false);
 
-/// The session folder the page resolves its take into: `startup::session_dir(current_dir())`.
 fn session_tree() -> Tree {
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     Tree::new(&dir).expect("the seeded session folder ends in .naivepost")
 }
 
-/// Write the recorder both player names point at: a real child that reports the argv it was handed and
-/// exits, so no player outlives the test.
+/// A real child that logs the argv it was handed and exits, so no player outlives the test.
 fn write_recorder(root: &Path, tag: &str, log: &Path) -> PathBuf {
     let script = root.join(tag);
     common::write_script(
@@ -153,7 +127,6 @@ fn write_recorder(root: &Path, tag: &str, log: &Path) -> PathBuf {
     script
 }
 
-/// The recorder's lines with one tag, newest last.
 fn tagged(log: &Path, tag: &str) -> Vec<String> {
     let prefix = format!("{tag} ");
     std::fs::read_to_string(log)
@@ -164,21 +137,16 @@ fn tagged(log: &Path, tag: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines a press added: everything logged after the count taken before it was clicked.
 fn new_lines(lines: &[String], before: usize) -> Vec<String> {
     lines.iter().skip(before).cloned().collect()
 }
 
-/// The last line of a list, as a one-element vec (empty when there was none).
 fn last_of(lines: &[String]) -> Vec<String> {
     lines.last().cloned().into_iter().collect()
 }
 
-/// Poll until the recorder has logged more `tag` lines than `before`, then hand back the new ones. A spawn
-/// is a real child writing to a file from its own process, so its line lands a moment after the call that
-/// spawned it; bounded, so a missing spawn fails with the log it did write instead of hanging the suite.
+/// Bounded poll for new `tag` lines: the child writes its line a moment after the spawn.
 fn poll_for_new(log: &Path, tag: &str, before: usize) -> Vec<String> {
-    // By the clock: the take waits out the picture's lead-in before its player starts.
     for _ in 0..1000 {
         let fresh = new_lines(&tagged(log, tag), before);
         if !fresh.is_empty() {
@@ -213,11 +181,8 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("NAIVEPOST_PICTURE_PLAYER", &picture_program);
     }
 
-    // The fake audio.cpp, and the address the program reads for itself out of the Settings file.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
-    // Built from `Conf::default()` rather than a struct literal: `Conf` keeps an unpublished field, so the
-    // model file's own idiom is the one that compiles here.
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
     settings::save(&paths, &conf).expect("the fake address is what the Settings now say");
@@ -256,10 +221,7 @@ fn run_round(app: &adw::Application) {
     std::fs::create_dir_all(reference.parent().expect("narrate/ has a parent"))
         .expect("narrate/ made");
     std::fs::write(&reference, b"RIFF fake voice reference").expect("reference written");
-    // The bed's cue needs the footage the source row names to EXIST (`narrate_preview_media::footage_path`
-    // answers None for a path that is not a file, and a picture that cannot be cued spawns nothing), so the
-    // stub sits where the row points. Absolute rows stay absolute through `layout::resolve`, which is why
-    // the file goes to the row's own path and not beside the session.
+    // The bed is cued only if the footage row's file exists, so the stub goes to the row's own path.
     std::fs::create_dir_all(
         std::path::Path::new(PROJECT_SOURCE)
             .parent()
@@ -310,7 +272,7 @@ fn run_round(app: &adw::Application) {
 
     let button = narrate_button(&window, "line-speak-0");
 
-    // --- first press: no take on disk, so S4 speaks it and the press plays it ----------------------
+    // First press: no take on disk, so S4 speaks it and the press plays it.
     let voices_before_first = tagged(&log, "voice").len();
     let pictures_before_first = tagged(&log, "picture").len();
     button.emit_by_name::<()>("clicked", &[]);
@@ -322,12 +284,11 @@ fn run_round(app: &adw::Application) {
     let status_after_first = status_text(&window);
     let bytes_after_first = std::fs::read(&expected).expect("the first press filed the take");
     let speech_after_first = audio
-        .drain()
+        .rest()
         .iter()
         .filter(|seen| seen.path == "/v1/audio/speech")
         .count();
-    // Both players belong to this one press: the bed from the lead-in, and the take over it. Each is counted
-    // against what the log held BEFORE the click, so another flow's spawn cannot satisfy the check.
+    // Both players are counted against the log before the click, so another flow's spawn cannot satisfy it.
     let voice_first = last_of(&poll_for_new(&log, "voice", voices_before_first));
     let picture_first = last_of(&poll_for_new(&log, "picture", pictures_before_first));
     assert!(
@@ -337,7 +298,7 @@ fn run_round(app: &adw::Application) {
     );
     RAN_FIRST.store(true, Ordering::SeqCst);
 
-    // --- second press: the take is on disk, so nothing is re-spoken and the wav still plays --------
+    // Second press: the take is on disk, nothing is re-spoken, the wav still plays.
     let voices_before_second = tagged(&log, "voice").len();
     button.emit_by_name::<()>("clicked", &[]);
     settle();
@@ -349,7 +310,7 @@ fn run_round(app: &adw::Application) {
     );
     let speech_after_second = speech_after_first
         + audio
-            .drain()
+            .rest()
             .iter()
             .filter(|seen| seen.path == "/v1/audio/speech")
             .count();
@@ -371,17 +332,12 @@ fn run_round(app: &adw::Application) {
     settle();
 }
 
-/// Both `#[test]`s drive the same single scenario, and only one of them can be first: `call_once` releases
-/// the loser as soon as the winner's closure returns, which for the SECOND test is the moment `activate`
-/// finishes — before the other test has staged anything. So a test waits on its own flag instead of
-/// assuming the sibling already got there.
+/// Both `#[test]`s drive one scenario and `call_once` releases the loser early, so each waits on its own flag.
 fn scenario_running() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(drive_app);
 }
 
-/// Wait until `flag` says the scenario reached this point. Bounded, so a scenario that died earlier fails
-/// with its own reason rather than hanging.
 fn wait_for(flag: &AtomicBool, why: &str) {
     for _ in 0..4000 {
         if flag.load(Ordering::SeqCst) {
@@ -392,8 +348,7 @@ fn wait_for(flag: &AtomicBool, why: &str) {
     panic!("{why}");
 }
 
-/// S4 + the audition: the row's ▶ put the take it spoke onto a real voice player at the ducked level, over
-/// the cut's own picture cued at the line's lead-in.
+/// S4 + the audition: the take on a real voice player at the ducked level, over the picture cued at the lead-in.
 #[test]
 fn f4_4_s4_the_auditioned_take_reaches_a_real_player() {
     scenario_running();
@@ -455,8 +410,7 @@ fn f4_4_s4_the_auditioned_take_reaches_a_real_player() {
     );
 }
 
-/// The warm half: pressing a row whose take is already on disk replays it and spends NOTHING on audio.cpp
-/// — the cache is the app's cost model, so a second call for the same bytes is a bug (B.2).
+/// The warm half: a take already on disk replays and spends nothing on audio.cpp (B.2).
 #[test]
 fn f4_4_s4_a_take_already_on_disk_is_auditioned_without_a_second_call() {
     scenario_running();
@@ -491,8 +445,7 @@ fn f4_4_s4_a_take_already_on_disk_is_auditioned_without_a_second_call() {
     );
 }
 
-/// One application, one scenario, both presses. Our own argv: handing cargo-test's flags to libgio aborts
-/// before `activate` runs.
+/// Our own argv: handing cargo-test's flags to libgio aborts before `activate` runs.
 fn drive_app() {
     let app = adw::Application::builder()
         .application_id(ui::APP_ID)

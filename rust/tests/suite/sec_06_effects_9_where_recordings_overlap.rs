@@ -1,10 +1,5 @@
-//! §06-effects#9-where-recordings-overlap — two cameras filming the same seconds and several
-//! sounds running at once, checked against the code that has to act on each row of §9's table.
-//!
-//! Every test here asserts what the PROGRAM decided: a zoom built through `fx_zoom::apply`
-//! carries the camera it was framed on, a stop placed over a dropped second is refused by the
-//! door the form calls, a lane-named volume reaches the encode before the mix, and the model
-//! briefs name rows and lanes only when there is more than one of either to tell apart.
+//! §06-effects#9 Where recordings overlap: two cameras on the same seconds and several sounds at once, checked
+//! against the code that acts on each row of §9's table.
 
 use naivepost::cut::{Cut, EffectKind, Fx, Seg};
 use naivepost::cut_cam;
@@ -16,7 +11,6 @@ use naivepost::produce_render;
 use naivepost::render_fx;
 use naivepost::tools::clips::Clips;
 
-/// A footage scene on camera `cam`, from `s` to `e`.
 fn scene(s: f64, e: f64, cam: i32) -> Seg {
     Seg {
         s,
@@ -26,8 +20,7 @@ fn scene(s: f64, e: f64, cam: i32) -> Seg {
     }
 }
 
-/// The same seconds filmed from a card instead of a camera: an overwrite insert, which is how
-/// the app spells "this stretch shows a card" — no source span of its own, so it films nothing.
+/// An overwrite insert: the app's spelling of "this stretch shows a card", which films nothing.
 fn card(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -38,9 +31,7 @@ fn card(s: f64, e: f64) -> Seg {
     }
 }
 
-/// §9 (`A zoom SHOULD carry `cam`, the row it was framed on, and act only on clips shown from
-/// that camera`; `Over inserts: none`): the row is WRITTEN by the program's own apply, and the
-/// scene question is answered from it.
+/// §9: a zoom carries the camera it was framed on (written by `fx_zoom::apply`), and acts only there.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s1_a_zoom_carries_its_camera_and_acts_there_only() {
     let made = naivepost::fx_zoom::apply(&naivepost::fx_zoom::Form {
@@ -77,18 +68,16 @@ fn sec_06_effects_9_where_recordings_overlap_s1_a_zoom_carries_its_camera_and_ac
         !effect_overlap::acts_on_scene(&made, &card),
         "over an insert: none"
     );
-    // The kept list a clip carries follows the same answer, so the render cannot re-add it.
     assert!(effect_overlap::drawn_on_scene(std::slice::from_ref(&made), &card).is_empty());
     assert_eq!(
         effect_overlap::drawn_on_scene(std::slice::from_ref(&made), &on_row).len(),
         1
     );
-    // And the row reading is the segment's own, not a guess: `scene_row` is what both sides use.
+    // `scene_row` is what both sides use.
     assert_eq!(cut_cam::scene_row(&other_row), 0);
 }
 
-/// §9 (`A zoom does not cross into a clip from another camera`): the band ends at the lens
-/// switch instead of jumping onto the next camera's frame — unless trimming would leave a sliver.
+/// §9: the band ends at the lens switch, unless trimming would leave a sliver.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s2_a_zoom_does_not_cross_into_another_camera() {
     let zoom = Fx {
@@ -110,7 +99,6 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_zoom_does_not_cross_into_anoth
         None,
         "one camera all the way"
     );
-    // A trim under the surviving-seconds floor is not worth an edit: the whole band stays.
     let tiny = Fx {
         kind: "zoom".into(),
         t: 13.5,
@@ -125,7 +113,6 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_zoom_does_not_cross_into_anoth
         cut_clamp::MIN_SURVIVING_SECONDS
     );
     const { assert!(cut_clamp::MIN_SURVIVING_SECONDS > 0.5) };
-    // The decision itself is a row comparison, nothing else.
     assert!(effect_overlap::zoom_stops_at_the_cut(&zoom, 0, 2));
     assert!(!effect_overlap::zoom_stops_at_the_cut(&zoom, 1, 1));
     let text = Fx {
@@ -140,23 +127,20 @@ fn sec_06_effects_9_where_recordings_overlap_s2_a_zoom_does_not_cross_into_anoth
     );
 }
 
-/// §9 (`A lens switch under a zoom says so: "the zoom at m:ss was framed on camera N — it no
-/// longer applies here"`): the sentence, spelled out rather than compared with itself.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s3_the_lens_switch_notice_is_the_spec_sentence() {
     assert_eq!(
         effect_overlap::lens_switch(82.0, 2),
         "the zoom at 1:22 was framed on camera 2 \u{2014} it no longer applies here"
     );
-    // m:ss for a moment under a minute too, since the clock every sentence quotes is shared.
+    // m:ss under a minute too: the clock every sentence quotes is shared.
     assert_eq!(
         effect_overlap::lens_switch(5.0, 0),
         "the zoom at 0:05 was framed on camera 0 \u{2014} it no longer applies here"
     );
 }
 
-/// §9 (`A stop at a dropped second SHOULD be refused when placed`): the refusal happens while
-/// placing, and names the moment and the reason.
+/// §9: the refusal happens while placing, and names the moment and the reason.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s4_a_stop_at_a_dropped_second_is_refused() {
     let segs = [scene(0.0, 10.0, 0), scene(20.0, 30.0, 0), card(40.0, 50.0)];
@@ -169,7 +153,6 @@ fn sec_06_effects_9_where_recordings_overlap_s4_a_stop_at_a_dropped_second_is_re
     assert_eq!(hole, effect_overlap::no_frame(15.0));
     assert!(hole.starts_with("there is no frame at "), "{hole}");
     assert!(hole.contains("0:15"), "the moment is named: {hole}");
-    // A card films nothing, so there is no frame to freeze there either.
     assert!(
         card(40.0, 50.0).is_overwrite_insert(),
         "a card is an insert over footage"
@@ -179,13 +162,12 @@ fn sec_06_effects_9_where_recordings_overlap_s4_a_stop_at_a_dropped_second_is_re
         Err(effect_overlap::no_frame(45.0)),
         "a card holds no frame"
     );
-    // Half-open like every other range in the app: a scene's last second belongs to what starts there.
+    // Half-open: a scene's last second belongs to what starts there.
     assert_eq!(
         effect_overlap::place_stop(10.0, &segs),
         Err(effect_overlap::no_frame(10.0)),
         "the second a dropped gap opens on is not kept"
     );
-    // And a stop is read the way the rest of the app reads one: rate 0.
     let stop = Fx {
         kind: "speed".into(),
         t: 1.0,
@@ -204,8 +186,7 @@ fn sec_06_effects_9_where_recordings_overlap_s4_a_stop_at_a_dropped_second_is_re
     assert!(!naivepost::fx_record::is_stop(&sped));
 }
 
-/// §9's three sound rows: which answers the preview copies, which it must say it cannot do, and
-/// the mute row's MUST — silence the WHOLE bed, as the preview does.
+/// §9's three sound rows, and the mute row's MUST: silence the whole bed, as the preview does.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s5_each_sound_answer_owes_the_preview_a_promise() {
     assert_eq!(
@@ -235,7 +216,7 @@ fn sec_06_effects_9_where_recordings_overlap_s5_each_sound_answer_owes_the_previ
             "`{snd}` is not"
         );
     }
-    // The mute MUST row: ONE expression over the bed, not one per recording or lane.
+    // One expression over the bed, not one per recording or lane.
     let bed = render_fx::mute_expr(&[(3.0, 8.0)]);
     assert_eq!(bed, "volume=0:enable='between(t\\,3\\,8)'", "{bed}");
     assert_eq!(
@@ -243,7 +224,6 @@ fn sec_06_effects_9_where_recordings_overlap_s5_each_sound_answer_owes_the_previ
         1,
         "one filter for the whole bed: {bed}"
     );
-    // Two spans are still one expression, joined inside it.
     assert_eq!(
         render_fx::mute_expr(&[(1.0, 2.0), (4.0, 5.0)])
             .matches("volume=")
@@ -255,37 +235,30 @@ fn sec_06_effects_9_where_recordings_overlap_s5_each_sound_answer_owes_the_previ
         .contains("volume=0"));
 }
 
-/// §9's two MUST-agree items: whose frame "source" means, and which camera a form judges
-/// against. Both are one function both sides now read.
+/// §9's two MUST-agree items: whose frame "source" means, and which camera a form judges against.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s7_preview_and_render_agree_on_camera_and_frame() {
-    // The first footage clip wins over whatever camera is playing.
     assert_eq!(
         effect_overlap::source_frame(Some((1920, 1080)), Some((720, 1280))),
         (1920, 1080)
     );
-    // With no footage clip at all the playing camera's shape stands.
     assert_eq!(
         effect_overlap::source_frame(None, Some((720, 1280))),
         (720, 1280)
     );
-    // And neither side is empty: the shipped preview declaration answers, so a plate is never
-    // measured against nothing.
+    // The shipped preview declaration answers, so a plate is never measured against nothing.
     assert_eq!(
         effect_overlap::source_frame(None, None),
         effect_overlap::FALLBACK_SHAPE
     );
     assert!(effect_overlap::FALLBACK_SHAPE.0 > 0 && effect_overlap::FALLBACK_SHAPE.1 > 0);
-    // While an effect form is open the preview shows the LENS camera, not the watched row.
+    // While an effect form is open the preview shows the lens camera, not the watched row.
     assert_eq!(effect_overlap::preview_camera(true, Some(2), 0), 0);
     assert_eq!(effect_overlap::preview_camera(false, Some(2), 0), 2);
-    // With nothing watched, the lens camera is the picture either way.
     assert_eq!(effect_overlap::preview_camera(false, None, 1), 1);
 }
 
-/// §9 (`The render MUST apply a volume over a card's own sound, as the preview does`): a card's own sound IS the bed,
-/// so a whole-bed volume is counted and built for its clip as for a footage clip. Every volume is the whole bed's since
-/// the cut lanes went (2026-11-22).
+/// §9: a card's own sound is the bed, so a whole-bed volume is built for its clip as for a footage clip.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s9_the_render_applies_a_volume_over_a_cards_own_sound()
 {
@@ -294,7 +267,6 @@ fn sec_06_effects_9_where_recordings_overlap_s9_the_render_applies_a_volume_over
     let card_file = "cards/title.svg";
     let exists = |path: &str| path == card_file;
     let pieces = [scene(0.0, 10.0, 0), card(10.0, 16.0)];
-    // A half-loud stretch inside each clip's own seconds.
     fn bed_fx(seg: &Seg) -> Vec<Fx> {
         vec![cut_effects_pass::defaults_styled(
             "volume",
@@ -326,7 +298,6 @@ fn sec_06_effects_9_where_recordings_overlap_s9_the_render_applies_a_volume_over
         on_card.cues, 1,
         "and so does the card's own sound\n{on_card:?}"
     );
-    // The filter graph the encode builds for that card carries the volume filter, not an empty audio list.
     let built = produce_fx_chain::for_clip(on_card, &on_card.fx, (1920, 1080), &dir);
     assert!(
         built.audio.iter().any(|f| f.contains("volume=volume=")),
@@ -336,13 +307,11 @@ fn sec_06_effects_9_where_recordings_overlap_s9_the_render_applies_a_volume_over
     drop(dir);
 }
 
-/// §9's last paragraph at the CUT pass's own door: the assembled request names the camera rows and the heard
-/// lanes, but only once there is more than one of either to tell apart. The message is the one
-/// `run_model` puts on the wire, assembled through `cut_suggest_model_run::user_turn_named`.
+/// §9's last paragraph at the cut pass's door (`user_turn_named`): rows and lanes are named only when there are
+/// more than one.
 #[test]
 fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_more() {
-    // The camera rows a two-camera cut shows, spelled the way the passing briefs spell them (§A's 1-based
-    // camera number), read off the scenes the same door the press reads them from.
+    // Spelled as §A's 1-based camera number.
     let two_cam = Cut {
         segs: vec![scene(0.0, 20.0, 0), scene(20.0, 40.0, 1)],
         ..Default::default()
@@ -372,11 +341,10 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
         material,
         &rows,
     );
-    // The header is `brief_lines`' own wording, not a retyped copy of it.
     let header = effect_overlap::brief_lines(&rows).expect("two rows are named");
     assert!(named.contains(&header), "{named}");
     assert!(named.contains("camera 1, camera 2"), "{named}");
-    // And it sits BEFORE the material the model has to read, with the person's context still leading.
+    // Before the material the model reads, with the person's context still leading.
     assert!(
         named.find("a lecture about routers").expect("context")
             < named.find("SHOWN FROM").expect("header"),
@@ -389,7 +357,6 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
     assert!(
         named.find("SESSION TIMELINE").expect("timeline") < named.find(material).expect("body")
     );
-    // One camera, one lane: the message is the one this pass always sent, byte for byte.
     let plain = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "a lecture about routers",
         1200.0,
@@ -409,7 +376,7 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
         ),
         "one row adds nothing"
     );
-    // The decoration pass, over the same cut, gets the same line from the same rule (§9's naming condition).
+    // The decoration pass gets the same line from the same rule.
     let batch = Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0)]);
     let decorated = naivepost::effects_ask::user_message_with(&batch, &[], &rows, &[]);
     assert!(decorated.contains(&header), "{decorated}");
@@ -418,13 +385,11 @@ fn sec_06_effects_9_s11_the_cut_brief_names_the_rows_and_lanes_when_there_are_mo
     );
 }
 
-/// §9's other half: a suggested scene says which camera it is shown from. The cut pass's `add_segment` tool
-/// carries no camera field (inventing one is not this item), so the placement door asks for the row a reply
-/// named against the rows this session has, and §9's default answers — but the scene a suggestion lands into
-/// is then ASKED, and answers with a row of its own.
+/// §9: a suggested scene says which camera it is shown from; `add_segment` has no camera field, so the
+/// placement door checks a named row against the session's rows and falls back to §9's default.
 #[test]
 fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
-    // The rule: a named row this session has is kept, a row it has not falls back, nothing named is §9's row 0.
+    // A named row this session has is kept, one it has not falls back, nothing named is row 0.
     assert_eq!(effect_overlap::suggested_scene_cam(Some(1), &[0, 1]), 1);
     assert_eq!(
         effect_overlap::suggested_scene_cam(Some(4), &[0, 1]),
@@ -439,7 +404,6 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         0,
         "§9: suggested scenes all take row 0"
     );
-    // The placement door: the walk-back's answer landed over a cut the page shows from two cameras.
     let before = Cut {
         segs: vec![scene(0.0, 20.0, 0), scene(20.0, 40.0, 1)],
         ..Default::default()
@@ -451,8 +415,7 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         log: Vec::new(),
     };
     let landed = naivepost::ui::cut_suggest_land::suggested_cut(&before, &answer);
-    // Every landed scene answers the lens badge's question with a row of its own; the reply named none, so
-    // they say the default, and the badge would light exactly one row.
+    // The reply named no row, so each scene says the default and the badge lights exactly one row.
     assert_eq!(landed.segs.len(), 2);
     for seg in &landed.segs {
         assert_eq!(
@@ -465,8 +428,6 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         );
         assert!(cut_cam::shown_from(seg.cam, effect_overlap::SUGGESTED_ROW));
     }
-    // The door's rule, read off a scene: one that DOES name a row the session has keeps it, and one naming a row
-    // this session has not is placed on §9's row, not on a camera nothing records.
     let rows = naivepost::cut_suggest_words::depended_cam_slots(&before);
     assert_eq!(
         effect_overlap::suggested_scene_cam_of(&scene(0.0, 10.0, 1), &rows),
@@ -478,8 +439,7 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         effect_overlap::SUGGESTED_ROW,
         "a scene naming a row this session has not is placed on §9's row"
     );
-    // A card is no suggested scene: it is the cut's own, carried over as it stands, its row with it (05 F2.14
-    // S3; first rewrite: §9's row was asked of the cards too, so a copy pasted from camera 2 replayed camera 1).
+    // A card is no suggested scene: it is carried over with its own row (05 F2.14 S3).
     let laid_over = Seg {
         s: 5.0,
         e: 6.0,
@@ -516,8 +476,7 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
         "each card lands as it was, its row with it: {:?}",
         landed_cards.segs
     );
-    // The door is called from the same place the page lands a WORDS cut with no model at all (§S2a), so the
-    // rule runs on every suggestion whether or not a model spoke: `land_spans` goes through `suggested_cut`.
+    // A words cut with no model (§S2a) lands through the same door: `land_spans` goes through `suggested_cut`.
     let by_span = naivepost::ui::cut_suggest_land::suggested_cut(
         &before,
         &naivepost::suggest::Applied {
@@ -538,16 +497,13 @@ fn sec_06_effects_9_s12_a_suggested_scene_says_which_camera_it_is_shown_from() {
     ));
 }
 
-/// §9's last paragraph: the model passes know nothing of cameras and lanes until there is more
-/// than one of either, and then the brief names them.
+/// The model passes know nothing of cameras and lanes until there is more than one of either.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_there_are() {
-    // Suggested framing: centred, at the height the catalogue spells.
     assert_eq!(cut_effects_pass::ZOOM_HEIGHT, 0.6);
     assert_eq!(effect_overlap::suggested_zoom_is_centred(), (0.5, 0.5, 0.6));
     assert_eq!(effect_overlap::SUGGESTED_ROW, 0);
-    // A decoration suggestion placed through the pass's own door: row 0, no camera claim, and a
-    // volume that therefore hits the whole bed.
+    // Placed through the pass's own door: row 0, no camera claim, so a volume hits the whole bed.
     let batch = Clips::new(&[(1, 0.0, 30.0)]);
     let zoom = cut_effects_pass::defaults_styled(
         "zoom",
@@ -570,7 +526,6 @@ fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_t
     );
     assert!(naivepost::fx_record::rides_whole_bed(&gain));
     drop(batch);
-    // The naming rule, and the one line it produces.
     assert!(!effect_overlap::names_rows(1));
     assert!(effect_overlap::names_rows(2));
     assert_eq!(effect_overlap::brief_lines(&["1".into()]), None);
@@ -579,7 +534,6 @@ fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_t
         named.contains("camera 1") && named.contains("camera 2"),
         "{named}"
     );
-    // And the real briefs carry that header only when there is something to name.
     let clips = Clips::new(&[(1, 0.0, 30.0), (2, 30.0, 60.0)]);
     let plain = cut_effects_pass::brief_with(&clips, &[], &["1".into()], &[]);
     assert!(
@@ -599,7 +553,6 @@ fn sec_06_effects_9_where_recordings_overlap_s8_the_briefs_name_rows_only_when_t
             .starts_with("SHOWN FROM"),
         "the header leads the brief\n{many}"
     );
-    // The speed ask builds its own header line, and joins the same rule.
     let speeds =
         naivepost::speeds_ask::user_message_over(&[(1, 30.0), (2, 30.0)], &[], 60.0, &rows);
     assert!(speeds.contains("SHOWN FROM"), "{speeds}");

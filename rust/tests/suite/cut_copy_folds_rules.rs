@@ -1,17 +1,10 @@
 //! What a paste, a fold and a lane's ✕ leave behind.
 
-use naivepost::cut::{Cut, Seg};
+use crate::common::seg;
+use naivepost::cut::Cut;
 use naivepost::cut_copy::{copy, lay_over, spliced, Take};
 use naivepost::cut_fold::{dropped_gaps, sync_folds};
 use naivepost::cut_select::{Scope, Selection, ANY_ROW};
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn hand(scope: Scope, start: f64, end: f64) -> naivepost::cut_copy::Hand {
     let band = Selection { scope, start, end };

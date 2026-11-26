@@ -1,12 +1,5 @@
-//! spec/04-prepare.md F1.14: line the recordings up by sound.
-//!
-//! File names place recordings to the second and unstamped files all sit at the session's start, so two
-//! recorders started by hand are seconds apart. This stage measures what is left after the names have placed
-//! everything and takes it out of the copy in `sources/`: afterwards every recording's second 0 is where its
-//! name says and the sound fits. Nothing is stored, so nothing downstream knows a correction was made.
-//!
-//! The measuring half is pure (sample slices in, a [`Verdict`] out) and is what the tests drive; the door at
-//! the bottom decodes with ffmpeg, decides per file, and writes the copy again.
+//! 04-prepare F1.14: line the recordings up by sound. What is left after the names placed everything is
+//! measured and taken out of the copy in `sources/`; nothing is stored, so nothing downstream knows.
 
 use std::path::{Path, PathBuf};
 
@@ -14,12 +7,10 @@ use crate::layout::{self, Tree};
 use crate::project::Project;
 use crate::run_stages;
 
-/// The marker [`crate::run_stages::drive_walk`] reads as "run the sync pass".
 pub const SYNC_TASK: &str = "naivepost:sync";
 
-/// Everything is measured on mono sound at this rate: enough for speech, and an hour is 29 MB.
+/// Mono at this rate: enough for speech, and an hour is 29 MB.
 pub const RATE: usize = 8000;
-/// The loudness curve's step: 10 ms.
 const HOP: usize = RATE / 100;
 
 /// P.eng.syncProbeSeconds: how much shared sound the coarse search compares.
@@ -32,29 +23,22 @@ pub const MIN_WINDOWS: usize = 6;
 pub const MIN_MATCH: f64 = 0.5;
 /// P.eng.syncDriftPpm: a slope past this is two clocks drifting apart.
 pub const DRIFT_PPM: f64 = 20.0;
-/// P.eng.syncVideoCrf: the quality a picture is encoded again at.
 pub const VIDEO_CRF: u32 = 16;
 /// Under this either way a recording already lines up.
 pub const ALIGNED_SECONDS: f64 = 0.005;
 /// A picture is only encoded again past half a frame of 25 a second.
 pub const VIDEO_ALIGNED_SECONDS: f64 = 0.02;
-/// S3: every this many seconds along the recording, a window this long.
 const STEP_SECONDS: f64 = 5.0;
 const WINDOW_SECONDS: f64 = 10.0;
-/// S3: each window looks this far around the one before.
 const AROUND_SECONDS: f64 = 0.6;
-/// The sample-level search around the loudness answer, either way.
 const FINE_SECONDS: f64 = 0.015;
-/// How much of a window the sample-level search reads: enough to be sure, a third of the cost.
 const FINE_WINDOW_SECONDS: f64 = 4.0;
-/// Windows of one run agree within this (sample-level), or this (loudness only).
 const AGREE_FINE: f64 = 0.002;
 const AGREE_COARSE: f64 = 0.006;
 /// A later window this far from the offset in force, twice in a row, is a jump.
 const JUMP_SECONDS: f64 = 0.02;
 
-/// One window's answer: where it sits in the reference, the offset it found, how well it matched, and
-/// whether the samples themselves agreed (two microphones in one room often agree only in loudness).
+/// `fine`: the samples agreed too, not just the loudness (two microphones in one room often agree only so).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Window {
     pub at: f64,
@@ -63,20 +47,16 @@ pub struct Window {
     pub fine: bool,
 }
 
-/// A moment the two recordings slip against each other after the start.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Jump {
-    /// Seconds into the reference.
     pub at: f64,
     /// The change of the offset: negative when the reference lost sound the other kept.
     pub by: f64,
 }
 
-/// What the measuring found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
-    /// `offset` > 0: the other recording started that long AFTER the reference (silence goes in front of
-    /// it); < 0: that long before (its start comes off). Measured in each file's own seconds.
+    /// `offset` > 0: the other started that long after the reference (silence goes in front); < 0: before.
     Found {
         offset: f64,
         jumps: Vec<Jump>,
@@ -86,7 +66,6 @@ pub enum Verdict {
     NotFound,
 }
 
-/// The loudness curve: log energy every 10 ms, its mean taken off.
 pub fn envelope(samples: &[f32]) -> Vec<f32> {
     let mut curve: Vec<f32> = samples
         .as_chunks::<HOP>()
@@ -126,8 +105,7 @@ fn pearson(a: &[f32], b: &[f32]) -> f64 {
     ab / (aa * bb).sqrt()
 }
 
-/// The best lag of `other` against `reference` over `lags` (in steps of the slices), with its score, and the
-/// peak placed between two steps by its shape. A lag L pairs `reference[at + i]` with `other[at - L + i]`.
+/// The peak is placed between two steps by its shape. Lag L pairs `reference[at + i]` with `other[at - L + i]`.
 fn best_lag(
     reference: &[f32],
     other: &[f32],
@@ -162,8 +140,6 @@ fn best_lag(
     Some((exact, score))
 }
 
-/// S3's coarse search on the loudness: the first [`PROBE_SECONDS`] of sound the two share, tried at every
-/// lag within `search` seconds of `expected`. Answers the offset in seconds and its score.
 pub fn coarse(reference: &[f32], other: &[f32], expected: f64, search: f64) -> Option<(f64, f64)> {
     let probe = (PROBE_SECONDS * 100.0) as usize;
     let centre = (expected * 100.0).round() as i64;
@@ -174,7 +150,6 @@ pub fn coarse(reference: &[f32], other: &[f32], expected: f64, search: f64) -> O
         if lag % 1000 == 0 && crate::cancel_leg::cancelled() {
             return None;
         }
-        // The shared sound starts where the later of the two does.
         let at = lag.max(0) as usize;
         let start = (at as i64 - lag) as usize;
         let len = probe
@@ -192,8 +167,6 @@ pub fn coarse(reference: &[f32], other: &[f32], expected: f64, search: f64) -> O
     best.map(|(lag, score)| (lag as f64 / 100.0, score))
 }
 
-/// S3's walk along the recording: a window every [`STEP_SECONDS`], each looking around the one before, first
-/// on the loudness and then on the samples.
 pub fn windows(reference: &[f32], other: &[f32], start_offset: f64) -> Vec<Window> {
     let reference_env = envelope(reference);
     let other_env = envelope(other);
@@ -208,7 +181,6 @@ pub fn windows(reference: &[f32], other: &[f32], start_offset: f64) -> Vec<Windo
             return found;
         }
         let from = (at * RATE as f64) as usize;
-        // A window with no sound in it says nothing.
         if rms(&reference[from..from + window]) < overall * 0.05 {
             at += STEP_SECONDS;
             continue;
@@ -293,7 +265,6 @@ pub fn verdict(found: &[Window]) -> Verdict {
     run.sort_by(f64::total_cmp);
     let offset = run[run.len() / 2];
 
-    // Jumps: two windows in a row away from the offset in force, agreeing with each other.
     let mut jumps = Vec::new();
     let mut in_force = offset;
     let mut steady_until = first;
@@ -303,7 +274,6 @@ pub fn verdict(found: &[Window]) -> Verdict {
             if jumps.is_empty() {
                 steady_until = i;
             }
-            // A slow drift is followed, so it is never taken for a jump.
             in_force = found[i].offset;
             continue;
         }
@@ -316,7 +286,6 @@ pub fn verdict(found: &[Window]) -> Verdict {
         }
     }
 
-    // Drift: the slope over the stretch before the first jump.
     let (from, to) = (&found[first], &found[steady_until]);
     let span = to.at - from.at;
     let drift_ms_per_minute = (span >= 60.0)
@@ -331,9 +300,7 @@ pub fn verdict(found: &[Window]) -> Verdict {
     }
 }
 
-/// The whole measurement of `other` against `reference`, both mono at [`RATE`]. `expected` is the offset
-/// their names already account for (the reference's place on the session clock minus the other's, 0 for
-/// two unstamped files); the answer is in each file's own seconds.
+/// `expected` is what their names already account for; the answer is in each file's own seconds.
 pub fn measure(reference: &[f32], other: &[f32], expected: f64) -> Verdict {
     let Some((rough, _)) = coarse(
         &envelope(reference),
@@ -346,21 +313,13 @@ pub fn measure(reference: &[f32], other: &[f32], expected: f64) -> Verdict {
     verdict(&windows(reference, other, rough))
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// What is done about an offset.
-
-/// S5: what happens to a file that is `offset` seconds off.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Move {
-    /// Under the threshold: nothing is written.
     Aligned,
-    /// A `.flac` or `.wav` in `sources/`: written again as itself.
     Sound,
-    /// A picture in `sources/`: encoded again.
     Picture,
-    /// Sound in a lossy format: converting it changes its name, which this build does not do yet.
+    /// Converting lossy sound changes its name, which this build does not do yet.
     LossySound,
-    /// Not inside the project's `sources/`: never touched.
     Outside,
 }
 
@@ -392,8 +351,7 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// S5's ffmpeg arguments for sound: `offset` seconds of silence in front, or that much off the start, every
-/// sample otherwise as it was. `sample_rate` is the file's own, `codec` its own for a `.wav`.
+/// Silence in front or the start off, every other sample as it was; the rate and a `.wav`'s codec are its own.
 pub fn sound_args(
     from: &Path,
     to: &Path,
@@ -417,8 +375,6 @@ pub fn sound_args(
     args
 }
 
-/// S5's ffmpeg arguments for a picture: black in front or its start off, its own frame times kept, its
-/// sound moved by the same amount.
 pub fn picture_args(from: &Path, to: &Path, offset: f64) -> Vec<String> {
     let seconds = format!("{:.6}", offset.abs());
     let millis = format!("{:.3}", offset.abs() * 1000.0);
@@ -433,7 +389,6 @@ pub fn picture_args(from: &Path, to: &Path, offset: f64) -> Vec<String> {
             format!("atrim=start={seconds},asetpts=PTS-STARTPTS"),
         )
     };
-    // FLAC rides in Matroska; the other containers take AAC.
     let audio_codec: &[&str] = if extension(from) == "mkv" {
         &["-c:a", "flac"]
     } else {
@@ -463,7 +418,6 @@ pub fn picture_args(from: &Path, to: &Path, offset: f64) -> Vec<String> {
     args
 }
 
-/// "X.XXX s after" / "X.XXX s before": which way a file is off.
 fn started(offset: f64) -> String {
     if offset > 0.0 {
         format!("{:.3} s after", offset)
@@ -472,7 +426,6 @@ fn started(offset: f64) -> String {
     }
 }
 
-/// S5's sentence for a file that was written again.
 pub fn moved_line(name: &str, reference: &str, offset: f64, how: &Move) -> String {
     let what = match (how, offset > 0.0) {
         (Move::Picture, true) => format!(
@@ -490,12 +443,7 @@ pub fn moved_line(name: &str, reference: &str, offset: f64, how: &Move) -> Strin
     )
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// The door.
-
-/// The stage: one row for the whole session, planned whenever two sources could share seconds. Whether
-/// they do is only known once they are decoded, so a session with nothing to line up runs it and says
-/// nothing (S1).
+/// Planned whenever two sources could share seconds; whether they do is known only after decoding (S1).
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if project.sources.len() >= 2 {
         vec![run_stages::Task::run_it(
@@ -516,7 +464,6 @@ pub fn stage(project: &Project) -> run_stages::Stage {
     }
 }
 
-/// The walk's door: resolve the session as the app does, then run the pass over the project on disk.
 pub fn run_task(_task: &run_stages::Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let session = crate::startup::open_dir();
     let tree = Tree::new(&session)
@@ -537,16 +484,13 @@ pub struct Tools {
     pub ffprobe: String,
 }
 
-/// One source of the session as the pass sees it.
 struct Heard {
     name: String,
     path: PathBuf,
     footage: bool,
-    /// §4's sound button, off: this video is to hear the separate recording (F1.15).
+    /// §4's sound button off: this video hears the separate recording (F1.15).
     sound_off: bool,
-    /// §4's sound chooser: the recordings it is to hear, by row name; empty = the one that shares the most seconds.
     sound_from: Vec<String>,
-    /// Its place on the session clock, from its name.
     placed: f64,
     samples: Vec<f32>,
 }
@@ -560,7 +504,6 @@ impl Heard {
     }
 }
 
-/// S1–S6 over a project on disk.
 pub fn pass(
     tree: &Tree,
     project: &Project,
@@ -579,10 +522,8 @@ pub fn pass(
         .collect();
     let clock = crate::clock::clock(&clocked);
 
-    // S1 before S3: only a recording that shares seconds with another has anything to be lined up by, and whether it
-    // does is read off its name and its length (a probe) before anything is decoded (first rewrite: every recording
-    // was decoded at 8 kHz first, minutes and a gigabyte of scratch for a lecture of takes one after another). A
-    // length the probe cannot read counts as sharing, so the decode decides.
+    // S1 before S3: whether a recording shares seconds is read off its name and probed length before any decode;
+    // an unreadable length counts as sharing.
     let spans: Vec<Option<(f64, f64)>> = project
         .sources
         .iter()
@@ -604,22 +545,18 @@ pub fn pass(
         })
     };
 
-    // S3: every source that shares seconds decoded whole, never by seeking.
     let mut heard = Vec::new();
     for (index, source) in project.sources.iter().enumerate() {
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
         let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
-        // A camera whose own sound is off, or that is linked to a recording, is read whatever it shares: what it is
-        // to hear is said of it (F1.15).
+        // A camera hearing another recording (F1.15) is read whatever it shares.
         let lends = source.sound_off || !source.sound_from.is_empty();
-        // A clip from elsewhere is not lined up by sound: it is placed by hand on the Cut page.
         if source.clip || !path.exists() || !(shares(index) || lends) {
             continue;
         }
-        // A file with no sound, or one ffmpeg cannot read, has nothing to be lined up by: it stays where
-        // its name puts it and the run goes on (the step that needs the file names it).
+        // No sound, or unreadable: it stays where its name puts it and the run goes on.
         let samples = match decode(tree, &path, &names[index], tools, log) {
             Ok(samples) if samples.len() >= RATE => samples,
             Ok(_) => continue,
@@ -648,7 +585,6 @@ pub fn pass(
         return lend(tree, &heard, &[], tools, log);
     }
 
-    // S2: the reference is the first footage row, else the first row.
     let reference = heard.iter().position(|source| source.footage).unwrap_or(0);
     let sources_dir = tree.dir().join("sources");
     let mut placed_ok = vec![false; heard.len()];
@@ -660,7 +596,6 @@ pub fn pass(
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
-        // Against the reference when they share seconds, else against the first placed source that does.
         let Some(against) = std::iter::once(reference)
             .chain(0..heard.len())
             .find(|&other| {
@@ -687,7 +622,6 @@ pub fn pass(
             ));
             continue;
         };
-        // What is left once the names have placed both.
         let left = offset - expected;
         for jump in &jumps {
             log(&format!(
@@ -734,8 +668,7 @@ pub fn pass(
                     ));
                 }
                 placed_ok[index] = true;
-                // The samples in hand are the old file's; nothing later reads them as placed sound
-                // except as a reference, so they are moved the same way.
+                // The samples in hand are moved the same way, since they may still serve as a reference.
                 let moved = shifted(&heard[index].samples, left);
                 heard[index].samples = moved;
                 continue;
@@ -746,19 +679,13 @@ pub fn pass(
     lend(tree, &heard, &placed_ok, tools, log)
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// F1.15: a video whose own sound is off hears the separate recording.
-
-/// The tag a camera's copy carries once it has been given a recording's sound, so a second ▶ knows.
 pub const SOUND_TAG: &str = "NAIVEPOST_SOUND";
 
-/// `prepare/same_sound.tsv`: one line `‹base›\t‹carrier›` for every row whose sound is the same as the
-/// carrier's and is therefore not transcribed again.
+/// One `‹base›\t‹carrier›` line per row whose sound is the carrier's, so it is not transcribed again.
 pub fn same_sound_path(tree: &Tree) -> PathBuf {
     tree.prepare_dir().join("same_sound.tsv")
 }
 
-/// The row whose words stand for `base`'s, when `base` carries the same sound as another row.
 pub fn same_as(tree: &Tree, base: &str) -> Option<String> {
     let listed = std::fs::read_to_string(same_sound_path(tree)).ok()?;
     listed.lines().find_map(|line| {
@@ -767,9 +694,7 @@ pub fn same_as(tree: &Tree, base: &str) -> Option<String> {
     })
 }
 
-/// What each video of the session carries in place of its own sound, as the Cut page names it on the row's
-/// plate: `‹video› -> ‹recording›` or `‹a› + ‹b›`. Read off `same_sound.tsv` (what ▶ Prepare did), never off
-/// the chooser alone: a link ▶ has not acted on yet names nothing.
+/// Read off `same_sound.tsv` (what ▶ Prepare did), never the chooser: a link ▶ has not acted on names nothing.
 pub fn carried_names(
     same_sound: &str,
     sources: &[crate::project::Source],
@@ -787,7 +712,6 @@ pub fn carried_names(
     let mut out = std::collections::BTreeMap::new();
     for source in sources.iter().filter(|source| source.sound_off) {
         let name = crate::audio_task::source_lane(&source.path);
-        // The row whose words stand for this video's: itself when it is the carrier.
         let carrier = listed
             .iter()
             .find(|(row, _)| *row == name)
@@ -804,7 +728,6 @@ pub fn carried_names(
     out
 }
 
-/// The sound a container takes without loss where it can: FLAC in Matroska, ALAC in MP4 and MOV.
 fn carried_codec(camera: &Path) -> &'static [&'static str] {
     match extension(camera).as_str() {
         "mkv" => &["-c:a", "flac"],
@@ -814,9 +737,7 @@ fn carried_codec(camera: &Path) -> &'static [&'static str] {
     }
 }
 
-/// F1.15 S2's ffmpeg arguments: the camera's pictures copied as they are, the recording's sound in place
-/// of its own, cut to the camera's own seconds. `lead` is where the camera's second 0 falls in the
-/// recording (negative: the recording starts after the camera does).
+/// F1.15 S2: the camera's pictures copied, the recording's sound in place of its own, cut to its seconds.
 pub fn lend_args(
     camera: &Path,
     recording: &Path,
@@ -843,8 +764,6 @@ pub fn lend_args(
     args
 }
 
-/// [`lend_args`] for the recordings a video is linked to: one is lent as it is; several are each put on the
-/// camera's clock and mixed, none turned down (`amix normalize=0`), into the one track the copy carries.
 pub fn mix_args(
     camera: &Path,
     recordings: &[(&Path, f64)],
@@ -884,10 +803,7 @@ pub fn mix_args(
     args
 }
 
-/// The sound-derived files of one row: gone when the sound it was transcribed from is.
-/// Everything a recording's transcript was made into, so it is made again under its new sound: the decode, the
-/// recogniser's and aligner's files, and the fixer's copies with the subtitles cut from them (first rewrite: the fixed
-/// copies stayed, so the merge read the old conversation beside the new one and `session.tsv` held it three times).
+/// Everything a transcript was made into, so it is made again under the row's new sound.
 pub fn forget_transcript(tree: &Tree, base: &str) {
     for file in [
         tree.transcript_fixed_tsv(base),
@@ -907,9 +823,7 @@ pub fn forget_transcript(tree: &Tree, base: &str) {
     }
 }
 
-/// F1.15: every video with its sound off is given the sound of the separate recording that shares the
-/// most seconds with it, and `same_sound.tsv` says which rows now carry one sound, so it is transcribed
-/// once. `placed_ok[i]` is whether row `i` lines up (an unplaced recording is lent to nobody).
+/// F1.15: each sound-off video gets the sound of the recording sharing the most seconds (`same_sound.tsv`).
 fn lend(
     tree: &Tree,
     heard: &[Heard],
@@ -919,7 +833,6 @@ fn lend(
 ) -> Result<(), String> {
     let before = std::fs::read_to_string(same_sound_path(tree)).unwrap_or_default();
     let mut same: Vec<(String, String)> = Vec::new();
-    // The first camera given a recording's sound carries the words for everyone with that sound.
     let mut carriers: Vec<(String, String)> = Vec::new();
     for camera in heard.iter().filter(|source| source.sound_off) {
         if crate::cancel_leg::cancelled() {
@@ -934,8 +847,7 @@ fn lend(
                 && placed_ok.get(index).copied().unwrap_or(false)
                 && shared(other) > 0.0
         };
-        // The recordings the person linked on the row (§4's chooser), each said when it cannot be used; with none
-        // linked, the one recording that shares the most seconds.
+        // The recordings linked on the row (each said when unusable); with none, the one sharing the most seconds.
         let mut lenders: Vec<&Heard> = Vec::new();
         for wanted in &camera.sound_from {
             match heard.iter().enumerate().find(|(_, other)| &other.name == wanted) {
@@ -1012,8 +924,6 @@ fn lend(
                 )
             });
         }
-        // The first camera given this sound carries the words for every row with it: the recordings themselves
-        // and each later camera given the same ones.
         match carriers.iter().find(|(sound, _)| *sound == carried) {
             Some((_, carrier)) => same.push((camera.name.clone(), carrier.clone())),
             None => {
@@ -1031,8 +941,7 @@ fn lend(
         .map(|(row, carrier)| format!("{row}\t{carrier}\n"))
         .collect();
     if now != before {
-        // A row that joins or leaves the list was transcribed (or written up as silence) under the other
-        // rule: its transcript is made again.
+        // A row that joins or leaves the list was transcribed under the other rule, so it is made again.
         let listed = |text: &str| -> Vec<String> {
             text.lines()
                 .filter_map(|line| line.split_once('\t').map(|(row, _)| row.to_string()))
@@ -1062,7 +971,6 @@ fn lend(
     Ok(())
 }
 
-/// The recording a camera's copy says it carries the sound of.
 fn carried_tag(path: &Path, tools: &Tools, log: &mut impl FnMut(&str)) -> Option<String> {
     let shown = path.display().to_string();
     let args = [
@@ -1082,7 +990,6 @@ fn carried_tag(path: &Path, tools: &Tools, log: &mut impl FnMut(&str)) -> Option
     })
 }
 
-/// The samples as the written-again file will hold them.
 fn shifted(samples: &[f32], offset: f64) -> Vec<f32> {
     let count = (offset.abs() * RATE as f64).round() as usize;
     if offset > 0.0 {
@@ -1094,8 +1001,6 @@ fn shifted(samples: &[f32], offset: f64) -> Vec<f32> {
     }
 }
 
-/// Decode a source whole to mono [`RATE`] on its own clock (as F1.3 S1 decodes its wav).
-/// A recording's length in seconds as ffprobe reads its container, `None` when it cannot.
 fn probed_seconds(ffprobe: &str, path: &Path) -> Option<f64> {
     if !path.exists() {
         return None;
@@ -1166,7 +1071,6 @@ fn decode(
         .collect())
 }
 
-/// S5: the copy written again through a file in flight beside it, then moved onto its name.
 fn write_again(
     path: &Path,
     offset: f64,
@@ -1181,7 +1085,6 @@ fn write_again(
         Move::Picture => picture_args(path, &flight, offset),
         _ => {
             let (rate, codec) = sound_facts(path, tools, log)?;
-            // A FLAC is packed again as FLAC; a WAV keeps the samples' own width.
             let codec = if extension(path) == "flac" {
                 "flac".to_string()
             } else {
@@ -1201,8 +1104,6 @@ fn write_again(
     std::fs::rename(&flight, path).map_err(|err| format!("{}: {err}", path.display()))
 }
 
-/// The file's own sample rate and codec, so the samples are moved by a whole number of them and a WAV
-/// stays the width it was.
 fn sound_facts(
     path: &Path,
     tools: &Tools,

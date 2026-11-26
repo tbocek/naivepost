@@ -1,10 +1,5 @@
-//! §03-shell.md F0.1 Switch tab — the flow that decides which page is showing, whether a tab may
-//! be entered, and what has to be redone on arrival.
-//!
-//! One test per numbered step (S1-S5) plus the two branches §1 adds around them: the bounce is only
-//! ever for a click, and a page whose prerequisites vanish goes back in silence. Everything runs on
-//! [`naivepost::shell`], so no window is built and nothing is clicked — the UI only renders what
-//! these functions return.
+//! §03-shell F0.1 Switch tab: which page shows, whether a tab may be entered, and what is redone on arrival —
+//! one test per step, run on [`naivepost::shell`] with no window built.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -18,8 +13,7 @@ use naivepost::project::{Project, Publish, Source};
 use naivepost::publish;
 use naivepost::shell::{self, Move, Outcome, Page, Pending, Refresh, Shell, NARRATION_AUTOSAVE};
 
-/// A project folder plus the tree inside it, created so the two refreshes that read disk have
-/// something to read. Same fixture shape as tests/suite/layout.rs.
+/// Created, so the two refreshes that read disk have something to read.
 fn fixture(tag: &str) -> (PathBuf, Tree) {
     let root = temp_dir(tag);
     let _ = std::fs::remove_dir_all(&root);
@@ -30,7 +24,6 @@ fn fixture(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// A project with one footage source — the state every page is unlocked in.
 fn with_footage() -> Project {
     Project {
         sources: vec![Source {
@@ -42,7 +35,7 @@ fn with_footage() -> Project {
     }
 }
 
-/// A project with a source that is not footage: Cut is locked on it, and so is an empty project.
+/// Cut is locked on it, as on an empty project.
 fn without_footage() -> Project {
     Project {
         sources: vec![Source {
@@ -53,21 +46,18 @@ fn without_footage() -> Project {
     }
 }
 
-/// The switch with nothing else in hand: no narration lines, no cut clips.
 fn go(shell: &mut Shell, to: Page, why: Move, project: &Project, tree: Option<&Tree>) -> Outcome {
     shell.switch(to, why, project, tree, &[], &mut Vec::new())
 }
 
 #[test]
 fn f0_1_s1_a_click_moves_to_the_page() {
-    // S1: a tab click moves.
     let project = with_footage();
     for page in Page::all() {
         let mut shell = Shell::default();
         assert_eq!(shell.page, Page::Prepare, "the window opens on Prepare");
         let outcome = go(&mut shell, page, Move::Click, &project, None);
-        // Which refresh ran is S5's business (and s5/s6/s7 pin each one); here it only has to be a
-        // page that got shown.
+        // Which refresh ran is S5's business; here it only has to be a page that got shown.
         assert!(
             matches!(outcome, Outcome::Shown { page: shown, .. } if shown == page),
             "a click on {} must show it: {outcome:?}",
@@ -75,14 +65,13 @@ fn f0_1_s1_a_click_moves_to_the_page() {
         );
         assert_eq!(shell.page, page);
     }
-    // The four tabs are the pipeline's own order.
     let labels: Vec<&str> = Page::all().map(|page| page.label()).to_vec();
     assert_eq!(labels, ["Prepare", "Cut", "Narrate", "Produce"]);
 }
 
 #[test]
 fn f0_1_s2_a_locked_tab_bounces_and_says_why() {
-    // The spec's own sentence, em dash and all (§1: Cut locked until a source is marked footage).
+    // The spec's own sentence, em dash and all.
     assert_eq!(
         shell::CUT_LOCK,
         "Add footage on the Prepare step first \u{2014} the cut is laid out from the recordings"
@@ -90,8 +79,7 @@ fn f0_1_s2_a_locked_tab_bounces_and_says_why() {
 
     let empty = Project::default();
     assert_eq!(shell::lock(Page::Cut, &empty), Some(shell::CUT_LOCK));
-    // §1: "Narrate and Produce never locked; their ▶ refuses without a cut." Prepare is where the
-    // sources get added, so an empty project still has to open it.
+    // §1: Narrate and Produce are never locked; Prepare is where sources get added, so it always opens.
     for page in [Page::Prepare, Page::Narrate, Page::Produce] {
         assert_eq!(
             shell::lock(page, &empty),
@@ -116,10 +104,8 @@ fn f0_1_s2_a_locked_tab_bounces_and_says_why() {
         shell::CUT_LOCK,
         "the status line carries the reason"
     );
-    // ⓘ still describes the page that is showing, not the one that was refused.
     assert_eq!(shell.help_page, Page::Prepare);
 
-    // Mark a source footage and the same click goes through.
     let project = with_footage();
     assert_eq!(shell::lock(Page::Cut, &project), None);
     let outcome = go(&mut shell, Page::Cut, Move::Click, &project, None);
@@ -131,7 +117,6 @@ fn f0_1_s2_a_locked_tab_bounces_and_says_why() {
         }
     ));
     assert_eq!(shell.page, Page::Cut);
-    // A bounce leaves no debt behind: the status is overwritten by whatever happens next.
     let outcome = go(&mut shell, Page::Prepare, Move::Click, &project, None);
     assert!(matches!(
         outcome,
@@ -144,7 +129,7 @@ fn f0_1_s2_a_locked_tab_bounces_and_says_why() {
 
 #[test]
 fn f0_1_s3_a_switch_flushes_the_narration_autosave() {
-    // §7-narrate.md:215 — autosaved 400 ms after typing, flushed on tab leave.
+    // §07: autosaved 400 ms after typing, flushed on tab leave.
     assert_eq!(NARRATION_AUTOSAVE, Duration::from_millis(400));
 
     let mut pending = Pending::default();
@@ -160,12 +145,10 @@ fn f0_1_s3_a_switch_flushes_the_narration_autosave() {
     assert_eq!(pending.due_at(), Some(Duration::from_millis(600)));
     assert!(!pending.writable(Duration::from_millis(400)));
     assert!(pending.writable(Duration::from_millis(600)));
-    // Leaving the tab writes it even a beat early, and only once.
     assert!(pending.flush());
     assert!(!pending.owe());
     assert!(!pending.flush(), "a flush after a flush owes nothing");
 
-    // S3 inside the switch: flushed is true exactly when typing owed a write.
     let project = with_footage();
     let mut shell = Shell::default();
     shell.narration_pending.touched(Duration::ZERO);
@@ -175,14 +158,13 @@ fn f0_1_s3_a_switch_flushes_the_narration_autosave() {
         "{outcome:?}"
     );
 
-    // Nothing typed since: the next switch reports no flush.
     let outcome = go(&mut shell, Page::Narrate, Move::Click, &project, None);
     assert!(
         matches!(outcome, Outcome::Shown { flushed: false, .. }),
         "{outcome:?}"
     );
 
-    // And a bounce is S2 stopping the flow before S3 — nothing was written because nothing moved.
+    // A bounce is S2 stopping the flow before S3: nothing was written because nothing moved.
     let empty = Project::default();
     let mut shell = Shell::default();
     shell.narration_pending.touched(Duration::ZERO);
@@ -218,26 +200,20 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
         }],
         ..Default::default()
     };
-    // On disk too: Produce's row counts the narration the session holds (there is no narration switch,
-    // §07 §1, so a video is narrated exactly when this file has a line with words).
+    // No narration switch (§07 §1): a video is narrated exactly when this file has a line with words.
     narration::save(&narration, &tree).expect("narration written");
 
     let mut shell = Shell::default();
     let mut seen_inputs = Vec::new();
     for page in Page::all() {
         go(&mut shell, page, Move::Click, &project, Some(&tree));
-        // S4: the page, its readouts and ⓘ are one change.
         assert_eq!(shell.page, page);
         assert_eq!(shell.help_page, page, "ⓘ syncs with the page shown");
         let inputs = shell.inputs(Some(&tree), &project, &cut, &narration);
         assert!(!inputs.is_empty(), "{} shows no Inputs", page.label());
         assert_ne!(inputs, "0", "{}'s Inputs row says something", page.label());
         seen_inputs.push(inputs);
-        // §1: Outputs is a count of what the page wrote. A fresh project has written nothing, and
-        // an empty folder never reads blank — which would look like a broken row. Prepare spells its
-        // label out ("Prepare:" + count, spec/04-prepare.md §1) and says "nothing yet" at zero;
-        // Cut counts its own folder as "<N> file(s)", Produce as "<N> files, <size>" (§8 §1), and Narrate's
-        // row §7 §1 writes out in words, naming the three things `narrate/` owns instead of counting them.
+        // §1: Outputs counts what the page wrote, and an empty folder never reads blank.
         let outputs = shell.outputs(Some(&tree));
         if page == Page::Prepare {
             assert_eq!(
@@ -252,7 +228,6 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
                 "Narrate's Outputs row names the three outputs, byte for byte"
             );
         } else if page == Page::Produce {
-            // §08-produce §1: "Outputs: count only (\"61 files, 220 MB\")".
             assert_eq!(
                 outputs,
                 naivepost::produce_screen::outputs_summary(0, 0),
@@ -268,20 +243,17 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
             shell.info_tip()
         );
     }
-    // The rows belong to their page: Prepare counts frames and lines (spec/04-prepare.md §1),
-    // Cut clips, Narrate lines. Nothing has run here, so Prepare's two pairs are zero.
+    // Nothing has run here, so Prepare's two pairs are zero.
     assert_eq!(
         seen_inputs[0],
         "0 frames \u{2192} 0 vision \u{b7} 0 lines \u{2192} 0 fixer"
     );
     assert_eq!(seen_inputs[1], "1 clip(s)");
-    // Narrate's row is §7 §1's full line, not a short summary: counted off this session (one clip of 30 s,
-    // no timeline file) through §1's own helper, so the wording is not hand-copied here.
+    // §7 §1's full line, counted through §1's own helper so the wording is not hand-copied here.
     assert_eq!(
         seen_inputs[2],
         naivepost::narrate_screen::inputs_readout(1, 30.0, 0, 0, false, true)
     );
-    // Produce's row is spec/08-produce.md §1: "N clip(s) · mm:ss[ · no narration][ · no upload text]".
     let produce = &seen_inputs[3];
     assert!(produce.starts_with("1 clip(s) · "), "{produce}");
     assert!(
@@ -297,7 +269,6 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
         "there is a line to speak: {produce}"
     );
 
-    // A narration with no words is what says so, and it is the row that changes.
     narration::save(&narration::Narration::default(), &tree).expect("an empty narration");
     go(
         &mut shell,
@@ -318,8 +289,7 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
         "the tail appears with nothing to speak"
     );
 
-    // With no project folder yet there is nothing to count, and the row says nothing rather than
-    // lying about a run that has not happened.
+    // With no project folder there is nothing to count, and the row says nothing.
     go(&mut shell, Page::Prepare, Move::Click, &project, None);
     assert_eq!(shell.outputs(None), "");
 }
@@ -328,7 +298,7 @@ fn f0_1_s4_the_page_its_readouts_and_the_info_button_move_together() {
 fn f0_1_s5_cut_rebuilds_only_when_prepare_moved() {
     let (_root, tree) = fixture("rebuild");
     let project = with_footage();
-    // The fixture has to be the state S5 reasons about: one footage source whose transcript exists.
+    // The fixture must be the state S5 reasons about: one footage source whose transcript exists.
     assert!(project.sources.iter().any(|source| source.footage));
     std::fs::create_dir_all(tree.input_dir("cam.mp4")).unwrap();
     let transcript = tree.transcript_txt("cam.mp4");
@@ -350,7 +320,6 @@ fn f0_1_s5_cut_rebuilds_only_when_prepare_moved() {
     );
 
     let mut build = shell::CutBuild::default();
-    // Never built, so it has to be.
     assert!(build.needs_rebuild(&stamp));
     build.record(stamp.clone());
     assert!(
@@ -358,13 +327,12 @@ fn f0_1_s5_cut_rebuilds_only_when_prepare_moved() {
         "nothing moved since the build"
     );
 
-    // One file of Prepare's output changed — a re-transcribe — and the build is stale.
     std::fs::write(&transcript, "second, longer").unwrap();
     let moved = shell::prepare_stamp(&tree, &project);
     assert_ne!(moved, stamp, "the stamp notices the new transcript");
     assert!(build.needs_rebuild(&moved));
 
-    // Through the switch: stale on arrival the first time, recorded so the next visit is not.
+    // Stale on arrival the first time, recorded so the next visit is not.
     let mut shell = Shell::default();
     let outcome = go(&mut shell, Page::Cut, Move::Click, &project, Some(&tree));
     assert_eq!(
@@ -401,7 +369,6 @@ fn f0_1_s5_cut_rebuilds_only_when_prepare_moved() {
         "nothing moved between the two visits"
     );
 
-    // A project with no folder cannot be stamped, and so claims nothing was rebuilt.
     let mut shell = Shell::default();
     assert_eq!(
         go(&mut shell, Page::Cut, Move::Click, &project, None),
@@ -421,8 +388,7 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
         e: 20.0,
         ..Default::default()
     }];
-    // A line on the clip where it was written; the clip has moved to 10..20 and the words have to
-    // stay over the same moment of the recording — `at` is re-based (go/narrate.go:2432).
+    // The clip moved to 10..20: `at` is re-based so the words stay over the same moment of the recording.
     let mut entries = vec![Entry {
         s: 5.0,
         e: 15.0,
@@ -431,10 +397,9 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
     }];
     assert_eq!(shell::refit(&segs, &mut entries), (1, 0));
     assert_eq!((entries[0].s, entries[0].e), (10.0, 20.0));
-    // 5 + 2 - 10 = -3 clamps to the clip's start: the line was written before the new clip began.
+    // 5 + 2 - 10 = -3 clamps to the clip's start.
     assert_eq!(entries[0].at, 0.0, "{:?}", entries[0]);
 
-    // A line inside a clip that only moved by hundredths is not "the cut moved".
     let mut settled = vec![Entry {
         s: 10.04,
         e: 20.0,
@@ -444,7 +409,6 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
     assert_eq!(shell::refit(&segs, &mut settled), (0, 0));
     assert_eq!(settled[0].at, 1.0, "an unmoved line keeps its placement");
 
-    // A line with no clip over it at all is an orphan and is left exactly where it was.
     let mut orphan = vec![Entry {
         s: 100.0,
         e: 110.0,
@@ -457,7 +421,6 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
         (100.0, 110.0, 3.0)
     );
 
-    // A line on a card keeps the zero-span segment sitting at the same moment.
     let cards = [Seg {
         s: 40.0,
         e: 40.0,
@@ -478,7 +441,6 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
     }];
     assert_eq!(shell::refit(&cards, &mut stranded), (0, 1));
 
-    // Nothing written yet refits to nothing, and says nothing.
     let mut empty: Vec<Entry> = Vec::new();
     assert_eq!(shell::refit(&segs, &mut empty), (0, 0));
 
@@ -487,7 +449,6 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
         "the cut moved \u{2014} 2 line(s) followed their clips, 3 sit on video the cut no longer has"
     );
 
-    // Through the switch: arriving on Narrate refits against the caller's clips and reports it.
     let (_root, tree) = fixture("refit");
     let project = with_footage();
     let mut shell = Shell::default();
@@ -521,7 +482,6 @@ fn f0_1_s6_narrate_refits_its_lines_to_the_cut() {
         "the cut moved \u{2014} 1 line(s) followed their clips"
     );
 
-    // A narration with no lines refits to zero and leaves the status alone.
     let mut shell = Shell {
         status: "unchanged".to_string(),
         ..Default::default()
@@ -556,15 +516,13 @@ fn f0_1_s7_produce_refreshes_readouts_and_the_publish_panel() {
     let (_root, tree) = fixture("publish-panel");
     let project = with_footage();
 
-    // No publish/publish.json: the text is not written and there is no base frame (§5 of
-    // 08-produce.md — the file's existence IS "the text is written").
+    // No publish/publish.json: the file's existence is "the text is written" (08-produce §5).
     assert!(!publish::is_written(&tree));
     let panel = shell::PublishPanel::refresh(&tree).expect("no file is a state, not an error");
     assert!(!panel.text_written);
     assert_eq!(panel.base, None);
     assert_eq!(panel.references, 0);
 
-    // Write it and refresh again: the panel reads the record back, base first, references after.
     let record = Publish {
         frames: vec![
             "frame-1.png".to_string(),
@@ -579,7 +537,6 @@ fn f0_1_s7_produce_refreshes_readouts_and_the_publish_panel() {
     assert_eq!(panel.base.as_deref(), Some("frame-1.png"));
     assert_eq!(panel.references, 2);
 
-    // S5's Produce branch: readouts and the publish panel, whatever their contents.
     let mut shell = Shell::default();
     let outcome = go(
         &mut shell,
@@ -596,7 +553,6 @@ fn f0_1_s7_produce_refreshes_readouts_and_the_publish_panel() {
             refresh: Refresh::ProducePanels
         }
     );
-    // With the text written, the Inputs row stops saying otherwise.
     let project = Project {
         publish: Some(record),
         ..project
@@ -610,7 +566,6 @@ fn f0_1_s7_produce_refreshes_readouts_and_the_publish_panel() {
         )
         .contains("no upload text"));
 
-    // A publish file that does not parse is reported and still opens the page.
     std::fs::write(tree.publish_json(), "{ not json").unwrap();
     let mut shell = Shell::default();
     assert!(shell::PublishPanel::refresh(&tree).is_err());
@@ -637,14 +592,12 @@ fn f0_1_s7_produce_refreshes_readouts_and_the_publish_panel() {
 
 #[test]
 fn f0_1_s8_a_page_that_loses_its_prerequisites_goes_back_silently() {
-    // spec/03-shell.md §1, the bullet before the closing one: "A page whose prerequisites vanish
-    // while open switches silently to Prepare (F0.1 S2's bounce is only for a click)."
+    // §03-shell §1: a page whose prerequisites vanish while open switches silently to Prepare.
     let project = with_footage();
     let mut shell = Shell::default();
     go(&mut shell, Page::Cut, Move::Click, &project, None);
     assert_eq!(shell.page, Page::Cut);
 
-    // The footage mark goes away while Cut is open.
     let lost = without_footage();
     assert_eq!(shell::lock(Page::Cut, &lost), Some(shell::CUT_LOCK));
     shell.status = "something said earlier".to_string();
@@ -662,13 +615,11 @@ fn f0_1_s8_a_page_that_loses_its_prerequisites_goes_back_silently() {
     assert_eq!(shell.status, "", "silently: no bounce, no lock reason");
     assert_eq!(shell.help_page, Page::Prepare, "ⓘ went with it");
 
-    // The contrast the spec asks for: the same state reached by a click DOES bounce.
     let mut clicked = Shell::default();
     go(&mut clicked, Page::Cut, Move::Click, &lost, None);
     assert_eq!(clicked.page, Page::Prepare, "and did not move");
     assert_eq!(clicked.status, shell::CUT_LOCK);
 
-    // Vanished while unlocked is no move at all — the page keeps its place.
     let mut staying = Shell::default();
     go(&mut staying, Page::Narrate, Move::Click, &project, None);
     assert!(matches!(

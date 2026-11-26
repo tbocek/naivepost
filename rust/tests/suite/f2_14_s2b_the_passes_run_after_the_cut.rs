@@ -1,12 +1,5 @@
-// F2.14 §S2b's `M2` node — the three passes that run AFTER a cut, only the ones the policy switches on.
-//
-// spec/05-cut.md §F2.14: "captions F3.9 → speeds F3.10 → decorations F3.11, only the passes
-// P.policy.captionsPass · speedPass · decorationsPass switch on", and "(a context that says 'no captions, no
-// speed changes, no effects' means those jobs are NEVER CALLED, not called and told to return nothing)".
-//
-// The first three checks are the pure rule in `cut_suggest_passes::order` plus §S3's effect line; the fourth
-// is the wire: a real ▶ click on the Cut page, over a fake LLM, and the log afterwards shows which of the
-// three were asked — with all three switched off, none of their sentences appears at all.
+// F2.14 §S2b's `M2` node: the passes after a cut run in the order captions, speeds, decorations, and only those the
+// policy switches on; one switched off is never called. The pure rule first, then a real ▶ over a fake LLM.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -43,7 +36,6 @@ fn on(value: bool) -> Field<bool> {
     }
 }
 
-/// A policy with exactly the three pipeline switches set as asked; everything else stays at its default.
 fn policy_with(captions: bool, speeds: bool, decorations: bool) -> Policy {
     Policy {
         captions_pass: on(captions),
@@ -55,7 +47,6 @@ fn policy_with(captions: bool, speeds: bool, decorations: bool) -> Policy {
 
 #[test]
 fn f2_14_s2b_only_the_switched_on_passes_are_asked() {
-    // All three on: the spec's order, all three present.
     assert_eq!(
         cut_suggest_passes::order(&policy_with(true, true, true)),
         vec![Pass::Captions, Pass::Speeds, Pass::Decorations],
@@ -77,7 +68,6 @@ fn f2_14_s2b_only_the_switched_on_passes_are_asked() {
         vec![Pass::Captions, Pass::Speeds],
         "decorations off keeps the two that ran before it"
     );
-    // Two off, one on: the survivor alone, still in order.
     assert_eq!(
         cut_suggest_passes::order(&policy_with(false, false, true)),
         vec![Pass::Decorations]
@@ -90,9 +80,7 @@ fn f2_14_s2b_only_the_switched_on_passes_are_asked() {
         cut_suggest_passes::order(&policy_with(true, false, false)),
         vec![Pass::Captions]
     );
-    // §S2b's count, read off the same list: the run holds the cut PLUS one job per switched-on pass, so
-    // "up to four jobs in the run" is 4 with all three on and 1 with none — a number the policy answers,
-    // never a control that stands beside the run.
+    // §S2b's count: the cut plus one job per switched-on pass.
     assert_eq!(
         1 + cut_suggest_passes::order(&policy_with(true, true, true)).len(),
         4,
@@ -108,10 +96,7 @@ fn f2_14_s2b_only_the_switched_on_passes_are_asked() {
 
 #[test]
 fn f2_14_s2b_a_context_ruling_out_all_three_asks_for_none() {
-    // The pure rule: with all three switched off there is nothing to ask, so `run_after_cut` returns before
-    // it touches a window — which is what makes "never called" true rather than "called and ignored". The
-    // same claim from the door, with a real window and all three switches off, is in
-    // `f2_14_s2b_the_press_runs_the_passes_after_the_cut` below.
+    // With all three off `run_after_cut` returns before it touches a window: never called, not called and ignored.
     assert!(
         cut_suggest_passes::order(&policy_with(false, false, false)).is_empty(),
         "a context ruling out all three leaves nothing to ask"
@@ -126,7 +111,6 @@ fn f2_14_s2b_a_context_ruling_out_all_three_asks_for_none() {
 
 #[test]
 fn f2_14_s2b_the_effects_line_counts_what_landed() {
-    // §S3's sentence, verbatim, with the count that actually landed in it.
     assert_eq!(
         suggest::effects_line(3),
         ">>> \u{2026}and 3 effect(s): the speeds, the captions and the decorations",
@@ -140,8 +124,7 @@ fn f2_14_s2b_the_effects_line_counts_what_landed() {
     RAN_LINE.store(true, Ordering::SeqCst);
 }
 
-/// The model answer that lands a cut: one scene per ask round, then `finish_cut`. Same shape as
-/// `tests/suite/f2_14_press_model.rs`, whose fixture seconds these stamps snap onto.
+/// The model answer that lands a cut: one scene per ask round, then `finish_cut`.
 fn good_plan() -> String {
     tool_turn(&[
         (
@@ -156,7 +139,6 @@ fn good_plan() -> String {
     ])
 }
 
-/// One press of ▶ with the three switches set as asked, answering with the log lines the press added.
 fn press_once(app: &adw::Application, switches: (bool, bool, bool)) -> Vec<String> {
     let f = Fixture::fresh("passes-after-cut")
         .with_timeline()
@@ -168,8 +150,7 @@ fn press_once(app: &adw::Application, switches: (bool, bool, bool)) -> Vec<Strin
             ("next", 25.0),
             ("end", 38.0),
         ]);
-    // The cut call gets the plan; every later ask (a pass dialling) repeats the last reply, which is no
-    // usable caption/speed/decoration answer at all — the honest headless outcome.
+    // Every ask after the cut call repeats the plan, no usable pass answer: the honest headless outcome.
     let llm = harness::FakeLlm::start(vec![good_plan()]);
     point_llm_at(&llm.url());
     cut_suggest_land::point_session_at(Some(f.tree.clone()));
@@ -215,7 +196,7 @@ fn press_once(app: &adw::Application, switches: (bool, bool, bool)) -> Vec<Strin
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"
@@ -228,15 +209,13 @@ fn press_once(app: &adw::Application, switches: (bool, bool, bool)) -> Vec<Strin
 }
 
 fn round(app: &adw::Application) {
-    // --- switches ON: the passes are asked, and §S3's effect line counts what they placed -----------
+    // Switches on: the passes are asked, and §S3's effect line counts what they placed.
     let logs = press_once(app, (true, true, true));
     assert!(
         logs.iter().any(|line| line.starts_with(">>> suggested ")),
         "the cut landed, so the passes had a cut to work over: {logs:?}"
     );
-    // One of the three sentences is the tell that a pass was actually asked rather than skipped: each door
-    // says its own line about its own attempt. The headless run has no endpoint wired for the passes, so what
-    // they say is their own "nothing usable" line — logged as it stands, never rewritten here.
+    // Each pass says its own "nothing usable" line: one of the three is the tell it was asked.
     let asked = ["caption", "speed", "decoration"]
         .iter()
         .filter(|word| logs.iter().any(|line| line.to_lowercase().contains(*word)))
@@ -247,7 +226,7 @@ fn round(app: &adw::Application) {
     );
     RAN_PRESS_ON.store(true, Ordering::SeqCst);
 
-    // --- switches OFF: none of the three is asked, and nothing speaks for them ---------------------
+    // Switches off: none of the three is asked, and nothing speaks for them.
     let quiet = press_once(app, (false, false, false));
     assert!(
         quiet.iter().any(|line| line.starts_with(">>> suggested ")),

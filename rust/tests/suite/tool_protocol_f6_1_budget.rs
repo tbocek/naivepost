@@ -1,10 +1,5 @@
-//! F6.1 with §09 §5: a tool's answer is held to P.machine.promptMaxChars before it joins the conversation, so one
-//! oversized read is refused to the MODEL (which can ask for less) rather than refusing the next request and
-//! costing the job its answer.
-//!
-//! 11-scaling, 2026-11-20: the `youtube` call's first round was 85 721 chars; the model asked for `get_context` and
-//! `get_lines`, `get_context` handed back the 44 637-char User Context the request already carried, the second
-//! round came to 132 837 chars, was refused before it went out, and Produce wrote no upload text and no thumbnail.
+//! F6.1 with §09 §5: a tool's answer is held to P.machine.promptMaxChars before it joins the conversation, so an
+//! oversized read is refused to the model (which can ask for less) rather than refusing the next request.
 
 use std::cell::RefCell;
 
@@ -22,7 +17,7 @@ fn text(role: &str, chars: usize) -> Message {
     }
 }
 
-/// The conversation as 11-scaling's upload text started it: the system message and the brief with the context.
+/// The upload text's opening: the system message and the brief with the context.
 fn opening() -> Vec<Message> {
     vec![text("system", 7_439), text("user", 78_282)]
 }

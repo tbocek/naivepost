@@ -1,8 +1,7 @@
-//! §07-narrate#1-screen, number **9**: the voices folder's own arithmetic.
+//! §07-narrate#1-screen, number 9: the voices folder's own arithmetic.
 
 use std::path::Path;
 
-/// The suffix every listed voice carries (§A.6: "every .wav in the voices folder").
 pub const VOICE_SUFFIX: &str = ".wav";
 
 pub fn sanitised_base(path: &Path) -> String {

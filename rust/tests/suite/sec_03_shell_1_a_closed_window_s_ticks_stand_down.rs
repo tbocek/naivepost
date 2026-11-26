@@ -1,6 +1,5 @@
-//! §03 §1: each window's ticks (the recording, cut and review previews', Narrate's) end with the window: Open and New
-//! close it and build another, which starts its own. What they stop on is the window leaving the app. First rewrite:
-//! a closed window's ticks ran on beside the new window's, on the same shared preview state.
+//! §03 §1: a window's ticks (the previews', Narrate's) end when the window leaves the app, so Open and New do not
+//! leave them running beside the next window's on shared preview state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

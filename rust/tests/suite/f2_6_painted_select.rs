@@ -1,17 +1,6 @@
-//! F2.6 S1/S2/S3 on the PAINTED band (`track-band`), not the placeholder strip: which second a pixel is
-//! at the zoom the band is drawn at, which ground a y was drawn on, which recording a sound scope names,
-//! and which part of the band already there a press grabbed. The rule that decides any of it stays
-//! `crate::cut_select`'s; what is pinned here is the geometry door and the widget that drives it.
-//!
-//! Pure half runs without a window (`Geometry::placeholder` hands a fixed box). The widget half fires the
-//! real `gtk::GestureDrag` through `emit_by_name`, the shape tests/suite/cut_select_widgets.rs uses: one
-//! application, one `connect_activate`, one `#[test]`, results through flags.
-//!
-//! # The sound ground
-//!
-//! The painted band draws each row's own wave strip (`cut_tracks::bands_for` splits the row pitch into
-//! picture + [`ROW_WAVE_PX`](naivepost::ui::cut_tracks::ROW_WAVE_PX)), so a y in that third resolves to
-//! `Surface::WaveStrip` by press, and the sound scope names that row's camera.
+//! F2.6 S1/S2/S3 on the painted band (`track-band`): the geometry door (which second, ground, recording and band part a
+//! press is at) and the widget that drives it. The pure half uses `Geometry::placeholder`; the widget half fires the
+//! real `gtk::GestureDrag`, one application and one `#[test]`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,11 +21,8 @@ static RAN_SNAP_NUDGE: AtomicBool = AtomicBool::new(false);
 static RAN_S3_MARKS: AtomicBool = AtomicBool::new(false);
 static RAN_S4_VERBS: AtomicBool = AtomicBool::new(false);
 
-/// A band whose rows start at y = 100 with a 40 px pitch and no wave strip of their own, laid out at
-/// 8 px/s with a 60 px gutter and 20 px scrolled away — numbers chosen so every assertion below can be
-/// done in the comment beside it without a calculator. This is the PLACEHOLDER layout (`wave_height: 0.0`),
-/// deliberately: the live band splits its row pitch into picture + wave strip (`cut_tracks::bands_for`),
-/// and this fixed box keeps the arithmetic below readable while the wave scope rules are exercised.
+/// The placeholder layout (`wave_height: 0.0`): rows from y = 100 at a 40 px pitch, 8 px/s, a 60 px gutter, 20 px
+/// scrolled away, so the arithmetic below fits in its comments.
 fn geometry(rows: usize) -> Geometry {
     Geometry {
         pps: 8.0,
@@ -63,7 +49,6 @@ fn geometry(rows: usize) -> Geometry {
     }
 }
 
-/// A cut with two cameras' worth of footage (cam 0 and cam 1) and one effect at 20 s.
 fn two_cam_cut() -> Cut {
     Cut {
         segs: vec![
@@ -89,7 +74,6 @@ fn two_cam_cut() -> Cut {
     }
 }
 
-/// A cut with one camera only (the fixture's shape: every segment on cam 0), no fx.
 fn one_cam_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -102,15 +86,10 @@ fn one_cam_cut() -> Cut {
     }
 }
 
-/// S1/S2 geometry: a pixel is the second the band draws it at — past the gutter and the scroll, never
-/// negative — and a y names the ground the painter laid there.
 fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     let geo = geometry(2);
 
-    // second_at: (x - gutter + origin) / pps, the tape being drawn translated by -origin. At x = 140 that is
-    // (140-60+20)/8 = 12.5 s (the first rewrite subtracted the scroll and read 7.5 s, five seconds short of
-    // where the ink is); left of the tape's start there is no negative second, so a press in the gutter
-    // clamps to 0.
+    // second_at = (x - gutter + origin) / pps: at x = 140, (140-60+20)/8 = 12.5 s; the gutter clamps to 0.
     assert!(
         (geo.second_at(140.0) - 12.5).abs() < 1e-9,
         "x 140 px is 12.5 s at this scroll and zoom"
@@ -120,7 +99,6 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
         0.0,
         "a press left of the tape is the tape's first second"
     );
-    // px_of is its exact inverse, which is what lets part_at measure a grip in the same space.
     for seconds in [0.0, 7.5, 41.25] {
         assert!(
             (geo.second_at(geo.px_of(seconds)) - seconds).abs() < 1e-9,
@@ -128,7 +106,6 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
         );
     }
 
-    // surface_at, one per band the painter draws.
     assert_eq!(geo.surface_at(8.0), Surface::Ruler, "the ruler is 0..18");
     assert_eq!(
         geo.surface_at(30.0),
@@ -145,8 +122,7 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
         Surface::PictureRow(0),
         "row 0's picture starts at 100"
     );
-    // The 12 s clip border and the playhead both snap, and both are only findable through snap_marks, so
-    // the marks come from the rule and are not retyped here.
+    // The 12 s clip border and the playhead come from `snap_marks`, not retyped here.
     let marks = cut_select::snap_marks(&two_cam_cut(), 33.0);
     assert!(
         marks.contains(&0.0) && marks.contains(&30.0),
@@ -159,8 +135,7 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     assert!(marks.contains(&20.0), "an effect's start is a mark");
     assert!(marks.contains(&33.0), "and the playhead is a mark");
 
-    // names_ground: the ruler through the last row's bottom is ground (100 + 2*40 = 180); below that is
-    // nothing the band can name, and a session with no rows names nothing at all.
+    // names_ground: the ruler through the last row's bottom (100 + 2*40 = 180); a session with no rows names nothing.
     assert!(
         geo.names_ground(8.0) && geo.names_ground(180.0),
         "ruler and last row's bottom are ground"
@@ -171,8 +146,7 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
         "a session with no rows has no ground to name"
     );
 
-    // part_of: the band is 10..30 s, i.e. 120..280 px here (gutter 60 - origin 20 + s*8). A press within
-    // GRIP_PX of an end resizes it, the middle moves it, and anything else starts a new selection instead.
+    // The band 10..30 s is 120..280 px: within GRIP_PX of an end resizes, the middle moves, elsewhere starts anew.
     let band = cut_select::Selection {
         start: 10.0,
         end: 30.0,
@@ -201,8 +175,7 @@ fn s1_the_band_geometry_reads_the_zoom_it_is_painted_at() {
     );
 }
 
-/// S1: a wave strip names its row's camera in §B's `cam<N>` spelling (rows follow the cut's footage cams: cam0,
-/// cam1), and a surface that is not a wave strip names nothing.
+/// Rows follow the cut's footage cams in §B's `cam<N>` spelling; a surface that is not a wave strip names nothing.
 fn s1_a_wave_strip_press_names_its_rows_camera() {
     let geo = geometry(2);
     assert_eq!(
@@ -227,8 +200,7 @@ fn s1_a_wave_strip_press_names_its_rows_camera() {
     );
 }
 
-/// S1/S2 through the REAL drag on the painted band: the band runs from the second the hand landed on, not
-/// from 0, and a press on the band that is already there resizes it instead of redrawing over it.
+/// The band runs from the second the hand landed on, and a press on the band already there resizes it.
 fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -244,7 +216,6 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
                 .expect("the shell has a Cut tab")
                 .emit_clicked();
             settle();
-            // A cut the band can be measured against: rows exist, so presses land on ground.
             ui::seed_review_cut(&one_cam_cut());
 
             let gesture = ui::band_selection_gesture_for_test()
@@ -258,8 +229,7 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
             assert!(geo.row_count > 0, "the session has rows to press on");
 
             let row_y = geo.bands.first_picture + geo.bands.row_height / 2.0;
-            // Land at 20 s (x = px_of(20)), then drag out to 40 s. A band drawn from 0 would be 0..40;
-            // the spec asks for what was DRAWN, so the answer is 20..40.
+            // Land at 20 s and drag to 40 s: the band is 20..40, not 0..40.
             let (x_from, x_to) = (geo.px_of(20.0), geo.px_of(40.0));
             // GTK's drag signals carry the OFFSET from the press after `drag-begin`.
             gesture.emit_by_name::<()>("drag-begin", &[&x_from, &row_y]);
@@ -284,7 +254,6 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
                 "a picture-row drag selects footage: {:?}",
                 band.scope
             );
-            // S3: the readout followed, and the ✕ woke up because there is now something to clear.
             let readout = ui::selection_readout(&window)
                 .expect("readout present")
                 .text()
@@ -301,7 +270,6 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
             let cross = ui::clear_selection_button(&window).expect("the page carries the cross");
             assert!(cross.is_sensitive(), "a band makes the cross live");
 
-            // S2: press INSIDE the band's middle and drag: the whole band moves, keeping its length.
             let (len, from) = (band.length(), band.start);
             let mid = geo.px_of(band.start + len / 2.0);
             let moved_to = geo.px_of(band.start + len / 2.0 + 8.0);
@@ -321,7 +289,6 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
                 moved.start
             );
 
-            // S2: grab the END and drag it in: the start does not move.
             let before = ui::selection().expect("band");
             gesture.emit_by_name::<()>("drag-begin", &[&geo.px_of(before.end - 1.0), &row_y]);
             gesture.emit_by_name::<()>(
@@ -342,14 +309,12 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
             );
             assert!(resized.end < before.end, "and shortens the band");
 
-            // S2: the cross clears it, and the cross goes insensitive again.
             cross.emit_by_name::<()>("clicked", &[]);
             settle();
             assert!(ui::selection().is_none(), "the cross cleared the band");
             assert!(!cross.is_sensitive(), "and nothing is left to clear");
 
-            // A press under the drag slop draws NOTHING at all: F2.4's line press owns a click, and two
-            // claims on one press is how a click both places a line and draws a band.
+            // A press under the drag slop draws nothing: F2.4's line press owns a click.
             gesture.emit_by_name::<()>("drag-begin", &[&x_from, &row_y]);
             gesture.emit_by_name::<()>("drag-update", &[&1.0f64, &0.0f64]);
             gesture.emit_by_name::<()>("drag-end", &[&1.0f64, &0.0f64]);
@@ -365,8 +330,7 @@ fn s1_and_s2_the_real_band_drag_draws_from_where_it_landed() {
     });
 }
 
-/// S1's one refusal, decided at BEGIN and once: the effects lane puts a held effect down and takes no
-/// selection, so dragging across the lane cannot put the same effect down on every update.
+/// The effects lane puts a held effect down at begin, once, and takes no selection.
 fn s1_the_effects_lane_puts_the_held_effect_down_at_begin_only() {
     let cut_ = one_cam_cut();
     let y_in_lane = 70.0;
@@ -401,8 +365,7 @@ fn s1_the_effects_lane_puts_the_held_effect_down_at_begin_only() {
     let _ = cut_;
 }
 
-/// S2's snap through the rule the page calls: an end dragged within 8 px of a mark goes to the mark, and
-/// outside it stays where the hand left it. 8 px at the fixed 8 px/s is 1 s, so these numbers are exact.
+/// 8 px at the fixed 8 px/s is 1 s, so these numbers are exact.
 fn s2_an_end_snaps_within_8_px_and_only_within_it() {
     let cut_ = two_cam_cut();
     let marks = cut_select::snap_marks(&cut_, 33.0);
@@ -420,15 +383,12 @@ fn s2_an_end_snaps_within_8_px_and_only_within_it() {
         snapped.end
     );
     println!("SNAP near -> {}", snapped.end);
-    // 33.0 s is the PLAYHEAD, a mark 20 px away at this zoom: outside 8 px, so the hand keeps its second.
-    // (The marks here come from `two_cam_cut`, whose merged recording ends at 70 s -- no mark sits at 33.)
     let far = cut_select::resize(&band, true, 33.0, &marks, 8.0);
     assert!(
         (far.end - 33.0).abs() < 1e-6,
         "outside 8 px the hand decides, got {}",
         far.end
     );
-    // A move keeps its length and still lets either end snap.
     let slid = cut_select::move_band(&band, 30.0 - 20.0, &marks, 8.0);
     assert!(
         (slid.length() - band.length()).abs() < 1e-6,
@@ -436,8 +396,7 @@ fn s2_an_end_snaps_within_8_px_and_only_within_it() {
     );
 }
 
-/// F2.6 S4 through the page's own refresh door: a SOUND-scoped band greys the three footage verbs and
-/// re-aims Copy and Insert. The recording name comes from live cut state, so the grey-out is scope alone.
+/// F2.6 S4: a sound-scoped band greys the three footage verbs and re-aims Copy and Insert.
 fn s4_a_sound_selection_reaches_the_buttons_through_the_drag() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -453,11 +412,9 @@ fn s4_a_sound_selection_reaches_the_buttons_through_the_drag() {
                 .expect("Cut tab")
                 .emit_clicked();
             settle();
-            // A cut on one camera: the row's wave strip is the sound ground to press on.
             let cut_ = one_cam_cut();
             ui::seed_review_cut(&cut_);
-            // The band is scoped through the door the program itself uses -- `sound_scope`, the same call
-            // `update` makes on every drag -- with the name read off live state: the row's camera.
+            // Scoped through `sound_scope`, the call `update` makes on every drag.
             let geo = Geometry::of();
             let wave_y =
                 geo.bands.first_picture + geo.bands.row_height + geo.bands.wave_height / 2.0;
@@ -492,7 +449,6 @@ fn s4_a_sound_selection_reaches_the_buttons_through_the_drag() {
                 cut_select::InsertAim::Sound,
                 "Insert aims at sound"
             );
-            // And the buttons wear that answer, not a leftover.
             for name in ["add-button", "split-button", "remove-button"] {
                 let Some(button) = ui::line_step_button(&window, name) else {
                     continue;
@@ -509,8 +465,7 @@ fn s4_a_sound_selection_reaches_the_buttons_through_the_drag() {
     });
 }
 
-/// S3: the marks are the band, and they are PAINTED as well as read. The painter takes its selection from
-/// the same slot the readout does, so a move marks the band it moved and a clear takes the marks away.
+/// The painter takes its selection from the slot the readout reads, so a move marks the band it moved.
 fn s3_the_marks_are_painted_from_the_band_they_stand_for() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -528,7 +483,6 @@ fn s3_the_marks_are_painted_from_the_band_they_stand_for() {
             settle();
             ui::seed_review_cut(&one_cam_cut());
 
-            // No band: no marks, in either door. The readout wears its own unclicked face.
             assert_eq!(cut_select::marks(None), None, "no band, no marks");
             assert_eq!(
                 ui::selection_readout(&window)
@@ -543,7 +497,6 @@ fn s3_the_marks_are_painted_from_the_band_they_stand_for() {
                 "and the painter is handed no selection, so it draws no in/out flags"
             );
 
-            // Draw a band: the readout shows its seconds and the painter is handed the same pair.
             ui::draw_selection(&window, Surface::Ruler, None, 10.0, 40.0);
             settle();
             let band = ui::selection().expect("a band");
@@ -575,7 +528,6 @@ fn s3_the_marks_are_painted_from_the_band_they_stand_for() {
                 "the painted in/out marks are the same two seconds the readout shows"
             );
 
-            // Clear: both doors go empty again, together.
             assert!(ui::clear_selection(&window), "there was something to clear");
             settle();
             assert_eq!(cut_select::marks(ui::selection().as_ref()), None, "cleared");

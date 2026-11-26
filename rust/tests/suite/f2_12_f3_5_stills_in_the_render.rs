@@ -1,7 +1,5 @@
-// F2.12 S5 / F3.5 (2026-11-19) — a still in the finished video, encoded for real: laid OVER the footage it replaces the
-// picture and the camera's sound plays on under it (read from the footage the clip stands on, sought to its second;
-// silenced, it is silent), and an ▨ Image of a raster is composited in its box with its own shape kept, as the preview
-// draws it (the box is not stretched to).
+// F2.12 S5 / F3.5: stills in an encoded video: laid OVER the footage a still replaces the picture while the camera's
+// sound plays on, and an ▨ Image of a raster is composited in its box keeping its own shape.
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::produce_fx_chain::for_clip;
 use naivepost::produce_render::Clip;
@@ -75,8 +73,7 @@ fn loudest(file: &std::path::Path) -> f64 {
         .unwrap_or(f64::NEG_INFINITY)
 }
 
-/// The clip a cut of one still laid over 0–4 s of the footage encodes to, through the planner's own door, and the
-/// encode run.
+/// One still laid over 0–4 s of the footage, encoded through the planner's own door: the clip and the run.
 fn encoded_over(
     dir: &std::path::Path,
     take: &std::path::Path,
@@ -112,7 +109,7 @@ fn encoded_over(
     let fx_for = |_: &Seg| Vec::new();
     let wav_of = |_: &naivepost::narration::Entry| None;
     let wav_seconds = |_: &naivepost::narration::Entry| None;
-    // The planner's picture door: an insert reads its own file, footage the take at the clip's second.
+    // An insert reads its own file, footage the take at the clip's second.
     let source_file = |clip: &Clip| {
         if clip.source.is_empty() {
             Some((take.clone(), clip.seg_s))
@@ -177,13 +174,12 @@ fn a_still_laid_over_the_footage_keeps_the_cameras_sound() {
         "the camera's tone plays on under the picture: {} dB",
         loudest(&heard)
     );
-    // Silenced by its tick, it is silent: the rule follows the scene's own sound answer, as the preview does.
+    // Silenced by its tick, it is silent, as in the preview.
     let hushed = encoded_over(&dir, &take, &still, true);
     assert!(loudest(&hushed) < -60.0, "{} dB", loudest(&hushed));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// One grey frame of a clip, 640 x 360.
 fn frame(file: &std::path::Path, at: f64) -> Vec<u8> {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-ss", &format!("{at}"), "-i"])
@@ -281,7 +277,6 @@ fn an_image_overlay_of_a_raster_keeps_its_shape_inside_its_box() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// One frame of a clip in colour, 640 x 360 RGB.
 fn colour_frame(file: &std::path::Path, at: f64) -> Vec<u8> {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-ss", &format!("{at}"), "-i"])
@@ -293,9 +288,7 @@ fn colour_frame(file: &std::path::Path, at: f64) -> Vec<u8> {
     out.stdout
 }
 
-/// F2.12 S5 (2026-11-19, second rewrite): an opaque still FILLS the frame — the full-frame ▨ Image record Insert
-/// writes, encoded for real. The still keeps its shape (64 x 32 on 640 x 360: 640 x 320 from row 20), and the rows
-/// above and below it are BLACK, not the camera's moving picture; the camera's sound plays on under it.
+/// An opaque still fills the frame keeping its shape (640 x 320 from row 20 on 640 x 360), black above and below.
 #[test]
 fn a_full_frame_still_is_black_around_its_own_shape_and_hides_the_camera() {
     let dir = workspace("full");
@@ -334,7 +327,6 @@ fn a_full_frame_still_is_black_around_its_own_shape_and_hides_the_camera() {
         .max()
         .unwrap_or(0);
     assert!(lit > 60, "the camera shows there without the still: {lit}");
-    // An effect touches no sound: the clip is heard exactly as it is without the still.
     assert_eq!(
         loudest(&file),
         loudest(&bare),

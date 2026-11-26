@@ -18,10 +18,9 @@ use std::time::Duration;
 
 use crate::common;
 
-/// What the seeded line says, so the box assertion names the same bytes.
 const BEFORE: &str = "written before the window existed";
 
-/// Scratch root + session tree: the session folder resolves against the process's cwd, so move first.
+/// The session folder resolves against the process's cwd, so move first.
 fn scratch_tree(project: &Project) -> (PathBuf, Tree) {
     let dir = std::env::temp_dir().join(format!("naivepost-f01beats-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir); // a rerun on this pid starts clean
@@ -35,7 +34,7 @@ fn scratch_tree(project: &Project) -> (PathBuf, Tree) {
     )
 }
 
-/// A footage source (unlocks every tab touched here) and the one line the Narrate row is drawn from.
+/// A footage source unlocks every tab touched here.
 fn seeded_project() -> (Project, Vec<Entry>) {
     let src = Source {
         path: "project:sources/lecture.mkv".into(),
@@ -56,7 +55,6 @@ fn seeded_project() -> (Project, Vec<Entry>) {
         vec![line],
     )
 }
-/// Write the cut clip and the narration line the rows are drawn from.
 fn seed_session(tree: &Tree, lines: &[Entry]) {
     let l = &lines[0];
     let clip = cut::Cut {
@@ -77,7 +75,7 @@ fn seed_session(tree: &Tree, lines: &[Entry]) {
     )
     .unwrap();
 }
-/// One GTK app for the whole binary: `gio` refuses a second `run_with_args`, so every check shares it.
+/// `gio` refuses a second `run_with_args`, so every check shares one app.
 fn window_round() {
     common::one_app_round(|app| {
         check_autosave_beat(app);
@@ -91,7 +89,7 @@ fn window_round() {
 static RAN_A: AtomicBool = AtomicBool::new(false);
 static RAN_B: AtomicBool = AtomicBool::new(false);
 static RAN_PULSE: AtomicBool = AtomicBool::new(false);
-/// F0.1 S3: nothing here flushes; only the loop is driven, so the timer alone decides when the file changes.
+/// Nothing here flushes; only the loop is driven, so the timer alone decides when the file changes.
 fn check_autosave_beat(app: &adw::Application) {
     let (project, lines) = seeded_project();
     let (dir, tree) = scratch_tree(&project);
@@ -123,14 +121,13 @@ fn check_autosave_beat(app: &adw::Application) {
         "the box starts from the file"
     );
     ui::narrate_row::set_box_text(&entry, typed);
-    // The beat's moment is on this module's clock; the timer that asks about it is a real one.
     ui::shell_beats::advance_clock_for_test(NARRATION_AUTOSAVE);
     let shown = ui::narrate_row::box_text(&entry);
     common::wait_until(
         &format!("the timer's write on the beat (the box says {shown:?})"),
         || typed_written(&tree, "half-typed"),
     );
-    // §F4.7: a later key moves the deadline: 400 ms after the LAST key, not the first.
+    // §F4.7: the deadline is 400 ms after the last key, not the first.
     ui::shell_beats::advance_clock_for_test(Duration::from_secs(10));
     ui::note_typing(&window, 0, "a first key");
     ui::shell_beats::advance_clock_for_test(Duration::from_millis(300));
@@ -145,7 +142,6 @@ fn check_autosave_beat(app: &adw::Application) {
         ui::shell_beats::narration_due_for_test(),
         "400 ms after the last key: due"
     );
-    // Only a `[@N]` differs from the record: the words match, and the line still moves.
     let line = ui::read_state().entries[0].clone();
     let words = line.text.clone();
     ui::note_typing(&window, 0, &format!("[@{}] {words}", line.s + 1.0));
@@ -154,7 +150,6 @@ fn check_autosave_beat(app: &adw::Application) {
         1.0,
         "the tag alone moves it"
     );
-    // ＋ away from the clip's start, and near it: its lone silent marker becomes the line, with no second row.
     for offset in [3.0, 0.5] {
         ui::set_state(naivepost::ui::NarrateState {
             entries: vec![naivepost::narration::Entry {
@@ -177,21 +172,19 @@ fn check_autosave_beat(app: &adw::Application) {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
-/// The row's live box; writing its buffer is what makes `changed` run, as a keystroke does.
+/// Writing its buffer is what makes `changed` run, as a keystroke does.
 fn line_entry(window: &adw::ApplicationWindow, index: usize) -> gtk::TextView {
     ui::find_source_widget(window, &format!("line-text-{index}"))
         .and_then(|w| w.downcast().ok())
         .expect("that line has a text box")
 }
-/// Whether `narration.json` carries `needle` -- the file the program writes, no test-side flush between.
 fn typed_written(tree: &Tree, needle: &str) -> bool {
     std::fs::read_to_string(tree.narration_json())
         .map(|t| t.contains(needle))
         .unwrap_or(false)
 }
 
-/// §2: the queue's joined track line goes to the status line (the bar draws no text), an idle bar takes
-/// nothing over, and a counted fraction reaches the bar through ⏹'s own repaint.
+/// §2: the bar draws no text, an idle bar takes nothing over, a counted fraction reaches the bar via ⏹'s repaint.
 fn check_run_line(app: &adw::Application) {
     let (project, _) = seeded_project();
     let (dir, _) = scratch_tree(&project);
@@ -246,9 +239,7 @@ fn check_run_line(app: &adw::Application) {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
-/// §2 through the widgets: ▶ is what stands the idle pulse, ⏹ is what takes it down, and the bar itself
-/// draws no text. Nothing here pumps the loop between the press and the assertion, so the timer that a
-/// press armed cannot have retired itself -- its standing is the press's doing, not the loop's.
+/// §2: nothing pumps the loop between press and assertion, so a standing pulse is the press's doing.
 fn check_the_pulse_belongs_to_the_press(app: &adw::Application) {
     let (project, _) = seeded_project();
     let (dir, _) = scratch_tree(&project);
@@ -262,9 +253,7 @@ fn check_the_pulse_belongs_to_the_press(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a \u{25b6}")
         .emit_by_name::<()>("clicked", &[]);
-    // F0.5 S4 closes a single-step press's own bookkeeping, and headless the whole step walks inside
-    // the click, so what stands here is the open run ▶ itself opens -- `start_run`, then the same call
-    // the shell makes at that moment: an armed pulse is that open run's doing, not the loop's.
+    // Headless the whole step walks inside the click, so open the run ▶ itself opens.
     let queue = ui::run_queue(&window).expect("the run bar carries a queue");
     open_run(&window, &queue, &project);
     let progress = ui::progress_bar(&window).expect("the run bar has a progress widget");
@@ -289,7 +278,6 @@ fn check_the_pulse_belongs_to_the_press(app: &adw::Application) {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
-/// The call ▶ makes, on this window's own bar and queue; `start_run` resets the queue as it opens.
 fn open_run(
     window: &adw::ApplicationWindow,
     queue: &Rc<RefCell<runqueue::Queue>>,
@@ -308,14 +296,12 @@ fn open_run(
     );
     assert!(run.epoch > 0, "the run opened on this window's own bar");
 }
-/// One describe track, a quarter done -- §2's example line, on the window's own queue.
 fn fill(queue: &Rc<RefCell<runqueue::Queue>>) {
     let [q] = [&mut *queue.borrow_mut()];
     q.job(TRACK_DESCRIBE, "describe", 1, 2);
     q.push(TRACK_DESCRIBE, 12, "chunk");
     q.prog(TRACK_DESCRIBE, 4.0 / 12.0, "chunk 4/12");
 }
-/// F0.1 S3 + §2, pure: the spacing and the pulse are the shell's numbers; nothing owed means no timer.
 #[test]
 fn f0_1_s3_the_beat_spacing() {
     let mut pending = shell::Pending::default();
@@ -343,7 +329,6 @@ fn f0_1_s3_the_beat_spacing() {
         "no deadline, no timer"
     );
     assert!(ui::shell_beats::needs_timer(true, Some(at)));
-    // §2: the bar pulses only while a run holds nothing countable.
     assert_eq!(runqueue::PROGRESS_PULSE, Duration::from_millis(150));
     assert!(
         ui::shell_beats::should_pulse(true, 0.0),
@@ -358,7 +343,6 @@ fn f0_1_s3_the_beat_spacing() {
         "an idle bar never pulses"
     );
 }
-/// Both window checks share one `gio` app (a second `run_with_args` is refused); each asserts it ran.
 #[test]
 fn f0_1_s3_typing_reaches_the_file_on_the_beat() {
     window_round();

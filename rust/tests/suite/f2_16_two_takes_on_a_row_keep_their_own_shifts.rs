@@ -1,6 +1,5 @@
-//! §05 F2.16 sync check: a camera row holding two takes one after the other gets each take's measure over that
-//! take's own seconds. First rewrite: each take's verdict replaced the whole row's shifts, so the last one measured
-//! moved the other take's picture too.
+//! §05 F2.16 sync check: a camera row holding two takes one after the other gets each take's measure over that take's
+//! own seconds.
 
 use std::path::PathBuf;
 

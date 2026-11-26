@@ -1,13 +1,5 @@
-//! spec/04-prepare.md F1.16: who is who.
-//!
-//! The transcript tells voices apart and calls them SPEAKER_00, SPEAKER_01; the cameras are files. Which
-//! voice is whose, and which file shows whom, is already said three times over: the User Context says who
-//! the people are, the pictures show who sits where, and the talk shows who asks and who answers. One model
-//! call reads the three and `prepare/who.json` keeps the answer, for [`crate::cut_follow`] to switch the
-//! picture by.
-//!
-//! The rules (what is asked, what a valid answer is) are plain functions; the door at the bottom reads the
-//! session, takes one frame of each camera and dials the model.
+//! 04 F1.16: who is who. One model call reads the User Context, one frame per camera and the talk, and
+//! `prepare/who.json` keeps which voice and which camera is whose, for [`crate::cut_follow`].
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +11,6 @@ use crate::project::Project;
 use crate::run_stages;
 use crate::textfmt::SessionLine;
 
-/// The model behind [`pass`]: system text, user text and frames in, the reply out.
 type Model<'a> = &'a dyn Fn(&str, &str, &[Frame]) -> Result<String, String>;
 
 /// The step's name in the request log and the marker the walk dials on.
@@ -31,7 +22,6 @@ pub const WHO_LINES: usize = 60;
 /// A frame is shown this wide: enough to tell a hoodie from a jacket.
 const FRAME_WIDTH: u32 = 768;
 
-/// The shipped wording.
 pub const PROMPT: &str = "You are told who is who in one recorded conversation, and you write it down. Nothing else.
 
 You are given:
@@ -47,23 +37,19 @@ Answer with strict JSON and nothing around it:
 
 One entry per speaker, the speaker's label and the camera's name copied exactly as given. Every camera shows a different person, so no camera is named twice. A speaker no camera shows gets \"camera\":\"\". A name the context does not give is the person's part in the conversation (\"the guest\").";
 
-/// One speaker as the transcript holds them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Speaker {
     pub id: String,
-    /// Seconds they talk in the whole session.
     pub seconds: f64,
-    /// How many of their lines end in a question mark.
     pub questions: usize,
 }
 
-/// One person of the answer, as `who.json` keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Person {
     pub speaker: String,
     pub name: String,
-    /// The camera's recording name; empty for a speaker no camera shows.
+    /// Empty for a speaker no camera shows.
     pub camera: String,
     pub because: String,
 }
@@ -78,7 +64,6 @@ pub fn who_path(tree: &Tree) -> PathBuf {
     tree.prepare_dir().join("who.json")
 }
 
-/// `prepare/who.json`, when it is there and reads.
 pub fn read(tree: &Tree) -> Option<Who> {
     let text = std::fs::read_to_string(who_path(tree)).ok()?;
     serde_json::from_str(&text).ok()
@@ -89,7 +74,7 @@ pub fn is_speaker(who: &str) -> bool {
     who.starts_with("SPEAKER")
 }
 
-/// S2: the speakers of the session, in the order of their first word.
+/// S2: in the order of their first word.
 pub fn speakers(lines: &[SessionLine]) -> Vec<Speaker> {
     let mut found: Vec<Speaker> = Vec::new();
     for line in lines.iter().filter(|line| is_speaker(&line.who)) {
@@ -112,7 +97,6 @@ pub fn speakers(lines: &[SessionLine]) -> Vec<Speaker> {
     found
 }
 
-/// S2: the user message's text, before the pictures.
 pub fn brief(context: &str, cameras: &[String], lines: &[SessionLine]) -> String {
     let mut out = String::new();
     out.push_str("USER CONTEXT:\n");
@@ -155,7 +139,7 @@ fn json_of(reply: &str) -> Option<&str> {
     (to > from).then(|| &reply[from..=to])
 }
 
-/// S3: the answer checked against the session. The refusal is the sentence the model is sent back.
+/// S3: the refusal is the sentence the model is sent back.
 pub fn parse(reply: &str, speakers: &[Speaker], cameras: &[String]) -> Result<Who, String> {
     let json = json_of(reply).ok_or("there is no JSON object in the answer")?;
     let who: Who = serde_json::from_str(json)
@@ -208,7 +192,6 @@ pub fn parse(reply: &str, speakers: &[Speaker], cameras: &[String]) -> Result<Wh
     Ok(who)
 }
 
-/// S4's line for one person.
 pub fn said(person: &Person) -> String {
     let shown = if person.camera.is_empty() {
         "shown on no camera".to_string()
@@ -229,10 +212,6 @@ pub fn said(person: &Person) -> String {
 
 pub const NO_ANSWER: &str = "!!! who: the model did not say who is who -- the cameras will not follow the speakers; write prepare/who.json by hand or press \u{25b6} again";
 
-// ---------------------------------------------------------------------------------------------------------
-// The door.
-
-/// The camera rows of a project: its footage, by recording name.
 pub fn cameras(project: &Project) -> Vec<(String, String)> {
     project
         .sources
@@ -248,7 +227,7 @@ pub fn cameras(project: &Project) -> Vec<(String, String)> {
         .collect()
 }
 
-/// S1: one row, as Prepare's last stage before smoothing, when the session has two cameras or more.
+/// S1: Prepare's last stage before smoothing, when the session has two cameras or more.
 pub fn stage(project: &Project) -> run_stages::Stage {
     let tasks = if cameras(project).len() >= 2 {
         vec![run_stages::Task::run_it(
@@ -269,7 +248,6 @@ pub fn stage(project: &Project) -> run_stages::Stage {
     }
 }
 
-/// The walk's door.
 pub fn run_task(_task: &run_stages::Task, log: &mut impl FnMut(&str)) -> Result<(), String> {
     let paths = crate::settings::from_environment()
         .ok_or("nowhere to keep the settings -- neither XDG_CONFIG_HOME nor HOME is set")?;
@@ -283,13 +261,11 @@ pub fn run_task(_task: &run_stages::Task, log: &mut impl FnMut(&str)) -> Result<
     })
 }
 
-/// One camera's picture for the ask: its name and a JPEG.
 pub struct Frame {
     pub camera: String,
     pub jpeg: Vec<u8>,
 }
 
-/// S1–S4 with the model behind a closure, so a test answers for it.
 pub fn pass(
     tree: &Tree,
     project: &Project,
@@ -308,8 +284,7 @@ pub fn pass(
         // One camera or one voice: nothing to tell apart, nothing said.
         return Ok(());
     }
-    // One frame of each camera, where the session's longest line is being said: somebody is talking and
-    // both people are in their seats.
+    // Each camera's frame where the longest line is said: somebody talks and both are in their seats.
     let at = lines
         .iter()
         .filter(|line| is_speaker(&line.who))
@@ -386,7 +361,6 @@ pub fn pass(
     Ok(())
 }
 
-/// One frame of a camera at `at` seconds into its file, as a JPEG.
 fn frame_of(
     tree: &Tree,
     path: &Path,

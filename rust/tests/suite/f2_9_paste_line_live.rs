@@ -1,39 +1,24 @@
-// F2.9 S2 — the paste line is PLACEABLE. "⧉ Paste at the red line" means where the person is looking, and
-// the completion check found the door could not be aimed: `paste_line` answered with any player object's
-// `playhead`, which a PAUSED preview leaves standing at whatever second it was parked on, so a click on the
-// band afterwards moved the stored line and the paste ignored it. The rule now: a transport that is actually
-// PLAYING answers with its playhead; anything else falls through to the line the last press placed.
-//
-// One application, one `connect_activate`, one `#[test]`, results through flags — the shape
-// tests/suite/cut_copy_paste_lane_widgets.rs uses, because these checks share this window's cut slot, its copy in
-// hand and its status line.
+// F2.9 S2: "⧉ Paste at the red line" is placeable: a transport that is playing answers with its playhead; anything
+// else, a parked preview included, falls through to the line the last press placed.
+// One application, one `#[test]`: these checks share this window's cut slot, hand and status line.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use naivepost::cut::{self, Seg};
+use naivepost::cut::{self};
 use naivepost::run::Transport;
 use naivepost::shell::Page;
 use naivepost::ui;
 use naivepost::ui::cut_view;
 
 use crate::common;
+use crate::common::clip;
 use common::{fixture_dir, settle, status_text};
 
 static RAN_PARKED: AtomicBool = AtomicBool::new(false);
 static RAN_PLAYING: AtomicBool = AtomicBool::new(false);
 
-fn clip(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        cam: 0,
-        ..Default::default()
-    }
-}
-
-/// The Cut page with footage seeded, plus a preview that has been STARTED AND PARKED at `parked_at` — the
-/// state that used to hijack the paste: `playhead: Some(parked_at)`, `transport.playing == false`.
+/// The Cut page with footage, and a preview started and parked at `parked_at`, not playing.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -51,8 +36,7 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Park the preview at `at`: started, not playing, playhead left there. Read back so the test cannot be
-/// asserting against a player that never got set.
+/// Started, not playing, playhead left at `at`; read back so the test cannot assert against an unset player.
 fn park(window: &adw::ApplicationWindow, at: f64) {
     ui::set_playhead(window, at);
     ui::set_preview_state(
@@ -76,7 +60,6 @@ fn park(window: &adw::ApplicationWindow, at: f64) {
     settle();
 }
 
-/// Copy twelve seconds of footage into hand, so a paste has something to place.
 fn take_footage_hand(window: &adw::ApplicationWindow) {
     ui::draw_selection(
         window,
@@ -90,8 +73,7 @@ fn take_footage_hand(window: &adw::ApplicationWindow) {
     assert!(ui::copy_hand().is_some(), "the seconds are in hand");
 }
 
-/// A parked preview must NOT decide where the paste goes: a real press on the painted band moves the line,
-/// and ⧉ Paste reports THAT second in its `at m:ss`.
+/// A real press on the painted band moves the line, and ⧉ Paste reports that second in its `at m:ss`.
 fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
     let app = adw::Application::builder()
         .application_id("org.gtk.naivepost.test.f29pasteline.parked")
@@ -104,9 +86,7 @@ fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
         park(&window, 5.0);
         take_footage_hand(&window);
 
-        // Press the band through its own gesture, at a second the parked playhead does not name. Same x/y
-        // arithmetic tests/suite/cut_line_place_step_widgets.rs uses: gutter + scroll + seconds * pps, y inside row
-        // 0's picture half off the bands the painter lays out.
+        // Press the band through its own gesture: x = gutter + scroll + seconds * pps, y in row 0's picture half.
         let gesture = naivepost::ui::window::band_line_gesture_for_test()
             .expect("the painted band carries the line-click gesture");
         let pps = cut_view::pps();
@@ -120,8 +100,7 @@ fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
         gesture.emit_by_name::<()>("released", &[&1i32, &x, &y]);
         settle();
 
-        // (a) The press really moved the stored line, and with it the preview's playhead: §1 has ONE red line,
-        // so a click that moves it re-seats the parked preview too.
+        // §1 has one red line: the click moves the stored line and re-seats the parked preview.
         let placed = ui::line_position().t;
         assert!(
             (placed - pressed_at).abs() < 0.2,
@@ -134,7 +113,6 @@ fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
             "the preview's playhead is the line the click placed"
         );
 
-        // (b) ⧉ Paste answers the CLICKED second, not the parked one.
         let said = ui::press_paste(&window);
         println!("f2_9 parked-preview paste: {said} (line {placed}, parked 5.0)");
         // `tools::mm_ss` spells it zero-padded on both halves, which is what the sentence embeds.
@@ -148,8 +126,7 @@ fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
             "and it must not answer the stale playhead: {said}"
         );
         assert!(ui::copy_hand().is_none(), "a paste consumes the copy");
-        // The wire: press the page's own ⧉ Paste BUTTON with a hand in hand and the status row carries what
-        // the door returned (the direct call above proves the rule; this proves the click reaches it).
+        // The page's own ⧉ Paste button reaches the same door.
         ui::draw_selection(
             &window,
             naivepost::cut_select::Surface::PictureRow(0),
@@ -179,8 +156,7 @@ fn s2_a_band_click_moves_where_the_paste_goes_while_the_preview_is_parked() {
     );
 }
 
-/// The other side: while the transport IS playing, its playhead is what the eye is watching, so the paste
-/// follows the running preview rather than an older click.
+/// While the transport is playing, the paste follows its playhead rather than an older click.
 fn s2_a_playing_preview_leads_the_paste() {
     let app = adw::Application::builder()
         .application_id("org.gtk.naivepost.test.f29pasteline.playing")
@@ -191,7 +167,6 @@ fn s2_a_playing_preview_leads_the_paste() {
         let window = cut_window(app);
         // A click first, so the stored line is somewhere ELSE and the two answers can be told apart.
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 44.0 });
-        // Then the preview runs, standing at 12.0.
         ui::set_playhead(&window, 12.0);
         ui::set_preview_state(
             false,

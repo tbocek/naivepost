@@ -1,6 +1,4 @@
-//! §F4.7: 🗑 on one narration line removes that line and no other's words. The write that follows a removal (or a
-//! move) read every text box back onto the line of the same number BEFORE the rows were rebuilt, so with lines A, B,
-//! C, removing A left "A" on B's second and "B" on C's: C's words were gone and the removed text stood.
+//! §F4.7: 🗑 on one narration line removes that line and no other's words.
 
 use std::path::{Path, PathBuf};
 

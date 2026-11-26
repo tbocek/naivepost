@@ -1,29 +1,16 @@
-//! F5.1 S4 over a socket: the render's **speak** leg really dials audio.cpp.
-//!
-//! §F5.1 S4 says the run has two halves and §F5.2 S2 makes the render speak "every line without a wav".
-//! The leg the page hands that step used to answer a refusal without dialling anything, so a run could
-//! finish having synthesized nothing. This drives the page's own door —
-//! [`naivepost::ui::produce_page_rows::speak_a_line`], the exact function
-//! `produce_snapshot::render_half` passes to `produce_exec::run_render` — over a fake audio.cpp on a
-//! loopback port, the same seam `tests/suite/speak_tts_wire_harness.rs` uses: the address in the Settings file
-//! is the test's, and nothing about the program's work is scripted.
-//!
-//! One scenario per binary (cwd and XDG_CONFIG_HOME are process-wide).
-
-//! One scenario per binary, so exactly one `#[test]` lives here.
+//! F5.1 S4 over a socket: the render's speak leg, [`naivepost::ui::produce_page_rows::speak_a_line`] (what
+//! `render_half` hands `run_render`), really dials a fake audio.cpp named by the Settings. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 
-use harness::{FakeAudio, Script};
+use harness::{fake_audio, Script};
 use naivepost::layout::Tree;
 use naivepost::produce_exec::ToSpeak;
 use naivepost::settings::{self, Conf};
 
 const ITEM: &str = "F5.1";
 
-/// The line the render asks for, and where ITS plan says the take belongs. Bounds are the clip's; the
-/// speak leg derives the take's name from the words, the emotion and the voice, so a plan that names a
-/// different file for the same line is a real bug this test would see.
+/// The line the render asks for and where its plan says the take belongs, named from words, emotion and voice.
 fn to_speak(text: &str) -> ToSpeak {
     ToSpeak {
         index: 0,
@@ -34,7 +21,6 @@ fn to_speak(text: &str) -> ToSpeak {
 
 #[test]
 fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
-    // --- scenario root, and the fake audio.cpp the Settings will name --------------------------
     let root = std::env::temp_dir().join(format!("np-f51-speak-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("config")).expect("config root");
@@ -64,7 +50,6 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
         ..Default::default()
     };
     naivepost::project::save(&project, tree.dir()).expect("naivepost.json written");
-    // F4.6's reference, so the speak door has a voice to clone (S1).
     let reference = tree.voice_ref_wav();
     std::fs::create_dir_all(reference.parent().expect("narrate/ has a parent")).unwrap();
     std::fs::write(
@@ -73,8 +58,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
     )
     .unwrap();
 
-    // (1) THE FAILURE PATH FIRST: nothing listens anywhere, so the refusal has to name the server.
-    // `conf.audio_server` is still the loopback default, which nothing here serves.
+    // (1) The failure path first: nothing serves the loopback default, so the refusal names the server.
     let line = to_speak("The chain moved to proof of stake.");
     let mute = naivepost::ui::produce_speak_leg::speak_one(&tree, &line, "narrator1");
     let said = mute.expect_err("with no audio server standing, the leg must report a failure");
@@ -88,7 +72,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
     );
 
     // (2) THE REAL CALL: a healthy audio.cpp on a loopback port, named by the Settings file.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let mut conf = settings::read(&paths).expect("settings read back");
     conf.audio_server = audio.url();
     conf.tts_model = "index-tts2".to_string();
@@ -100,7 +84,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
         .expect("a healthy server speaks the line");
 
     // (a) the request really crossed a socket: health, models, upload and the speech POST.
-    let seen = audio.drain();
+    let seen = audio.rest();
     let paths_seen: Vec<&str> = seen.iter().map(|ask| ask.path.as_str()).collect();
     assert!(
         paths_seen.iter().any(|p| p.contains("/v1/audio/speech")),
@@ -115,18 +99,17 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
         .find(|ask| ask.path.contains("/v1/audio/speech"))
         .expect("the speech request");
     assert!(
-        speech.body_text().contains(text),
+        speech.body.contains(text),
         "and the body carried the line's own words: {}",
-        speech.body_text()
+        speech.body
     );
     assert!(
-        speech.body_text().contains("\"pl\""),
+        speech.body.contains("\"pl\""),
         "P.policy.ttsLanguage is the PROJECT's language, not a hard-coded \"en\": {}",
-        speech.body_text()
+        speech.body
     );
 
-    // (b) the take landed where the render looks for it. `wav_of` is what `render_half` hands the plan,
-    // so the file it names is the file the encoder muxes and the stamp weighs.
+    // (b) The take landed where the render looks: `wav_of` is what `render_half` hands the plan.
     let entry = naivepost::narration::Entry {
         s: 0.0,
         e: 0.0,
@@ -151,8 +134,7 @@ fn f5_1_s4_a_line_with_no_wav_is_spoken_for_real_by_the_render_leg() {
             .expect("narrate/tts has a parent"),
         "and it is in narrate/tts, where the next run's cache check looks"
     );
-    // A take is only ever filed from a reply of at least MIN_WAV_BYTES (`narrate_tts::reply_problem`),
-    // so the file's own weight is the proof this one arrived over the socket rather than being written.
+    // Only a reply of at least MIN_WAV_BYTES is filed, so the file's weight proves it came over the socket.
     let take_bytes = std::fs::read(&expected).expect("the take is readable");
     assert!(
         take_bytes.len() > naivepost::narrate_tts::MIN_WAV_BYTES,

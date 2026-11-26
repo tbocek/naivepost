@@ -12,7 +12,6 @@ use crate::tools::clips::Clips;
 use crate::tools::Tool;
 use std::path::PathBuf;
 
-/// What one pass asked and how it reads the answer.
 pub struct Pass<'a, C> {
     pub step: &'a str,
     pub tool: Tool,
@@ -26,7 +25,6 @@ pub struct Pass<'a, C> {
     pub call_of_args: &'a dyn Fn(&serde_json::Value) -> Option<C>,
 }
 
-/// What came back: the calls, or the reason there are none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked<C> {
     pub calls: Vec<C>,
@@ -59,20 +57,15 @@ pub fn run<C: PartialEq>(
     pass: &Pass<C>,
 ) -> Asked<C> {
     let (model, system, user) = (pass.model, pass.system, pass.user);
-    // A retry asks with the same two messages, so it needs its own cache slot: without one the second round
-    // would be served the reply that was just rejected (§6).
     let parts = cache_parts(system, user, model, pass.attempt);
     if let Some(cached) = llm_cache::read(tree, pass.step, &parts) {
-        // §09 §10: the cached answer writes its own `cache` line, with no time on the wire; the row is
-        // the record that this ask cost nothing, not a second count of the request that earned it.
+        // §09 §10: a cached answer writes its own `cache` row, the record that this ask cost nothing.
         crate::request_timing::record_cached(tree, base_row(pass.step, model));
         return Asked::answered((pass.parse)(&cached));
     }
     let base = base_row(pass.step, model);
     let endpoint = services::llm_endpoint(conf);
     let offered = pass.tools.clone();
-    // How to build the body for one offer; `None` means no `tools` key, which is what §2 S5 resends to a server
-    // that refused the field. The cache slot and the timed row belong to whichever body goes out first.
     let build = |offer: Option<&[Tool]>| {
         conversation_body(pass.step, model, &two_messages(system, user), offer)
     };
@@ -98,8 +91,7 @@ pub fn run<C: PartialEq>(
             })
             .collect()
     };
-    // §6: the ANSWERING round's envelope is what is kept, so an unchanged batch costs no socket when the cut is
-    // asked again.
+    // §6: the answering round's envelope is kept, so an unchanged batch costs no socket next time.
     let keep = |reply: &llm_request::Reply| {
         if crate::clip_rules_tools_leg::asks_for_anything(reply) {
             llm_cache::store(
@@ -110,8 +102,7 @@ pub fn run<C: PartialEq>(
             );
         }
     };
-    // One live ask is ONE request on the wire. This dial IS §2's first round and honours S5 itself: a refusal of
-    // the `tools` FIELD gets the identical body again without it, said once, remembered so no later ask re-offers.
+    // One live ask is one request; a refusal of the `tools` field resends without it, once (§2 S5).
     let sent = match crate::llm_tool_refusal_leg::dial_honouring_refusal(
         pass.step,
         &endpoint.url,
@@ -121,15 +112,13 @@ pub fn run<C: PartialEq>(
         &crate::ui::window::log_line,
     ) {
         Ok(sent) => sent,
-        // The ask itself failed. §F3.11's two rounds count rejections of ANSWERS, so a wire failure spends none of
-        // them: a server that is not there answers the same way however often it is called.
+        // A wire failure spends none of §F3.11's two rounds, which count rejected answers.
         Err(reason) => return Asked::failed(asked_of(pass.step, model, &reason)),
     };
     let reply = match llm_request::reply_from(&sent.content_type, &sent.body) {
         Ok(reply) => reply,
         Err(_) => {
-            // Neither JSON nor a stream: nothing to place, read as "the model proposed nothing" — the same ending
-            // an empty EFFECTS document has (§F3.11 does not fail a cut over an unreadable decoration list).
+            // Neither JSON nor a stream: "the model proposed nothing" (§F3.11 does not fail a cut over it).
             return Asked::answered(Vec::new());
         }
     };
@@ -141,9 +130,7 @@ pub fn run<C: PartialEq>(
             }
             return Asked::answered((pass.parse)(&text));
         }
-        // §3's answered question on this item: the tools ARE on the wire, and a reply carrying a JSON document
-        // instead of calling `add_effect` has not answered. Ask again, once, with the correction in the
-        // conversation (§3's repair); a second prose answer is this pass's failure, said by name.
+        // §3: with tools on the wire, a JSON document instead of a call is no answer; ask once more, corrected.
         let dial = |body: &str| chat(body).map(|sent| (sent.content_type, sent.body));
         let second = match crate::clip_rules_tools_leg::ask_again_for_calls(
             pass.step,
@@ -157,14 +144,11 @@ pub fn run<C: PartialEq>(
             Ok(second) => second,
             Err(reason) => return Asked::failed(reason),
         };
-        // That retry is on the record already: `chat` writes one timed row per request it dials, this one too
-        // (first rewrite: a second, empty row was written here by hand for the same request).
         keep(&second);
         return Asked::answered(calls_of(&second));
     }
-    // §2's loop from here: each call is RUN against the batch, so a refusal comes back as the tool's own sentence and is SAID.
+    // §2's loop: each call runs against the batch, so a refusal comes back as the tool's own sentence.
     let mut batch = pass.batch.clone();
-    // A call repeated in one answer is the same work asked twice: it is placed once.
     let mut placed: Vec<C> = Vec::new();
     for call in calls_of(&reply) {
         if !placed.contains(&call) {
@@ -176,10 +160,7 @@ pub fn run<C: PartialEq>(
         .iter()
         .any(|call| call.name == Tool::Finish.name());
     if placed.is_empty() && !finished {
-        // Only reads (2026-11-20: the decorations model asked `get_frames` for two clips first, and the pass ended
-        // there with nothing placed): the calls are answered and the model asked on, through the captions' own loop,
-        // until it places its work or calls `finish`. An answer that places something still ends the ask in one
-        // request (§F3.11 counts them).
+        // Only reads: answer them and ask on until the model places its work or calls `finish`.
         let first = crate::tool_loop::Turn {
             content: reply.content.clone(),
             calls: reply.tool_calls.clone(),
@@ -199,8 +180,6 @@ pub fn run<C: PartialEq>(
                 let sent = chat(&body).map_err(|why| asked_of(pass.step, model, &why))?;
                 let round = llm_request::reply_from(&sent.content_type, &sent.body)
                     .map_err(|reason| format!("{}: {reason}", pass.step))?;
-                // A call repeated in a later round is the same work asked twice (the decorations model re-sent one
-                // zoom twice after the finish nudge): it is placed once.
                 for (call, raw) in round
                     .tool_calls
                     .iter()
@@ -225,9 +204,7 @@ pub fn run<C: PartialEq>(
                 })
             },
         );
-        // §09 §2 S8: a round that got no answer is the server's failure, said by the pass, not an answer of nothing
-        // (first rewrite: the empty list was taken as the model's answer). As for a first ask that fails at the wire,
-        // the batch places nothing and nothing is cached.
+        // §09 §2 S8: a round with no answer is the server's failure; the batch places and caches nothing.
         if let crate::tool_loop::Outcome::Failed(why) = &looped.run.outcome {
             return Asked::failed(why.clone());
         }
@@ -245,25 +222,20 @@ pub fn run<C: PartialEq>(
         });
         return Asked::answered(collected);
     }
-    // The frames a model may aim at are only this far apart: §3.7's `get_frames` walks the batch's
-    // grid, and a default 1 s spread would name pictures this session never extracted.
     for line in crate::clip_rules_tools_leg::refused_calls(pass.step, &reply.tool_calls, &mut batch)
     {
         crate::ui::window::log_line(&line);
     }
     keep(&reply);
-    // A call this pass can already answer ENDS the ask: the model has its result, so no second request goes out
-    // (§F3.11 counts batches by rows in `requests.tsv`).
+    // A call this pass can answer ends the ask: no second request goes out (§F3.11 counts them).
     Asked::answered(placed)
 }
 
-/// An ask that got no answer, in the words that name the model it was put to (§00: failure is specific).
 pub fn asked_of(step: &str, model: &str, why: &str) -> String {
     format!("{step} call to {model}: {why}")
 }
 
-/// The SYSTEM for one job: the house rules cut to its section, its wording, and the precedence rule only when
-/// there is a User Context to outrank anything (§09 §8 puts it last).
+/// The house rules cut to the job's section, its wording, and the precedence rule only with a User Context.
 pub fn system(step: &str, context: &str) -> String {
     let paths = settings::from_environment();
     crate::prompt_assembly::system_message(
@@ -276,8 +248,7 @@ pub fn system(step: &str, context: &str) -> String {
     )
 }
 
-/// The wording to ask with, through the settings read path so an edit here wins (§04-prepare#6). With no settings
-/// folder at all, the shipped wording is what goes out.
+/// Through the settings read path so an edit wins (§04-prepare#6); no settings folder means the shipped wording.
 pub(crate) fn wording(paths: Option<&Paths>, key: &str) -> String {
     let fallback = crate::prompts::shipped_text(key).unwrap_or_default();
     match paths {
@@ -286,8 +257,7 @@ pub(crate) fn wording(paths: Option<&Paths>, key: &str) -> String {
     }
 }
 
-/// The settings, re-read per request so a change made while a run is going is honoured by its next one
-/// (§02-services#1). An unreadable file is reported the way a down server is, rather than dialling a guessed address.
+/// Re-read per request (§02-services#1); an unreadable file is reported like a down server.
 pub fn settings_now() -> Result<Conf, String> {
     match settings::from_environment().as_ref().map(settings::read) {
         Some(Ok(conf)) => Ok(conf),
@@ -296,8 +266,7 @@ pub fn settings_now() -> Result<Conf, String> {
     }
 }
 
-/// [`settings_now`], refusing no LLM address by name: "no usable answer" would blame the model for a server nobody
-/// typed in.
+/// [`settings_now`], refusing a missing LLM address by name rather than blaming the model.
 pub fn settings_with_address() -> Result<Conf, String> {
     let conf = settings_now()?;
     if services::server_url(&conf.server).is_none() {
@@ -306,8 +275,7 @@ pub fn settings_with_address() -> Result<Conf, String> {
     Ok(conf)
 }
 
-/// One pass's offer from §3.7's job row: its own write, `finish`, and `get_frames`. A call of another kind is not
-/// offered because this ask cannot place it (§2 S4).
+/// §3.7's offer: the pass's write, `finish` and `get_frames`, nothing it cannot place (§2 S4).
 pub fn offered_with(write: Tool) -> Vec<Tool> {
     crate::tools::offered(Job::ClipRules)
         .into_iter()
@@ -315,8 +283,7 @@ pub fn offered_with(write: Tool) -> Vec<Tool> {
         .collect()
 }
 
-/// One round's chat body. `None` is no `tools` key. The mode is §4's flag for this prompt, read from the one table
-/// (§10 §4: thinking off outside textedit/cut/narrate/youtube).
+/// One round's chat body; `None` is no `tools` key. Thinking mode comes from §4's table.
 pub fn conversation_body(
     step: &str,
     model: &str,
@@ -334,7 +301,6 @@ pub fn conversation_body(
     .to_string())
 }
 
-/// The footage line that opens a pass's user message.
 pub fn footage_line(seconds: f64, clips: usize) -> String {
     format!(
         "{} {seconds:.0} seconds over {clips} clip(s).",
@@ -342,9 +308,8 @@ pub fn footage_line(seconds: f64, clips: usize) -> String {
     )
 }
 
-/// Read a reply into calls. A model offered tools answers with `tool` calls, one told to answer JSON answers with
-/// the content's `{document: [...]}`, and both mean the same thing; an entry `call_of` cannot read is skipped, and
-/// anything unreadable is no calls, which the pass reads as "the model proposed nothing".
+/// Tool calls and a `{document: [...]}` answer mean the same; unreadable entries are skipped, and an unreadable
+/// reply is no calls.
 pub fn parse<C>(
     reply: &str,
     tool: Tool,
@@ -354,8 +319,7 @@ pub fn parse<C>(
     let Ok(value) = serde_json::from_str::<serde_json::Value>(reply.trim()) else {
         return Vec::new();
     };
-    // A whole chat envelope is what comes off the wire; a bare document (or the same document under a `content` key)
-    // is what sits in the cache, because §6 keeps the answer text and not the framing.
+    // The wire carries a whole envelope; the cache a bare document, or one under `content` (§6).
     let answer = match value.get("choices") {
         Some(_) => llm_request::parse_reply(&value),
         None => llm_request::Reply {
@@ -390,7 +354,6 @@ pub fn parse<C>(
         .unwrap_or_default()
 }
 
-/// A finite number under `key`. A string holding one is accepted: servers have been seen to quote them.
 pub fn number(value: &serde_json::Value, key: &str) -> Option<f64> {
     value
         .get(key)
@@ -401,15 +364,12 @@ pub fn number(value: &serde_json::Value, key: &str) -> Option<f64> {
         .filter(|n| n.is_finite())
 }
 
-/// The entry's clip number: at least 1, or no number at all.
 pub fn clip_number(value: &serde_json::Value) -> Option<u32> {
     number(value, "clip")
         .filter(|n| *n >= 1.0)
         .map(|n| n as u32)
 }
 
-/// The file one ask's answer is cached in, reached through [`cache_parts`], the ONE key recipe the pass stores by.
-/// A missing key is no file: `llm_cache::store` refuses to write one either (§6).
 pub fn cache_file(
     tree: &Tree,
     step: &str,
@@ -422,9 +382,7 @@ pub fn cache_file(
     tree.cache_llm(step, &key)
 }
 
-/// The User Context ahead of a pass's brief, as the captions message and every other job carry it (the system
-/// message's precedence rule announces it and ends in a colon). 2026-11-20: the decorations and speeds briefs left it
-/// out, so the rule pointed at nothing and an Interview's "zooms come 1.3 closer …" never reached the model.
+/// The User Context ahead of a pass's brief, which the system message's precedence rule points at.
 pub fn with_context(context: &str, user: &str) -> String {
     if context.trim().is_empty() {
         return user.to_string();
@@ -445,7 +403,7 @@ pub fn two_messages(system: &str, user: &str) -> Vec<Message> {
     ]
 }
 
-/// The cache key's parts. A retry has its own slot: it would otherwise be served the reply just rejected (§6).
+/// A retry has its own slot, or it would be served the reply just rejected (§6).
 pub fn cache_parts(system: &str, user: &str, model: &str, attempt: u32) -> Vec<serde_json::Value> {
     let state = if attempt <= 1 {
         system.to_string()

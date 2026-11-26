@@ -1,20 +1,16 @@
-//! Finding the icons, and telling the desktop they changed
-//! (§03-shell#8-details-confirmed-against-the-code-verification-pass).
+//! Finding the icons, and telling the desktop they changed (§03-shell §8).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The folder holding the icon theme tree, wherever the app itself was found.
 pub const ICONS_DIR: &str = "icons";
 
-/// The run bar's ▶ at rest: a play with a cog, drawn as a symbolic icon so the theme colours it.
+/// Symbolic, so the theme colours it.
 pub const RUN_ICON: &str = "naivepost-run-symbolic";
 pub const RUN_ICON_SVG: &str = include_str!("../data/icons/naivepost-run-symbolic.svg");
 
-/// The app's own button icons, written once into the user's cache (`$XDG_CACHE_HOME/naivepost/icons`, else
-/// `~/.cache/naivepost/icons`, else the temp folder) so GTK can find them by name; the folder, or `None` when it could
-/// not be written. Written through a `.part` and only when the content differs, so two windows starting at once
-/// never read half a file.
+/// Written once into the user's cache so GTK finds them by name, through a `.part` and only when changed, so two
+/// windows starting at once never read half a file; `None` when it could not be written.
 pub fn own_icons_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -45,7 +41,6 @@ pub fn found(exe_dir: &Path, app_root: &Path, cwd: &Path) -> Option<PathBuf> {
         .find(|path| path.is_dir())
 }
 
-/// The themes in one `…/icons` folder — the same folder [`found`] answers, read one level down.
 pub fn themes(icons_dir: &Path) -> Vec<PathBuf> {
     let mut themes: Vec<PathBuf> = icons_dir
         .read_dir()
@@ -61,7 +56,6 @@ pub fn themes(icons_dir: &Path) -> Vec<PathBuf> {
     themes
 }
 
-/// The icon themes carried by the same build as `exe`, in [`search_paths`] order.
 pub fn bundled_themes(exe: &Path, cwd: &Path) -> Vec<PathBuf> {
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let app_root = exe_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -71,100 +65,9 @@ pub fn bundled_themes(exe: &Path, cwd: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The `-symbolic` names the interface asks the theme for, spelled once so a missing
-/// one is a list a test can walk rather than a string buried in a widget builder.
-pub const NAMED_SYMBOLIC_ICONS: &[&str] = &[
-    "view-list-symbolic",
-    "edit-cut-symbolic",
-    "audio-input-microphone-symbolic",
-    "audio-speakers-symbolic",
-    "applications-multimedia-symbolic",
-    "camera-video-symbolic",
-    "dialog-warning-symbolic",
-    "document-new-symbolic",
-    "document-open-symbolic",
-    "document-save-symbolic",
-    "emblem-system-symbolic",
-    "folder-symbolic",
-    "pan-down-symbolic",
-    "pan-end-symbolic",
-    "help-about-symbolic",
-    "list-add-symbolic",
-    "list-remove-symbolic",
-    "media-playback-pause-symbolic",
-    "media-playback-start-symbolic",
-    "media-playback-stop-symbolic",
-    "user-trash-symbolic",
-    "folder-templates-symbolic",
-    "view-refresh-symbolic",
-    "audio-volume-high-symbolic",
-    "edit-copy-symbolic",
-    "edit-paste-symbolic",
-    "go-down-symbolic",
-    "edit-undo-symbolic",
-    "edit-redo-symbolic",
-    "document-revert-symbolic",
-    "edit-clear-all-symbolic",
-    "zoom-out-symbolic",
-    "zoom-in-symbolic",
-    // The sources list's 🎞 clip switch (03 §4).
-    "insert-object-symbolic",
-];
-
-/// Which of [`NAMED_SYMBOLIC_ICONS`] the themes in `icons_dir` cannot resolve, in list order.
-pub fn missing_in_for_test(icons_dir: &Path) -> Vec<&'static str> {
-    let themes = themes(icons_dir);
-    NAMED_SYMBOLIC_ICONS
-        .iter()
-        .copied()
-        .filter(|name| {
-            !themes.iter().any(|theme| {
-                icon_dirs(theme)
-                    .into_iter()
-                    .flat_map(|dir| {
-                        [
-                            dir.join(format!("{name}.svg")),
-                            dir.join("apps").join(format!("{name}.svg")),
-                        ]
-                    })
-                    .any(|file| file.is_file())
-            })
-        })
-        .collect()
-}
-
-/// The folders inside one theme where an icon may sit, per its own `index.theme` when it can be read.
-fn icon_dirs(theme: &Path) -> Vec<PathBuf> {
-    let listed: Vec<PathBuf> = fs::read_to_string(theme.join("index.theme"))
-        .map(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("Directories="))
-                .unwrap_or("")
-                .split(';')
-                .filter(|part| !part.is_empty())
-                .map(|part| theme.join(part))
-                .collect()
-        })
-        .unwrap_or_default();
-    if !listed.is_empty() {
-        return listed;
-    }
-    theme
-        .read_dir()
-        .map(|entries| {
-            entries
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-/// The desktop's databases, and whether this launch has already explained itself.
 #[derive(Debug, Clone, Default)]
 pub struct Databases {
-    /// One line per launch naming the folder written into: the same path is logged
-    /// again on every save otherwise, and a log that repeats itself stops being read.
+    /// One line per launch: a log that repeats itself stops being read.
     pub logged: bool,
 }
 
@@ -173,8 +76,6 @@ impl Databases {
         Self::default()
     }
 
-    /// What to run after (re)writing the desktop entry or the MIME package, and what
-    /// to put in the log — one line naming the folder written into, once across calls.
     pub fn refresh(
         &mut self,
         wrote_desktop_entry: bool,

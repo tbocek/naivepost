@@ -1,6 +1,5 @@
-//! F4.1 S6 / §09 §2 S8: the speaking pass stops asking an audio.cpp no request reached: the first line says the
-//! server is down, the lines after it are not dialled, and one line says how many wait for the next ▶. First
-//! rewrite: every line dialled the same dead address and logged its own "not answering". One scenario per binary.
+//! F4.1 S6 / §09 §2 S8: the speaking pass stops asking an audio.cpp no request reached: the first line says the server
+//! is down, the rest are not dialled, and one line says how many wait for the next ▶. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 
@@ -27,11 +26,7 @@ fn f4_1_s6_a_down_audio_server_is_asked_once() {
         &fixture,
         b"RIFF fake reference, forty-odd bytes long, not empty",
     );
-    let dead = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("a port")
-        .local_addr()
-        .expect("an address")
-        .port();
+    let dead = crate::common::dead_port();
     point_at(&format!("http://127.0.0.1:{dead}"));
     let entries = vec![
         line(0.0, 20.0, "Welcome back."),

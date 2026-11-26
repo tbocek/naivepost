@@ -1,17 +1,5 @@
-//! §09-llm-and-tools#1-request-contract — what is sent to a chat server and what comes back, checked against
-//! `naivepost::llm_request`.
-//!
-//! §1 is four bullets rather than numbered steps, so they are read here as S1..S4: where a request goes and what
-//! it must carry (url, bearer key, model id); the body's shape; the response and its streaming form; and the
-//! cancel context. One test per bullet, split where a bullet holds rules that break apart on their own.
-//!
-//! # Ids used
-//!
-//! §10 gives none of §1's eight values a `P.` row — it lists them under "the rest … LLM tokens 65536/8192" as
-//! fixed in code — and the spec names no `tool:` id for the LLM itself (its only two are `tool:get_context` and
-//! `tool:set_policy`, which are §2's). So each constant is cited by the bare `machine.` id its doc comment gives:
-//! machine.topP, machine.topK, machine.minP, machine.presencePenalty, machine.thinkingTemperature,
-//! machine.thinkingMaxTokens, machine.executeTemperature, machine.executeMaxTokens.
+//! §09-llm-and-tools#1-request-contract — what is sent to a chat server and what comes back (`llm_request`).
+//! §1's four bullets are read as S1..S4; constants are cited by their `machine.` ids (§10 gives them no `P.` row).
 
 use serde_json::json;
 
@@ -19,10 +7,8 @@ use naivepost::checks;
 use naivepost::degraded;
 use naivepost::exchanges::{Message, Mode, Part};
 use naivepost::llm_request as llm;
-use naivepost::roles::{self, Job};
+use naivepost::roles::Job;
 use naivepost::tools;
-
-const ITEM: &str = "§09-llm-and-tools#1-request-contract";
 
 fn message(role: &str, parts: Vec<Part>) -> Message {
     Message {
@@ -31,18 +17,13 @@ fn message(role: &str, parts: Vec<Part>) -> Message {
     }
 }
 
-/// The whole body of one call, with nothing offered and no stream — what every test below reads a field out of.
+/// The whole body of one call, with nothing offered and no stream.
 fn body(mode: Mode) -> serde_json::Value {
     llm::body("contract", "qwen3", &[], mode, None, false).expect("a model is set")
 }
 
-// ---- S1: where it goes, the key, and the model id -----------------------------------
-
-// ---- S2: the body -------------------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     let thinking = body(Mode::Thinking);
     let execute = body(Mode::Execute);
 
@@ -71,7 +52,6 @@ fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
     );
     assert_eq!(execute["enable_thinking"], json!(false));
 
-    // The sampling four ride whatever the mode is.
     for (label, sent) in [("thinking", &thinking), ("execute", &execute)] {
         assert_eq!(sent["top_p"], json!(0.95), "{label}: machine.topP");
         assert_eq!(sent["top_k"], json!(20), "{label}: machine.topK");
@@ -92,33 +72,29 @@ fn sec_09_llm_and_tools_1_request_contract_s2_mode_and_sampling() {
         assert_eq!(kwargs["preserve_thinking"], json!(true), "{label}");
     }
 
-    // roles::thinking(job) is what picks the mode, and tools::offered(job) what fills `tools`.
-    assert!(roles::thinking(Job::ModelCut), "a job that reasons");
-    assert!(
-        !roles::thinking(Job::CleanTranscript),
+    assert_eq!(
+        naivepost::prompts::mode_of("cut"),
+        Mode::Thinking,
+        "a job that reasons"
+    );
+    assert_eq!(
+        naivepost::prompts::mode_of("fix"),
+        Mode::Execute,
         "a job that fills in arguments"
     );
-    let mode = if roles::thinking(Job::ModelCut) {
-        Mode::Thinking
-    } else {
-        Mode::Execute
-    };
-    assert_eq!(body(mode)["enable_thinking"], json!(true));
+    assert_eq!(
+        body(naivepost::prompts::mode_of("cut"))["enable_thinking"],
+        json!(true)
+    );
     assert!(
         !tools::offered(Job::ModelCut).is_empty(),
         "a web-tools job offers tools"
-    );
-    assert!(
-        tools::offered(Job::Asr).is_empty(),
-        "an audio.cpp task has nothing to offer"
     );
 }
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
-    // A text part and a picture: the picture travels as an `image_url` data URL, so the exchange page shows
-    // exactly what the model saw. checks::base64's spelling is the one used.
+    // The picture travels as an `image_url` data URL, so the exchange page shows exactly what the model saw.
     let url = llm::data_url(&checks::red_square_png(), "image/png");
     assert!(url.starts_with("data:image/png;base64,"), "{}", &url[..24]);
     assert_eq!(
@@ -145,8 +121,7 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
         .expect("a url")
         .contains(";base64,"));
 
-    // `tools` when offered — and omitted, not emptied, when nothing is: an empty array makes some servers
-    // advertise no tools at all, which reads as a refusal rather than as nothing on offer.
+    // `tools` is omitted, not emptied, when nothing is offered: some servers read an empty array as no tools.
     let empty_offer: Vec<tools::Tool> = vec![];
     assert!(
         body(Mode::Execute).get("tools").is_none(),
@@ -177,8 +152,7 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
     assert_eq!(list.len(), offered.len());
     assert_eq!(list[0]["function"]["name"], json!(offered[0].name()));
 
-    // §2 S1: the web tools go out with their descriptions, the only words telling the model when to use them;
-    // a tool with none yet goes out name and arguments only.
+    // §2 S1: web tools go out with their descriptions; a tool with none goes out name and arguments only.
     let web = [
         naivepost::tools::Tool::WebSearch,
         naivepost::tools::Tool::WebRead,
@@ -196,7 +170,7 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
     assert!(sent["tools"][2]["function"].get("description").is_none());
     assert!(sent["tools"][0]["function"]["parameters"]["properties"]["narrow"].is_object());
 
-    // `stream true` when the caller streams; absent otherwise (absent is false to every server in §1's table).
+    // `stream` true when the caller streams; absent otherwise (absent is false to every server in §1's table).
     let streamed = llm::body("contract", "qwen3", &[], Mode::Execute, None, true).expect("ok");
     assert_eq!(streamed["stream"], json!(true));
     assert!(
@@ -211,11 +185,8 @@ fn sec_09_llm_and_tools_1_request_contract_s2_messages_tools_stream() {
     );
 }
 
-// ---- S3: the response ---------------------------------------------------------------
-
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     let reply = json!({
         "choices": [{
             "message": {
@@ -232,8 +203,7 @@ fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
     assert_eq!(parsed.tool_calls[0].name, "get_lines");
     assert_eq!(parsed.tool_calls[0].args, "{\"from\":1}");
 
-    // Reasoning is kept apart and never returned as the answer — even when it dwarfs the content, which is the
-    // case that would otherwise tempt a fallback.
+    // Reasoning is never returned as the answer, even when it dwarfs the content.
     assert_eq!(parsed.answer(), "cut at 12");
     assert!(parsed.reasoning.len() > parsed.content.len() * 3);
     assert!(
@@ -241,14 +211,12 @@ fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
         "kept, just not as the answer"
     );
 
-    // A truncation is read by degraded's own rule, not restated here.
     let truncated = json!({ "choices": [{ "message": { "content": "half an" }, "finish_reason": degraded::FINISH_LENGTH }] });
     assert_eq!(llm::parse_reply(&truncated).finish_reason, "length");
     assert!(llm::parse_reply(&truncated).cut_off());
     assert!(!parsed.cut_off());
 
-    // Malformed or empty answers read as empty rather than panicking: one server answering `null` must not take
-    // a session down.
+    // Malformed or empty answers read as empty rather than panicking.
     let empty = llm::parse_reply(&json!({ "choices": [] }));
     assert_eq!(empty.answer(), "");
     assert_eq!(empty.tool_calls.len(), 0);
@@ -272,13 +240,11 @@ fn sec_09_llm_and_tools_1_request_contract_s3_parse_reply() {
 
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
-    assert_eq!(ITEM, "§09-llm-and-tools#1-request-contract");
     // Streaming only when the response is text/event-stream — a prefix match, because a server may append a charset.
     assert!(llm::is_event_stream("text/event-stream"));
     assert!(llm::is_event_stream("text/event-stream; charset=utf-8"));
     assert!(!llm::is_event_stream("application/json"));
 
-    // Content and reasoning arrive in pieces and are kept apart.
     let text = llm::from_events(&[
         "data: {\"choices\":[{\"delta\":{\"content\":\"cut \"}}]}",
         ": keep-alive",
@@ -329,11 +295,6 @@ fn sec_09_llm_and_tools_1_request_contract_s3_streaming() {
     assert_eq!(reason.reply.finish_reason, degraded::FINISH_LENGTH);
     assert!(reason.reply.cut_off());
 
-    // Nothing at all answers nothing, and does not fail.
     let none = llm::from_events(&[]);
     assert_eq!(none.reply.answer(), "");
 }
-
-// ---- S3 over a real socket: `tests/suite/wire.rs` (the same rules off a socket, run as its own file) ---
-
-// ---- S4: the cancel context ----------------------------------------------------------

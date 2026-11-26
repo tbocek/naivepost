@@ -1,6 +1,5 @@
-//! §5's "Write the full log to a file": every line of the run's record, with its time, appended to
-//! `naivepost.log` in the open project folder while the Settings tick is on. The pane shows what matters
-//! ([`crate::log_shown`]); this file is the whole record, for looking into a run afterwards.
+//! §5's "Write the full log to a file": every line of the run's record, timed, appended to the project's
+//! `naivepost.log` while the Settings tick is on.
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -8,24 +7,22 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const FILE_NAME: &str = "naivepost.log";
-/// How long the tick's answer is trusted before `llm.conf` is read again: a line must not cost a file read.
+/// How long the tick's answer is trusted: a line must not cost a file read.
 const RECHECK: Duration = Duration::from_secs(2);
 
 thread_local! {
     static ASKED: RefCell<Option<(Instant, bool)>> = const { RefCell::new(None) };
 }
 
-/// Whether the settings say to write the file.
 pub fn is_on(conf: &crate::settings::Conf) -> bool {
     conf.log_file == "on"
 }
 
-/// One line as the file holds it.
 pub fn stamped(time: &str, line: &str) -> String {
     format!("{time} {line}\n")
 }
 
-/// Append `line` to `dir`'s log file. A folder that is not there yet is not made for it.
+/// A folder that is not there yet is not made for it.
 pub fn append(dir: &Path, time: &str, line: &str) -> std::io::Result<PathBuf> {
     let file = dir.join(FILE_NAME);
     let mut out = std::fs::OpenOptions::new()
@@ -56,8 +53,7 @@ pub fn forget() {
     ASKED.with(|asked| *asked.borrow_mut() = None);
 }
 
-/// The log's own door: called with every line the window records. Says nothing and fails quietly: a log that
-/// cannot be written must not stop the run it describes.
+/// Called with every line the window records; fails quietly, as a log must not stop the run it describes.
 pub fn note(line: &str) {
     if !on_now() {
         return;

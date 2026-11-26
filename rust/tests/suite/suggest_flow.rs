@@ -1,8 +1,5 @@
-// F2.14 Suggest a cut — spec/05-cut.md F2.14, one test per step.
-//
-// Strings are compared whole wherever the spec words a sentence: a reworded log line passes `contains`
-// and still fails the spec. Where the spec gives only a shape ("N segments, M:SS total"), the numbers are
-// recomputed from the result so the sentence's SHAPE is pinned, not merely its presence.
+// F2.14 Suggest a cut (05-cut), one test per step. Spec sentences are compared whole; where the spec gives only
+// a shape ("N segments, M:SS total"), the numbers are recomputed from the result.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::cut_effect_decisions::Candidate;
@@ -19,12 +16,9 @@ fn zoom(t: f64, dur: f64) -> Fx {
     }
 }
 
-// --- S1: the guards -------------------------------------------------------------------------------------
-
 #[test]
 fn f2_14_s1_busy_beats_every_other_refusal() {
-    // All three things wrong at once, and only the busy answer comes back: a run under way may be about
-    // to write the very timeline whose absence would otherwise be reported.
+    // Only the busy answer comes back: a run under way may be about to write the missing timeline.
     assert_eq!(suggest::refuse(true, true, false), Some(Refuse::Busy));
     assert_eq!(
         suggest::refuse(true, false, false).map(|r| r.said()),
@@ -51,16 +45,12 @@ fn f2_14_s1_no_timeline_refuses_naming_describe() {
         suggest::refuse(false, false, false).map(|r| r.said()),
         Some("run Describe first \u{2014} the suggestion reads the session timeline, and there is none")
     );
-    // A clean session with a timeline is not refused at all.
     assert_eq!(suggest::refuse(false, false, true), None);
 }
 
-// --- S2a: the words path ---------------------------------------------------------------------------------
-
 #[test]
 fn f2_14_s2a_trim_to_words_never_leaves_the_run() {
-    // With no envelope the word pad stands in, from the first word's start and the last word's END; the clamp is
-    // the whole of the "never outside the run" rule.
+    // With no envelope the word pad stands in, from the first word's start to the last word's end.
     let tight = suggest::SpokenRun {
         span: (10.0, 40.0),
         first_spoken: 10.05,
@@ -91,9 +81,8 @@ fn f2_14_s2a_trim_to_words_never_leaves_the_run() {
     assert_eq!(suggest::trim_run_to_words(&outside), (10.0, 40.0));
 }
 
-/// A mark that takes a recording's last words leaves the tail behind them as a piece with no word in it: not kept.
-/// 08-dex at 1:06: "dass der Akt." (65.92..66.56) marked, the recording's tail to 66.638 left as a green scrap.
-/// The piece that holds words stays, however short, and a word counts by its middle.
+/// A mark that takes a recording's last words leaves a tail with no word in it: not kept. The piece that holds
+/// words stays, however short, and a word counts by its middle.
 #[test]
 fn f2_14_s2a_a_piece_with_no_word_in_it_is_not_kept() {
     let run = suggest::SpokenRun {
@@ -137,8 +126,7 @@ fn f2_14_s2a_marks_are_taken_out_and_counted() {
     assert_eq!(pieces, vec![(10.0, 20.0), (25.0, 40.0)]);
     assert_eq!(taken, 1);
 
-    // A mark over footage that is not kept took nothing out, so it is not counted -- reporting it would
-    // claim a cut that did not happen.
+    // A mark over footage that is not kept took nothing out: counting it would claim a cut that did not happen.
     let (kept, count) = suggest::remove_marks(&[(10.0, 40.0)], &[(100.0, 110.0)]);
     assert_eq!(kept, vec![(10.0, 40.0)]);
     assert_eq!(count, 0);
@@ -159,7 +147,6 @@ fn f2_14_s2a_dead_air_over_eight_seconds_is_cut_leaving_the_beat() {
         "a 10 s silence loses everything but the 0.5 s beat: removed {removed}"
     );
 
-    // A short silence costs nothing.
     let (_, removed_short) = suggest::remove_dead_air(
         &[(10.0, 40.0)],
         &[(20.0, 26.0)],
@@ -168,7 +155,7 @@ fn f2_14_s2a_dead_air_over_eight_seconds_is_cut_leaving_the_beat() {
     );
     assert_eq!(removed_short, 0.0);
 
-    // Exactly the maximum is a deliberate beat: dead_air_is_cut is strictly greater.
+    // Exactly the maximum is a deliberate beat: `dead_air_is_cut` is strictly greater.
     let (_, removed_exact) = suggest::remove_dead_air(
         &[(10.0, 40.0)],
         &[(20.0, 28.0)],
@@ -189,7 +176,6 @@ fn f2_14_s2a_touching_pieces_coalesce() {
 
 #[test]
 fn f2_14_s2a_the_words_cut_status_and_log_are_exact() {
-    // One run, no marks, one 10 s silence inside it.
     let runs = [suggest::SpokenRun {
         span: (0.0, 60.0),
         first_spoken: 1.0,
@@ -214,13 +200,11 @@ fn f2_14_s2a_the_words_cut_status_and_log_are_exact() {
         ),
         "// P.policy.deadAirMaxSeconds 8 · // P.policy.deadAirKeepSeconds 0.5"
     );
-    // The silence really went: 60 s trimmed minus 9.5 s of dead air.
+    // 60 s trimmed minus 9.5 s of dead air.
     assert_eq!(out.segs, vec![(0.92, 20.5), (30.0, 59.08)]);
     assert_eq!(out.marks_out, 0);
     assert!((out.silence_out - 9.5).abs() < 1e-9);
 }
-
-// --- S2b: the model path ----------------------------------------------------------------------------------
 
 #[test]
 fn f2_14_s2b_target_window_present_and_absent() {
@@ -256,9 +240,7 @@ fn f2_14_s2b_the_target_block_spells_both_forms() {
 
 #[test]
 fn f2_14_s2b_the_message_orders_context_length_target_timeline() {
-    // §S2b's order is now assembled in two doors: `prompt_assembly::user_message` writes the person's
-    // context (and the cut's speech rule), and `suggest::message` writes everything after it. The wire
-    // message is what this pins, because that is what the model reads.
+    // Two doors build the order: `prompt_assembly::user_message` writes the context, `suggest::message` the rest.
     let msg = naivepost::ui::cut_suggest_model_run::user_turn_named(
         "a lecture about routers",
         1200.0,
@@ -296,11 +278,10 @@ fn f2_14_s2b_a_context_ruling_out_all_three_passes_asks_for_none() {
     off.captions_pass.value = false;
     off.speed_pass.value = false;
     off.decorations_pass.value = false;
-    // The ABSENCE of the job, not a job returning nothing: an empty list means no call is made, so no
-    // model is spent and nothing the policy ruled out can come back.
+    // No job at all, not a job returning nothing: no call is made, so nothing the policy ruled out comes back.
     assert!(suggest::passes_switched_on(&off).is_empty());
 
-    // Captions are off by default (P.policy.captionsPass: on only when the User Context asks); switched on here.
+    // Captions are off by default (P.policy.captionsPass), switched on here.
     let mut on = Policy::default();
     on.captions_pass.value = true;
     assert_eq!(
@@ -339,24 +320,20 @@ fn f2_14_s2b_the_whole_cut_answer_lists_every_fault_worst_first() {
         problems.len() >= 2,
         "footage under the low bound AND segments under the floor: {problems:?}"
     );
-    // Said to the model the way the loop says it (`cut_suggest_watch::faults`): every fault at once.
+    // Said to the model the way `cut_suggest_watch::faults` says it: every fault at once.
     assert!(
         naivepost::ui::cut_suggest_watch::faults(&problems, None).contains("; "),
         "every fault at once: {:?}",
         problems
     );
 
-    // Within every window: ok, and nothing else. 300 s of footage sits inside the [180, 720] window a
-    // 300 s target accepts, and 4 segments is exactly min_segments(300) -- one fewer and the count
-    // complaint comes back, which is why this fixture has four.
+    // 300 s sits inside a 300 s target's [180, 720] window, and 4 segments is exactly min_segments(300).
     let fine = suggest::whole_cut_problems(
         &[(0.0, 100.0), (100.0, 200.0), (200.0, 300.0), (300.0, 400.0)],
         300.0,
     );
     assert_eq!(fine, Vec::<String>::new(), "{fine:?}");
 }
-
-// --- S3: apply, the walk-back ------------------------------------------------------------------------------
 
 #[test]
 fn f2_14_s3_a_small_hole_closes_only_where_somebody_talked() {
@@ -391,7 +368,6 @@ fn f2_14_s3_edge_snap_prefers_the_highest_weight_inside_five_seconds() {
     // cut.snapWeightVisualCut 1.0
     let stamp = 20.0;
 
-    // Nothing within tolerance: the edge stays exactly where it was stamped.
     assert_eq!(
         suggest::snap_edge_among(&[(26.0, Candidate::VisualCut)], stamp, false, &[]),
         stamp,
@@ -403,14 +379,12 @@ fn f2_14_s3_edge_snap_prefers_the_highest_weight_inside_five_seconds() {
         stamp
     );
 
-    // A candidate inside the reach IS taken.
     assert_eq!(
         suggest::snap_edge_among(&[(20.3, Candidate::VisualCut)], stamp, false, &[]),
         20.3
     );
 
-    // Weight wins over nearness when the gap in weight outweighs the distance penalty: a VisualCut
-    // (1.0) 0.6 s away beats a SilenceMidpoint (0.8) 0.1 s away.
+    // Weight beats nearness: a VisualCut (1.0) 0.6 s away beats a SilenceMidpoint (0.8) 0.1 s away.
     let chosen = suggest::snap_edge_among(
         &[
             (20.1, Candidate::SilenceMidpoint),
@@ -422,8 +396,7 @@ fn f2_14_s3_edge_snap_prefers_the_highest_weight_inside_five_seconds() {
     );
     assert_eq!(chosen, 20.6, "the heavier candidate wins the contest");
 
-    // And outward is preferred: for an END edge, the later point moves outward, so an equally-weighted
-    // candidate ahead of the stamp beats one behind it.
+    // Outward is preferred: for an end edge, an equally weighted candidate ahead of the stamp wins.
     let end_edge = suggest::snap_edge_among(
         &[(19.9, Candidate::WordEdge), (20.1, Candidate::WordEdge)],
         stamp,
@@ -440,8 +413,7 @@ fn f2_14_s3_edge_snap_prefers_the_highest_weight_inside_five_seconds() {
     assert_eq!(start_edge, 19.9, "a start edge prefers to move earlier");
 }
 
-/// Two model scenes plus a hand insert, with one effect sitting on kept footage and one pointed at a
-/// stretch the walk-back removes.
+/// One effect sits on kept footage and one on a stretch the walk-back removes.
 fn apply_fixture() -> suggest::Applied {
     let inserts = vec![Seg {
         s: 100.0,
@@ -469,7 +441,6 @@ fn f2_14_s3_apply_keeps_the_inserts_and_replaces_the_effects_as_a_list() {
         "the hand insert survived the walk"
     );
     assert!(out.kept_inserts[0].is_insert());
-    // The mark took (70, 80) out, so the scene ends at 70 and the zoom at 75 has no footage under it.
     assert_eq!(
         out.effects.len(),
         1,
@@ -477,9 +448,7 @@ fn f2_14_s3_apply_keeps_the_inserts_and_replaces_the_effects_as_a_list() {
         out.effects
     );
     assert_eq!(out.effects[0].t, 12.0);
-    // Four lines: §F2.14 S3's account, §12 §4's walk-back account of what the machine did to these
-    // seconds (hole closing / edge moving), S3's effect line, and one more naming the effect the clamp
-    // dropped — the mark took (70, 80) out, so the zoom at 75 lost its footage.
+    // S3's account, §12 §4's walk-back account, S3's effect line, and the effect the clamp dropped.
     assert_eq!(out.log.len(), 4, "{:?}", out.log);
 }
 
@@ -520,14 +489,10 @@ fn f2_14_s3_the_three_log_lines_are_exact() {
 
 #[test]
 fn f2_14_s3_the_module_writes_nothing_so_the_undo_is_the_callers_one_call() {
-    // Same inputs twice, same answer: no side state anywhere in the flow. Persistence and the single
-    // record_edit/Undo (F2.13) belong to the caller, which is why this module saves nothing and can be
-    // run twice inside a test without touching a project.
+    // Persistence and the single record_edit/Undo (F2.13) belong to the caller.
     assert_eq!(apply_fixture(), apply_fixture());
 }
 
-/// S3 (new): a snap never carries an edge across a spoken word. 10-htlc, 2026-11-13: the cut after "…ihrer Bitcoins
-/// zurück." was pulled back onto the pause before "ihrer", and the three words were not in the cut.
 #[test]
 fn f2_14_s3_a_snap_never_crosses_a_spoken_word() {
     let pause_before_ihrer = (889.73, Candidate::SilenceMidpoint);
@@ -537,7 +502,6 @@ fn f2_14_s3_a_snap_never_crosses_a_spoken_word() {
         (890.37, 891.17),
         (891.17, 891.49),
     ];
-    // Without the words the edge is taken back to the pause; with them it stays where the mark put it.
     assert_eq!(
         suggest::snap_edge_among(&[pause_before_ihrer], 891.66, false, &[]),
         889.73
@@ -546,7 +510,6 @@ fn f2_14_s3_a_snap_never_crosses_a_spoken_word() {
         suggest::snap_edge_among(&[pause_before_ihrer], 891.66, false, &words),
         891.66
     );
-    // Inside the pause it stands in, an edge still moves.
     assert_eq!(
         suggest::snap_edge_among(
             &[(889.73, Candidate::SilenceMidpoint)],

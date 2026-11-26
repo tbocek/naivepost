@@ -29,7 +29,6 @@ pub fn append_all(rows: &Rows) {
                 let folded = sources::is_folded(&rows.session.borrow(), &name);
                 for index in members {
                     let row = row_at(rows, index);
-                    // Under its header: stepped in, and hidden while the group is folded.
                     row.set_margin_start(GROUP_INDENT);
                     row.set_visible(!folded);
                     rows.list.append(&row);
@@ -39,11 +38,9 @@ pub fn append_all(rows: &Rows) {
     }
 }
 
-/// How far a group's rows stand in from its header.
 pub const GROUP_INDENT: i32 = 24;
 
-/// §4's group header: the fold arrow, then the row's own controls in the row's own order, each setting
-/// every file of the group. A control is there only when a file of the group has it.
+/// §4's group header: the fold arrow, then the row's controls, each setting every file of the group that has it.
 pub fn group_row(rows: &Rows, group: &str, files: usize) -> gtk::ListBoxRow {
     let session = rows.session.clone();
     let row = gtk::ListBoxRow::new();
@@ -226,19 +223,13 @@ pub fn repaint(rows: &Rows) {
     append_all(rows);
 }
 
-/// The 🎤 narrator button's face: the microphone beside the slot it holds. §4 draws "🎤 1".
 pub const NARRATOR_ICON: &str = "audio-input-microphone-symbolic";
-/// The 🎥 footage toggle's face: §4's camera.
 pub const FOOTAGE_ICON: &str = "camera-video-symbolic";
 pub const SEPARATE_ICON: &str = "audio-speakers-symbolic";
-/// §4 (new): the sound button's face, a loudspeaker; pressed in while the video's own sound is used.
 pub const SOUND_ICON: &str = "audio-volume-high-symbolic";
-/// §4's 🎞: something brought in (a box with an arrow into it): a video from elsewhere. Adwaita draws its video and
-/// videos-folder icons as the footage camera.
+/// §4's 🎞, a video from elsewhere (Adwaita draws its video icons as the footage camera).
 pub const CLIP_ICON: &str = "insert-object-symbolic";
 
-/// A symbol control: an icon, flat so a row of them reads as one band rather than a row of boxes,
-/// and carrying §4's key to the four symbols at the end of its tooltip.
 fn icon_toggle(icon: &str, name: &str, tip: &str) -> gtk::ToggleButton {
     let button = gtk::ToggleButton::builder().icon_name(icon).build();
     button.set_widget_name(name);
@@ -247,7 +238,6 @@ fn icon_toggle(icon: &str, name: &str, tip: &str) -> gtk::ToggleButton {
     button
 }
 
-/// The same for a control that is pressed rather than ticked.
 fn icon_button(icon: &str, name: &str, tip: &str) -> gtk::Button {
     let button = if icon.is_empty() {
         gtk::Button::new()
@@ -275,12 +265,7 @@ type Version = (PathBuf, u64, Option<std::time::SystemTime>);
 
 static PROBED: std::sync::Mutex<Vec<(Version, Vec<TrackInfo>)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn probed_here_for_test() -> usize {
-    PROBED_HERE.with(std::cell::Cell::get)
-}
-
 thread_local! {
-    static PROBED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static ASKED: RefCell<Vec<Version>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -337,13 +322,11 @@ fn ask_probe(rows: &Rows, version: Version) {
     );
 }
 
-/// One row: the file's name, and the controls §4 gives it.
 pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
     let session = rows.session.clone();
     let source = session.borrow().sources[index].clone();
     let name = sources::row_name(&source.path);
-    // §4's stream count, from the file itself: probed once per file version on a worker, and drawn
-    // from what landed.
+    // §4's stream count: probed once per file version on a worker, drawn from what landed.
     let version = version_of(&resolved(&source));
     let tracks = match probed(&version) {
         Some(tracks) => tracks,
@@ -403,21 +386,17 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
                 button.set_active(!on);
                 return;
             }
-            // The row's other controls follow (footage on, the stamp warning gone).
             repaint(&rows_);
             status.set_text(&clip_said(&name, on));
         });
         box_.append(&clip);
     }
 
-    // The row's own slot from the first paint, the tip a press leaves (first rewrite: the generic tip until a press).
     let narrator = icon_button(
         "",
         &format!("narrator-{index}"),
         &sources::slot_tip(source.narrator),
     );
-    // §4's face is the mic AND the slot: the mic says what the button is for, the number says which
-    // slot it holds.
     let face = gtk::Box::new(gtk::Orientation::Horizontal, 3);
     face.append(&gtk::Image::from_icon_name(NARRATOR_ICON));
     let slot_face = gtk::Label::new(Some(&source.narrator.to_string()));
@@ -453,8 +432,7 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
     }
 
     if let Some(tip) = sources::warning(&source) {
-        // §4's ⚠: a name with no stamp starts where the session does, which is a guess worth
-        // saying.
+        // §4's ⚠: a name with no stamp starts where the session does, a guess worth saying.
         let warn = gtk::Image::from_icon_name("dialog-warning-symbolic");
         warn.set_widget_name(&format!("warning-{index}"));
         warn.set_tooltip_text(Some(tip));
@@ -502,7 +480,7 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
             chooser.set_widget_name(&format!("to-group-{index}"));
             chooser.add_css_class("flat");
             chooser.set_icon_name("list-add-symbolic");
-            // A menu button's frame is its inner button's: the class alone left a box around the +.
+            // A menu button's frame is its inner button's: the class alone leaves a box around the +.
             chooser.set_has_frame(false);
             chooser.set_tooltip_text(Some(sources::TO_GROUP_TIP));
             let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -539,8 +517,6 @@ pub fn row_at(rows: &Rows, index: usize) -> gtk::ListBoxRow {
     row
 }
 
-/// The track menu: a `MenuButton` faced "<on>/<total>" over a popover headed §4's title, the
-/// three-line explanation under it, then one check per stream.
 fn track_menu(
     rows: &Rows,
     index: usize,
@@ -575,9 +551,7 @@ fn track_menu(
     let shown = face.to_string();
     let total = tracks.len();
     for (at, track) in tracks.iter().enumerate() {
-        // `tracks` holds 0-based AUDIO stream indices (01 §2; ffmpeg's `0:a:N`, the first audio
-        // stream 0): the track's place among the file's audio streams, not ffprobe's file-wide
-        // index the label shows.
+        // `tracks` holds 0-based AUDIO stream indices (ffmpeg's `0:a:N`), not the file-wide index the label shows.
         let stream = at as u32;
         let ticked = sources::ticked_tracks(&held.borrow().sources[index]).contains(&stream);
         let check = gtk::CheckButton::with_label(&track.label());
@@ -591,8 +565,7 @@ fn track_menu(
         check.connect_toggled(move |box_| {
             let on = box_.is_active();
             if !sources::tick_track(&mut held.borrow_mut(), index, stream, on) {
-                // The last ticked track cannot come unticked (§4): a row hearing nothing is not a
-                // choice anyone made.
+                // The last ticked track cannot come unticked (§4).
                 box_.set_active(true);
                 status.set_text(&sources::last_track_says(number));
                 return;
@@ -631,14 +604,11 @@ fn wire_footage(
             ));
             return;
         }
-        // Refused (only a video may be footage): the button goes back, so it never shows what the
-        // session does not hold, as 🗣's refusal does.
+        // Refused (only a video may be footage): the button goes back, as 🗣's refusal does.
         button.set_active(!button.is_active());
     });
 }
 
-/// §4's sound chooser: beside the sound button while it is off, a tick per sound recording of the list. Its
-/// face says what the video hears ("auto", the recording's name, "2 recordings").
 fn sound_from_chooser(
     source: &crate::project::Source,
     session: Rc<RefCell<Project>>,
@@ -678,7 +648,6 @@ fn sound_from_chooser(
     chooser
 }
 
-/// The status line after 🎞 on a row.
 pub fn clip_said(name: &str, on: bool) -> String {
     if on {
         format!(

@@ -1,6 +1,5 @@
-//! §06-effects §3 Flows S1, the TOOL-CALL scenario: a model that took the offer answers with `add_caption`
-//! calls closed by `finish`, and that IS the answer -- one request, no repair, and `cut_captions::place` judges
-//! the caption it asked for. Helpers and the other two scenarios: `sec_06_effects_3_flows_s1_shared.rs`.
+//! §06-effects §3 Flows S1, the tool-call scenario: `add_caption` calls closed by `finish` are the answer, one
+//! request, no repair. Helpers: `sec_06_effects_3_flows_s1_shared.rs`.
 
 use crate::suite::sec_06_effects_3_flows_s1_shared as shared;
 
@@ -45,8 +44,7 @@ fn sec_06_effects_3_flows_s1_captions_tool_call_answer_places_the_caption() {
     assert_eq!(rows_paid(&fixture), 1, "one request, no repair spent");
     let _ = llm.next_seen();
 
-    // The call travels to the same door a typed caption travels to: §3.7's `add_caption` decides what lands.
-    // The batch the brief was about, each clip where it sits: one after the other from second 0.
+    // The call lands through §3.7's `add_caption`; the clips sit one after the other from second 0.
     let mut at = 0.0;
     let placed_clips: Vec<(u32, f64, f64)> = clips()
         .iter()

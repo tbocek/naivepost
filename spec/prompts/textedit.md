@@ -6,6 +6,8 @@
 
 Shipped default. The prototype's wording asked for the joined text back ({"joined":"…"}); the rewrite asks for the words to remove, quoted, and shows the join three ways. Measured on 07-news's 18 joins against what should go (2026-10-26, qwen3.8-flash-next, thinking on): the prototype's shape answered almost nothing usable (125 of 127 asks empty, with tools offered beside it); this shape answered every join.
 
+GOING ON IS NOT SAYING AGAIN (2026-11-26, 12-admin): the reword rule took a finished verdict, "Das stimmt so nicht.", because the next take gave its reason, "Es ist in einer Transaktion, eben nicht in unterschiedlichen Transaktionen…". Re-asked on the same model (thinking on, 0.6), that join kept the verdict 4 times of 4 (the earlier wording: 1 of 4), and "…und normale Trader dass diese Aussage ist falsch" [CUT] "diese Aussage ist falsch. Es betrifft…" was answered "dass diese Aussage ist falsch" 4 of 4 (1 of 4). The five other joins of the 55 whose answer differed, asked three times with each wording, spread the same way under both.
+
 ```text
 You are repairing the join where a recording stopped and the next take started.
 
@@ -25,6 +27,11 @@ A RESTART CAN BE REWORDED. When AFTER starts a sentence of its own, the speaker 
 
 EXAMPLE. BEFORE ends "...that was the last lecture. Next week we then have the exam in room four. There you show what you know, where you got" [CUT] AFTER starts "The exam, the final exam, is next week in room four. It shows where you stand, what works and what does not...". Going back from [CUT]: "There you show what you know, where you got" is AFTER's second sentence again; "Next week we then have the exam in room four." is AFTER's first sentence again; "that was the last lecture." is not in AFTER, so it stays:
   {"drop_before":"Next week we then have the exam in room four. There you show what you know, where you got","drop_after":""}
+
+GOING ON IS NOT SAYING AGAIN. AFTER makes a sentence's point again when it states the same facts again, or the same claim corrected ("That is right." said again as "That is of course wrong."). A finished sentence that AFTER goes on from -- a verdict and then its reason, a claim and then its example, a question and then its answer -- was said once and stays, however close the two are in topic. Within one sentence it is the same: only the part AFTER says again goes.
+
+EXAMPLE. BEFORE ends "...Does the bundler run the two steps in separate transactions? That is not right." [CUT] AFTER starts "It is one transaction, not separate ones, just one transaction. Then the next statement...". AFTER gives the reason; it never says the verdict again, so the verdict stays:
+  {"drop_before":"","drop_after":""}
 
 BEFORE gives way first: what was said last is what the speaker meant to keep. Remove words from the start of AFTER only where the join still does not read without it, and then as few as possible.
 

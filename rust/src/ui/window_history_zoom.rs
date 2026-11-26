@@ -1,6 +1,4 @@
-//! §05-cut#1-screen — the history buttons and the zoom pair: the door from a press to the rule, the
-//! repaint from the answer. Split out of `window.rs`, which is past its size budget; its doors are
-//! re-exported through `window`.
+//! §05-cut#1-screen: the history buttons and the zoom pair, from a press to the rule and back to the screen.
 
 use std::rc::Rc;
 
@@ -23,7 +21,6 @@ use crate::ui::window as ui;
 use crate::ui::window_bench::refresh_cut_readouts;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// This window's history, opened on the cut it currently shows if none was opened yet.
 pub(crate) fn cut_history(
     _window: &adw::ApplicationWindow,
 ) -> Rc<std::cell::RefCell<cut::History>> {
@@ -66,8 +63,7 @@ pub fn reopen_history_on(cut_: &cut::Cut) {
 }
 
 pub fn press_undo(window: &adw::ApplicationWindow) -> String {
-    // F3.8 S5: an answer still inside its typing pause lands first, joining the form's step, so this ↶ takes the
-    // whole edit back with it and its timer cannot bring it back after.
+    // F3.8 S5: a pending typed answer lands first, joining the form's step, so ↶ takes the whole edit back.
     crate::ui::cut_form_live::flush(window);
     let history = cut_history(window);
     let back = history.borrow_mut().undo();
@@ -76,7 +72,6 @@ pub fn press_undo(window: &adw::ApplicationWindow) -> String {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
             land_history(window, &cut_);
-            // S1: the sentence is `cut::undone`'s, not composed here.
             let said = cut::undone(cut_.segs.len());
             ui::log_line(&said);
             said
@@ -89,9 +84,8 @@ pub fn press_undo(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// Redo (§1 item 19): put back what Undo took away.
 pub fn press_redo(window: &adw::ApplicationWindow) -> String {
-    // F3.8 S5: a typed answer still in its pause is forgotten; landing it would throw away the step this redoes.
+    // F3.8 S5: a pending typed answer is forgotten; landing it would throw away the step this redoes.
     crate::ui::cut_form_live::drop_pending(window);
     let history = cut_history(window);
     let forward = history.borrow_mut().redo();
@@ -100,7 +94,6 @@ pub fn press_redo(window: &adw::ApplicationWindow) -> String {
             let mut cut_ = ui::newest_review_cut();
             snapshot.restore(&mut cut_);
             land_history(window, &cut_);
-            // S1: one walk sentence for both directions (spec F2.13 gives the pair a single line).
             let said = cut::undone(cut_.segs.len());
             ui::log_line(&said);
             said
@@ -125,7 +118,6 @@ pub fn press_revert(window: &adw::ApplicationWindow) -> String {
         ui::log_line(&said);
         return said;
     }
-    // What was on screen BEFORE the restore, so the sentence can say how much hand-made work went away.
     let had = ui::newest_review_cut();
     let snapshot = history.borrow_mut().revert();
     let mut cut_ = had.clone();
@@ -136,7 +128,6 @@ pub fn press_revert(window: &adw::ApplicationWindow) -> String {
     said
 }
 
-/// Clear (§1 item 21): every kept stretch and every effect off the timeline, recordings as loaded.
 pub fn press_clear_cut(window: &adw::ApplicationWindow) -> String {
     // F3.8 S5: nothing typed lands into the cleared cut (an answer whose record is gone would place it anew).
     crate::ui::cut_form_live::drop_pending(window);
@@ -155,12 +146,10 @@ pub fn press_clear_cut(window: &adw::ApplicationWindow) -> String {
     said
 }
 
-/// A walk through the history landed: on the file, and on everything drawn from the cut.
 fn land_history(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     let cut_ = &folds_synced(cut_);
     publish_cut(cut_);
     ui::save_insert_cut(cut_);
-    // What was in hand may be gone from this state.
     ui::set_held_clip(None);
     ui::set_held_edge(None);
     ui::set_held_effect(None);
@@ -171,7 +160,6 @@ fn land_history(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     refresh_history_buttons(window);
 }
 
-/// Write a cut back as the page's current one, so the readouts, the verbs and every later flow see it.
 pub(crate) fn publish_cut(cut_: &cut::Cut) {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -182,15 +170,12 @@ pub(crate) fn publish_cut(cut_: &cut::Cut) {
             }
         },
     );
-    // F2.10 S5: a clip from elsewhere stands where this cut places it, so ↶ takes a drag of its grip back.
+    // F2.10 S5: a clip from elsewhere follows this cut, so ↶ takes a drag of its grip back.
     crate::ui::cut_clip_place::follow(cut_);
-    // The skipping buttons read this slot: repaint them when it changes.
     crate::ui::cut_cut_play::repaint_soon();
 }
 
-/// §05 F2.11: a fold hides only what the cut dropped. Every door a cut takes onto the page (an edit, an amend,
-/// a step through the history, a landed suggestion) passes it through here, so seconds a trim, a paste or a
-/// revert gave back never sit folded at zero width. First rewrite: only ↶ and ↷ re-synced the folds.
+/// §05 F2.11: a fold hides only what the cut dropped; every door a cut takes onto the page passes through here.
 pub(crate) fn folds_synced(cut_: &cut::Cut) -> cut::Cut {
     let mut synced = cut_.clone();
     crate::ui::cut_folds::sync_page_folds(&mut synced);
@@ -201,15 +186,12 @@ pub fn record_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     let cut_ = &folds_synced(cut_);
     let before = ui::newest_review_cut();
     publish_cut(cut_);
-    // The one door every edit takes, so no edit can reach the screen and miss the file; mid-drag the writer waits.
+    // The one door every edit takes, so no edit reaches the screen and misses the file; mid-drag the writer waits.
     ui::save_insert_cut(cut_);
-    // Whether the write was an edit at all is the history's own question (`note_change`), not the door's:
-    // a drag released at the second it was already at changes nothing and therefore takes no step.
+    // Whether this was an edit is the history's question: a drag released where it was takes no step.
     cut_history(window).borrow_mut().note_change(cut_);
     refresh_history_buttons(window);
-    // Every edit changes the timeline, and four of the form column's readings answer from it. That column is
-    // built ONCE by `cut_form_column` for an empty cut, so without this the page kept saying `Segments: 0`
-    // beside landed scenes until something else happened to repaint it.
+    // The form column is built once for an empty cut; without this its readings lag the timeline.
     refresh_cut_readouts(window);
     crate::ui::cut_form_live::follow(window, &before, cut_);
 }
@@ -230,7 +212,6 @@ pub fn press_zoom(window: &adw::ApplicationWindow, inward: bool) -> String {
     let runs = crate::timeline::filmed_runs(&page_recordings());
     let filmed = crate::ui::cut_view::filmed_seconds();
     let before = crate::ui::cut_view::pps();
-    // Where the red line stands on screen before the step, in the band's own pixels.
     let line = ui::line_position().t;
     let gutter = crate::ui::cut_view::gutter_px();
     let line_x = crate::ui::cut_tracks::band_x(&crate::ui::cut_view::band_scene_for(), line)
@@ -274,9 +255,7 @@ pub(crate) fn wire_wheel_gestures(window: &adw::ApplicationWindow) {
         &[
             ("group-transport", cut_screen::WheelOver::Transport),
             ("preview-panel", cut_screen::WheelOver::Preview),
-            // §1's single stack draws its ruler and rows on `track-band`; the placeholder strip keeps its own
-            // controller so F2.8's press geometry stays reachable, and `attach_wheel` skips a widget that
-            // already carries one, so listing both cannot double-attach.
+            // `attach_wheel` skips a widget that already carries a controller, so listing both cannot double-attach.
             ("track-band", cut_screen::WheelOver::Tracks),
             ("track-strip", cut_screen::WheelOver::Tracks),
         ],
@@ -285,7 +264,6 @@ pub(crate) fn wire_wheel_gestures(window: &adw::ApplicationWindow) {
         },
     );
 }
-/// from the rule rather than remembered.
 pub(crate) fn wire_history_and_zoom(window: &adw::ApplicationWindow) {
     for (name, seam) in [
         (
@@ -350,8 +328,7 @@ pub fn press_thumb(window: &adw::ApplicationWindow, px: u32) -> u32 {
         crate::ui::cut_view::repaint_page(window);
         crate::ui::cut_cameras::refresh_camera_rows(window);
     }
-    // Shorter rows hand their height to the picture, as the page opened: the handle goes as far down as the bottom
-    // half's new minimum lets it, and nothing empty stays under the tape. Taller rows push it up by themselves.
+    // Shorter rows hand their height to the picture: the handle goes as far down as the new minimum lets it.
     if now < held {
         if let Some(split) = crate::ui::find_source_widget(window, "cut-page-split")
             .and_then(|found| found.downcast::<gtk::Paned>().ok())
@@ -372,8 +349,7 @@ pub fn press_thumb(window: &adw::ApplicationWindow, px: u32) -> u32 {
     now
 }
 
-/// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y as the window's controller answers them: the cut's history, on the Cut page only
-/// (from Narrate, Ctrl+Z took back a Cut edit nobody could see).
+/// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y: the cut's history, on the Cut page only.
 pub fn history_key(
     window: &adw::ApplicationWindow,
     key: gtk::gdk::Key,
@@ -385,8 +361,7 @@ pub fn history_key(
         return glib::Propagation::Proceed;
     }
     let status = match key {
-        // Z alone undoes; Z with Shift redoes, and so does Y — §1 spells both, because both hands
-        // reach for one of them and a person should not have to remember which editor they opened.
+        // Z alone undoes; Shift+Z and Y both redo (§1 spells both).
         gtk::gdk::Key::z | gtk::gdk::Key::Z if !shift => press_undo(window),
         gtk::gdk::Key::z | gtk::gdk::Key::Z if shift => press_redo(window),
         gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(window),
@@ -411,7 +386,6 @@ pub(crate) fn wire_history_keys(window: &adw::ApplicationWindow) {
     );
 }
 
-/// This window's history key controller, newest window winning like `line_key_controller`.
 pub fn history_key_controller() -> Option<gtk::EventControllerKey> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -436,8 +410,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
     let gesture = gtk::GestureDrag::new();
     gesture.set_button(1);
     let _win = window.clone();
-    // `drag-begin` carries the ABSOLUTE press position; `drag-end` carries the OFFSET from it (the F2.8
-    // lesson), so the release corner is start + offset and both corners are known only across the two signals.
+    // `drag-begin` carries the absolute press position, `drag-end` the offset from it.
     let start = std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64)));
     let start_begin = start.clone();
     gesture.connect_drag_begin(move |_g, x, y| {
@@ -447,10 +420,8 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
     let win_update = window.clone();
     gesture.connect_drag_update(move |_g, dx, dy| {
         let (sx, sy) = start_update.get();
-        // §F3.4 S5: while a hand drags a PLACED caption's box, show where it will land and the six lines it may
-        // snap to. Asked before the armed dispatch because this is the one left-button gesture on the panel; the
-        // door answers `None` for every other press (anything armed or held, no travel, no box under the pointer),
-        // so an armed drag still gets only the box the flow that owns it draws.
+        // §F3.4 S5: dragging a placed caption shows where it lands and its snap lines. Asked before the armed
+        // dispatch; the door answers `None` for every other press.
         let at = crate::ui::cut_paste_line::paste_line();
         // Measured on the picture, as the release is (F3.8 S3); the shown box goes back into the panel's px.
         let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
@@ -476,13 +447,8 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
         } else if text_armed() {
             text_drag_ended(&win_end, (sx, sy), (sx + dx, sy + dy))
         } else {
-            // §F3.4 S5 (`a box moves … and resizes`) ahead of the framing fallback: a release that started ON a
-            // placed caption's box edits that caption, and only a release clear of every box is F3.1's framing
-            // question. The door refuses anything armed or held, and any press without travel (that is the
-            // play/pause toggle), so nothing above or below it changes its answer.
-            // Every placed box (caption, drawing, zoom) is measured on the PICTURE: the pointer is carried past the
-            // letterbox bars and read against the picture's displayed size, the one mapping drawing, moving and
-            // sizing share (F3.1, F3.4 S5, F3.5, F3.8 S3).
+            // §F3.4 S5 ahead of F3.1's framing: a release that started on a placed box edits it. Every box is measured
+            // on the picture (past the letterbox bars), the one mapping drawing, moving and sizing share.
             let at = crate::ui::cut_paste_line::paste_line();
             let (from, to, fit) = crate::ui::cut_preview_frame::drag_on_picture(
                 &win_end,
@@ -523,8 +489,6 @@ pub(crate) fn wire_aspect_choice(window: &adw::ApplicationWindow) {
     };
     let win = window.clone();
     choice.connect_selected_notify(move |picker| {
-        // The index is the only thing the signal carries; the string it stands for comes from the same
-        // `ASPECTS` list the dropdown was built from, so the two cannot disagree about what index 2 means.
         if picker.selected() == gtk::INVALID_LIST_POSITION {
             return;
         }
@@ -553,9 +517,7 @@ pub(crate) fn zoom_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// F3.1 S4: one answer of the zoom form. Reads the fields back, hands them to [`fx_zoom::apply`] and lands the
-/// camera move through [`crate::ui::cut_form_live::land`] — in place on the zoom the form was opened on, or as the
-/// new one the drawn box created. A refusal (under the floor) writes nothing and shows inside the form.
+/// F3.1 S4: one answer of the zoom form, landed in place or as the new zoom; a refusal writes nothing.
 pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     if !zoom_form_owner(window) {
         return "no zoom form on this page \u{2014} drag a box first".to_string();
@@ -563,8 +525,7 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     let Some(stored) = zoom_form_open() else {
         return "no zoom form open \u{2014} drag a box first".to_string();
     };
-    // Read the fields back. An entry that does not parse keeps what the form already held rather than
-    // becoming zero, so a half-typed number cannot silently place a 0-second camera move.
+    // An entry that does not parse keeps what the form held, so a half-typed number cannot place a 0-second move.
     let read = |name: &str, keep: f64| -> f64 {
         zoom_entry(name)
             .map(|entry| entry.text().trim().to_string())
@@ -578,10 +539,7 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
         stay,
         trans: read("zoom-field-fade-in", stored.trans),
         tout: read("zoom-field-fade-out", stored.tout),
-        // The curve the form holds (its choice stores it as it is made; 2026-11-20: this read "Linear" whatever the
-        // record had, so any answer in the form flattened an eased zoom).
         curve: stored.curve.clone(),
-        // The box came from the drag; it is carried through untouched, never re-derived here.
         cx: stored.cx,
         cy: stored.cy,
         hf: stored.hf,
@@ -590,7 +548,6 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     set_zoom_form(Some(form.clone()));
     let mut effect = match fx_zoom::apply(&form) {
         Ok(effect) => effect,
-        // S4's floor: refuse with the module's own sentence and leave the form open to be corrected.
         Err(reason) => {
             crate::ui::cut_form_live::refuse(window, "zoom", &reason);
             return reason;
@@ -598,9 +555,7 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     };
     let cut_ = ui::newest_review_cut();
     let mut said = fx_zoom::placed_status(effect.t, effect.stay);
-    // §9 (`A zoom does not cross into a clip from another camera`): the band ends at the lens
-    // switch rather than jumping onto the next camera's frame, and the person is told which
-    // camera it was framed on. Inside THIS edit — one ↶ still takes the whole placement back.
+    // §9: a zoom does not cross into another camera's clip; trimmed inside this edit, so one ↶ takes it all back.
     if let Some((trimmed, _switched)) =
         crate::effect_overlap::trim_at_lens_switch(&effect, &cut_.segs)
     {
@@ -611,21 +566,18 @@ pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
     said
 }
 
-/// Close the zoom form; the record stays as last written.
 pub fn close_zoom_form(window: &adw::ApplicationWindow) {
     crate::ui::cut_form_live::end("zoom");
     set_zoom_form(None);
     if let Some(holder) = zoom_form_box(window) {
         holder.set_visible(false);
     }
-    // The form is gone, so the pinned heading goes with it (or names whatever else is still open).
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
     );
 }
 
-/// Read one of the ending checks back from THIS window's tree.
 pub(crate) fn zoom_check(name: &str) -> Option<gtk::CheckButton> {
     CUT_PAGE.with(
         |CutPage {
@@ -652,8 +604,6 @@ pub fn press_zoom_esc(window: &adw::ApplicationWindow) -> Option<String> {
     }
     set_zoom_armed(false);
     set_camera_layer_down(window, false);
-    // §A.1 spells the refusal and the arm words but no exact disarm sentence, so this reuses the one
-    // `press_zoom_item` gives for taking the arm off — one wording, never two near-duplicates.
     Some("zoom released \u{2014} no box was drawn".to_string())
 }
 

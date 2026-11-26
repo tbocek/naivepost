@@ -1,15 +1,5 @@
-//! F4.6 S5's WIRE through the real widget: a click on the sample's ▶ (`sample-play`) runs
-//! `narrate_page::speak_fresh_sample` into `speak_leg`, which dials the audio.cpp address the
-//! Settings file names — here a fake on a loopback port — and files the bytes that crossed the socket
-//! under `narrate/samples/`. Then a SECOND press of the same words in the same voice is heard from
-//! that file with no second call at all, which is the whole point of S5's caching.
-//!
-//! Nothing is scripted in place of the work: the player is a real subprocess too, pointed at
-//! `/bin/true` through the same `voice_program()` seam the preview uses, so the program's own
-//! "spawn the player, hold the child" path runs.
-//!
-//! One scenario per binary (cwd and XDG are process-wide), one application, one `connect_activate`,
-//! exactly one `#[test]`, in the shape `tests/suite/speak_tts_wire_widgets.rs` uses.
+//! F4.6 S5 through the real widget — the sample's ▶ dials a fake audio.cpp, files the take under
+//! `narrate/samples/`, and a second press of the same words is heard from that file with no call.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -29,17 +19,15 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{wav_bytes, FakeAudio, Script};
+use harness::{fake_audio, wav_bytes, Script};
 
 static RAN_SAMPLE_WIRE: AtomicBool = AtomicBool::new(false);
 
-/// The session folder the page resolves its sample into: `startup::session_dir(current_dir())`.
 fn session_tree() -> Tree {
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     Tree::new(&dir).expect("the seeded session folder ends in .naivepost")
 }
 
-/// How many speech calls landed in a batch of requests the fake reported.
 fn speech_calls(seen: &[harness::Seen]) -> usize {
     seen.iter()
         .filter(|seen| seen.path == "/v1/audio/speech")
@@ -55,13 +43,11 @@ fn run_round(app: &adw::Application) {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
-        // The sample's player, through the program's own seam: `voice_program()` falls back to this
-        // when the settings file names no `preview.voicePlayer`. `/bin/true` takes the player's
-        // arguments and exits 0, so a real child is really spawned and held.
+        // `voice_program()` falls back to this when settings name no `preview.voicePlayer`; a real child is spawned.
         std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/bin/true");
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -86,8 +72,7 @@ fn run_round(app: &adw::Application) {
         ..Default::default()
     };
     naivepost::cut::save(&cut, &tree).expect("cut.json written");
-    // F4.4 S1's first question is whether a reference exists to clone; plant one so the sample's
-    // leg is asked about the wire rather than about the missing file.
+    // F4.4 S1 first asks whether a reference exists to clone; plant one so the leg reaches the wire.
     let reference = tree.voice_ref_wav();
     std::fs::create_dir_all(reference.parent().expect("narrate/ has a parent"))
         .expect("narrate/ made");
@@ -151,7 +136,7 @@ fn run_round(app: &adw::Application) {
         sample.display()
     );
 
-    // ---- press 1: the leg runs, the take lands, and it is heard ------------------------------
+    // Press 1: the leg runs, the take lands, and it is heard.
     button(&window, "sample-play").emit_by_name::<()>("clicked", &[]);
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
@@ -175,20 +160,14 @@ fn run_round(app: &adw::Application) {
         "the press reported the sample playing, not the ladder's asking sentence"
     );
 
-    // §6: who spoke what is logged BEFORE any outcome can be reported, because a sample has no
-    // output file to inspect afterwards when the dial itself fails. Pinned by index, not presence.
+    // §6: who spoke what is logged before any outcome, since a failed dial leaves no file to inspect.
     let logs = ui::window_logs();
     let ask_line = naivepost::narrate_details::sample_log("narrator1", 0.0, None, text);
     let asked = logs
         .iter()
         .position(|line| line.contains(ask_line.as_str()))
         .unwrap_or_else(|| panic!("the press logged the ask first; logs were {logs:?}"));
-    // `sample_file_log`'s OWN text, built here rather than matched loosely: the cached door writes
-    // "spoken earlier", the fresh write writes "spoken in just now", and the two must not be
-    // confused with each other when pinning the order.
-    // The outcome line is told apart by its OWN wording, not by a loose "sample: " match: the fresh
-    // write says `spoken in just now` and the cached door says `spoken earlier`, and confusing the two
-    // is what made the ask and the outcome look like the same line.
+    // The fresh write says "spoken in just now", the cached door "spoken earlier": told apart by exact wording.
     let outcome = "spoken in just now";
     let taken = logs
         .iter()
@@ -199,7 +178,7 @@ fn run_round(app: &adw::Application) {
         "§6's order: the ask (line {asked}) must precede the outcome (line {taken})"
     );
 
-    let first = audio.drain();
+    let first = audio.rest();
     assert_eq!(
         speech_calls(&first),
         1,
@@ -207,10 +186,10 @@ fn run_round(app: &adw::Application) {
         first.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
     );
 
-    // ---- press 2: the same words, the same voice: no second call -----------------------------
+    // Press 2: the same words, the same voice: no second call.
     button(&window, "sample-play").emit_by_name::<()>("clicked", &[]);
     settle();
-    let second = audio.drain();
+    let second = audio.rest();
     assert_eq!(
         speech_calls(&second),
         0,
@@ -223,14 +202,14 @@ fn run_round(app: &adw::Application) {
         "the cached take is heard, not refused"
     );
 
-    // ---- ⟳: a NEW take of the same words, through its own button: the cache is not asked, one call goes out
+    // ⟳: a new take of the same words; the cache is not asked, one call goes out.
     button(&window, "sample-reroll").emit_by_name::<()>("clicked", &[]);
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the reroll's worker answered"
     );
     settle();
-    let rerolled = audio.drain();
+    let rerolled = audio.rest();
     assert_eq!(
         speech_calls(&rerolled),
         1,
@@ -242,7 +221,7 @@ fn run_round(app: &adw::Application) {
         "and the log says it is the second take"
     );
 
-    // ---- press 3: busy is refused before anything is dialed ---------------------------------
+    // Press 3: busy is refused before anything is dialed.
     ui::set_state(ui::NarrateState {
         sample_busy: true,
         ..state
@@ -256,15 +235,14 @@ fn run_round(app: &adw::Application) {
         naivepost::narrate_details::busy_sample_status(),
         "§6 puts 'still synthesizing the last sample' ahead of even a cached take"
     );
-    let third = audio.drain();
+    let third = audio.rest();
     assert_eq!(
         speech_calls(&third),
         0,
         "a busy press puts nothing on the wire"
     );
 
-    // ---- the sample's ⏹ is the sample's: a line's synthesis in flight keeps its own flag (2026-11-21: one flag
-    // for both, so stopping the sample gave up the line's take as well) -----------------------------------------
+    // The sample's ⏹ is the sample's: a line's synthesis in flight keeps its own flag.
     ui::set_state(ui::NarrateState {
         busy: true,
         sample_busy: false,

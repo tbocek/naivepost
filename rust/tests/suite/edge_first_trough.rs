@@ -1,5 +1,5 @@
-//! 04 F1.11 (new, 2026-11-13) "next to the word that stays": the edge follows the word's tail over its ripple,
-//! goes into the FIRST trough and stands a pad past its floor; what sounds after that trough is not the word's.
+//! 04 F1.11 "next to the word that stays": the edge follows the word's tail over its ripple, goes into the FIRST
+//! trough and stands a pad past its floor; what sounds after that trough is not the word's.
 
 use naivepost::edges::{AlignedWord, Edges, EDGE_PAD};
 use naivepost::wave::Wave;

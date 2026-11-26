@@ -21,25 +21,20 @@ pub struct Project {
     /// Absent until the upload text is written (§5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish: Option<Publish>,
-    /// F0.14: the profile this project's `context` is made from, with this project's own values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileUse>,
-    /// §4's groups folded shut in the sources list, by name. Written only when one is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folded_groups: Vec<String>,
 }
 
-/// A project's use of a profile (§01 §3 `profile`): the profile's name and the values filled in here.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileUse {
     pub name: String,
     pub values: std::collections::BTreeMap<String, String>,
-    /// The profile's `## produce` rows as this project last took them (`Row: value` per line).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub produce_rows: String,
-    /// The profile's whole text as this project last used it (§03-shell §5b "Carried in the project"): a
-    /// project folder copied to another machine brings its profile with it. Written only when there is one.
+    /// §03-shell §5b "Carried in the project": a copied project folder brings its profile with it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub template: String,
 }
@@ -52,32 +47,22 @@ pub struct Source {
     pub narrator: u32,
     pub sepvoice: bool,
     pub tracks: Vec<u32>,
-    /// §4's sound button, off: this video's own sound only lines the file up, and ▶ Prepare gives its
-    /// copy in `sources/` the sound of the separate recording that ran at the same time (04 F1.15).
-    /// Written only when set, so every older project file reads and writes as it did.
+    /// §4's sound off: ▶ Prepare gives the copy the sound of the recording that ran at the same time (04 F1.15).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sound_off: bool,
-    /// §4's sound chooser: the sound recordings this video hears while its own sound is off, by row name
-    /// (the file's base name without its ending). Empty = the recording that ran at the same time, picked
-    /// by ▶ Prepare (04 F1.15). Written only when set.
+    /// §4's sound chooser, by row name; empty = the recording that ran at the same time (04 F1.15).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sound_from: Vec<String>,
-    /// §4's group: the name typed beside "Add source files…" when this file was added. Rows of one group
-    /// are drawn under one header whose controls set every row of it. Empty = no group. Written only when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
-    /// §4's 🎞: a clip from elsewhere (a demo filmed apart, a video from the web), not a recording of the session. Prepare
-    /// leaves it out of the talk (no sound lined up, no words, no description) and only takes its frames; it is not
-    /// placed by the time in its name, but at the session's start, and moved on its row on the Cut page, where ＋ Add
-    /// cuts to it as to a camera. Written only when set.
+    /// §4's 🎞: a clip from elsewhere, not a recording of the session: Prepare only takes its frames, and it is
+    /// placed at the session's start and moved on its row on the Cut page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clip: bool,
 }
 
 impl Source {
-    /// The name the session clock places this source by: its file name, or nothing for a clip, which has no time in
-    /// the session and so sits at its start and never moves zero (a phone video's `VID_20260101_…` would put every
-    /// recording a year later).
+    /// A clip has no time in the session, so it never moves zero (a phone's `VID_20260101_…` would shift everything).
     pub fn clock_name(&self) -> &str {
         if self.clip {
             ""
@@ -88,8 +73,6 @@ impl Source {
 }
 
 impl Project {
-    /// The stored paths of the sources that are the talk: every source but a clip from elsewhere. What the stages that
-    /// read words, marks and envelopes walk.
     pub fn talk_paths(&self) -> Vec<String> {
         self.sources
             .iter()
@@ -99,8 +82,7 @@ impl Project {
     }
 }
 
-/// Every recording is a voice, 1..N: there is no "no voice", so a row starts at voice 1, the one the
-/// narration is spoken in (§4).
+/// There is no "no voice": a row starts at voice 1, the one the narration is spoken in (§4).
 impl Default for Source {
     fn default() -> Self {
         Self {
@@ -136,7 +118,6 @@ pub enum CutMode {
     Model,
 }
 
-/// Where a policy value came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
@@ -146,7 +127,6 @@ pub enum Origin {
     Default,
 }
 
-/// A policy value and the origin the log says beside it.
 fn no_target_field() -> Field<f64> {
     Field {
         value: crate::tools::cutpass::NO_TARGET,
@@ -155,17 +135,16 @@ fn no_target_field() -> Field<f64> {
     }
 }
 
+/// A policy value and the origin the log says beside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Field<T> {
     pub value: T,
     #[serde(rename = "source", default)]
     pub origin: Origin,
-    /// F0.7 S3: the reason the model gave when it set this (`tool:set_policy`'s `because`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub because: Option<String>,
 }
 
-/// The editing policy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Policy {
@@ -188,19 +167,16 @@ pub struct Policy {
     /// `P.policy.decorationsPass`: whether F3.11's decoration pass is asked at all.
     #[serde(rename = "decorationsPass")]
     pub decorations_pass: Field<bool>,
-    /// `P.policy.targetLengthSeconds`: the length the cut aims at, seconds, 0 = none (§10's default).
+    /// `P.policy.targetLengthSeconds`, 0 = none (§10's default).
     #[serde(rename = "targetLengthSeconds", default = "no_target_field")]
     pub target_length_seconds: Field<f64>,
-    /// `P.policy.language`: the language the recordings are spoken in, as its code ("en", "de", …): what
-    /// the speech recogniser is told and what the voice speaks.
+    /// `P.policy.language`, as its code ("en", "de", …): what the recogniser is told and the voice speaks.
     #[serde(rename = "language", default = "english_field")]
     pub language: Field<String>,
 }
 
-/// The language a session is in when nothing says otherwise: English, §10's default.
 pub const DEFAULT_LANGUAGE: &str = "en";
 
-/// A `language` field for a project file written before the field moved into the policy, or without it.
 fn english_field() -> Field<String> {
     Field {
         value: DEFAULT_LANGUAGE.to_string(),
@@ -232,9 +208,7 @@ impl Default for Policy {
                 origin: Origin::Default,
                 because: None,
             },
-            // Off unless the User Context asks for captions (F0.7 switches it on then): a video's words reach the
-            // viewer as Produce's subtitles, and captions burned over clips nobody asked for were noise (11-news,
-            // 2026-11-21: 26 captions on a news segment with no context).
+            // Off unless the User Context asks for captions (F0.7): a video's words reach the viewer as subtitles.
             captions_pass: Field {
                 value: false,
                 origin: Origin::Default,
@@ -272,13 +246,10 @@ pub struct Produce {
     pub audio_kbps: u32,
     pub subtitles: Subtitles,
     pub translate: Vec<String>,
-    /// How loud the original audio sits under the narration (drawn on the Narrate page).
     pub game_volume: f64,
     pub crf: u32,
-    /// §A "Channels", the tick `mono`: mix the finished audio down to a single channel.
     pub mono: bool,
-    /// §A "Frame edges", the tick `blurred`: fill the empty edges of the frame with a blown-up, blurred
-    /// copy of the picture itself instead of black.
+    /// §A "Frame edges": a blown-up, blurred copy of the picture instead of black.
     pub blurred_edges: bool,
 }
 
@@ -366,14 +337,12 @@ impl Default for Produce {
     }
 }
 
-/// Upload text and thumbnail state (§5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Publish {
     /// The first frame is the base the image model edits; the rest are references.
     pub frames: Vec<String>,
     pub crop: Crop,
-    /// The thumbnail is a chosen frame, not drawn.
     pub own: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_box: Option<TitleBox>,
@@ -384,9 +353,7 @@ pub struct Publish {
     pub prompt: String,
     pub negative: String,
     pub description: String,
-    /// The person emptied the image row: the thumbnail is drawn from the instruction alone, and nothing fills the
-    /// row again until they add a picture (first rewrite: an empty row was read as "never set", and the page, the
-    /// merge and the next run each refilled it).
+    /// The person emptied the image row: drawn from the instruction alone, and not refilled until they add a picture.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub images_cleared: bool,
 }
@@ -453,14 +420,11 @@ impl Default for TitleBox {
     }
 }
 
-/// Read `<dir>/naivepost.json` with the legacy keys migrated in.
 pub fn load(dir: &Path) -> Result<Project, String> {
     Ok(load_report(dir)?.0)
 }
 
-/// [`load`] plus what it migrated, as lines the shell can log: a load must never
-/// fail because of a legacy key, and folding something in silently is exactly what
-/// the spec's "state every change" rule forbids.
+/// [`load`] plus what it migrated, as log lines: a legacy key never fails a load, and every fold is stated.
 pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
     let file = dir.join(PROJECT_FILE);
     let text = match fs::read_to_string(&file) {
@@ -470,10 +434,8 @@ pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
         }
         Err(err) => return Err(format!("{}: {err}", file.display())),
     };
-    // §6's two stored-word fallbacks first: they are what keeps a load working when one row's word is stale,
-    // so they must be in hand before anything can fail on that word.
+    // §6's two stored-word fallbacks first: they keep a load working when one row's word is stale.
     let stored = crate::project_produce::read(produce_block(&text).as_ref());
-    // Two readings of one block, each owning what it can.
     let parsed = serde_json::from_str::<serde_json::Value>(&text)
         .map_err(|err| format!("{}: {err}", file.display()))
         .and_then(|value| {
@@ -482,11 +444,7 @@ pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
         });
     match parsed {
         Ok(raw) => Ok(migrate(raw, dir, stored)),
-        // A stale word in `produce` is read row by row and the rest of the file as it stands: the block is put back
-        // as that reading and the whole file parsed again. A failure anywhere else is still the person's to hear
-        // about. (First rewrite: any such failure answered a project holding the produce rows alone -- sources,
-        // context, policy and profile dropped, the load reported as a success, and the autosave wrote the empty
-        // project over the file.)
+        // A stale word in `produce` is read row by row and the rest parsed as it stands; other failures are reported.
         Err(why) if why.contains("variant") || why.contains("invalid value") => {
             let mut value = serde_json::from_str::<serde_json::Value>(&text)
                 .map_err(|err| format!("{}: {err}", file.display()))?;
@@ -507,7 +465,6 @@ pub fn load_report(dir: &Path) -> Result<(Project, Vec<String>), String> {
     }
 }
 
-/// The file's `produce` object, re-read from the text.
 pub(crate) fn produce_block(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(text)
         .ok()?
@@ -516,12 +473,9 @@ pub(crate) fn produce_block(text: &str) -> Option<serde_json::Value> {
         .cloned()
 }
 
-/// The alias key [`Raw::produce_legacy`] reads the `produce` object under.
 pub(crate) const PRODUCE_ALIAS: &str = "$produce_alias";
 
-/// Copy the stored `produce` object to [`PRODUCE_ALIAS`] so two fields can read it: serde gives one key to one
-/// field, and the legacy half of this block would otherwise be dropped as an unknown key while `Produce` took the
-/// rest.
+/// Serde gives one key to one field, so the object is copied here for the legacy half to read too.
 fn alias_produce(mut value: serde_json::Value) -> serde_json::Value {
     if let Some(map) = value.as_object_mut() {
         if let Some(block) = map.get("produce").cloned() {
@@ -535,15 +489,12 @@ fn alias_produce(mut value: serde_json::Value) -> serde_json::Value {
 #[serde(default)]
 struct Raw {
     sources: Vec<Source>,
-    /// The project file's top-level `language`, from before it moved into the policy: read once, never
-    /// written ([`migrate_language`]).
+    /// From before it moved into the policy: read once, never written ([`migrate_language`]).
     language: Option<String>,
     reference_sources: bool,
     context: String,
     policy: Option<Policy>,
     produce: Produce,
-    // The stored `produce` block read a SECOND time, under its own alias key (see [`alias_produce`], which
-    // copies the object there before `Raw` is deserialized).
     #[serde(
         rename = "$produce_alias",
         default,
@@ -595,7 +546,6 @@ impl Default for Raw {
     }
 }
 
-/// A stored `publish` object plus the two keys that predate it.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub(crate) struct RawPublish {
@@ -656,15 +606,13 @@ const HINT_FOLDS: [(&str, &str, &str); 4] = [
     ),
 ];
 
-/// Apply every migration §2 lists.
 fn migrate(
     mut raw: Raw,
     dir: &Path,
     mut stored: crate::project_produce::Stored,
 ) -> (Project, Vec<String>) {
     let mut report = Vec::new();
-    // Taken before the moves below: each migration needs to know whether the file
-    // carried the new key or only its legacy spelling.
+    // Before the moves below: each needs to know whether the file carried the new key or only the legacy one.
     let has_policy = raw.policy.is_some();
     let publish_raw = raw.publish.take();
     let mut project = Project {
@@ -682,9 +630,7 @@ fn migrate(
     migrate_dirs(&raw, dir, &mut report);
     migrate_style(&mut project, has_policy, &raw, &mut report);
     migrate_hints(&raw, &mut report);
-    // §08 §6's legacy `produce` keys, folded into the settings the current model holds and reported there.
     report.extend(migrate_produce(&mut project.produce, &raw.produce_legacy));
-    // And §6's two stored-word fallbacks, said in the same voice as every other fold.
     report.extend(stored.report);
     migrate_prompts(&raw, &mut report);
     if raw.pitch.is_some() {
@@ -693,8 +639,6 @@ fn migrate(
     (project, report)
 }
 
-/// The stored `produce` block's legacy keys, read through a raw view of the same object `Produce` was
-/// deserialized from and folded by [`crate::project_produce::fold_legacy`].
 fn migrate_produce(
     settings: &mut Produce,
     legacy: &crate::project_produce::RawProduce,
@@ -739,7 +683,6 @@ pub fn out_dir_note(from: &str, to: &str) -> String {
     format!(">>> this project used to write into {from} and now writes into {to} -- the old folder is untouched")
 }
 
-/// Whether a stored `out_dir` means a folder other than the project itself.
 fn writes_elsewhere(stored: &str, dir: &Path) -> bool {
     let stored = stored.trim_end_matches('/');
     if stored.is_empty() || stored == "." {
@@ -749,8 +692,7 @@ fn writes_elsewhere(stored: &str, dir: &Path) -> bool {
     !stored.is_empty() && stored != name && Path::new(stored) != dir
 }
 
-/// The old chooser folders are read past (the one Add chooser starts where New project last chose, F0.12 S1); an
-/// `out_dir` that wrote outside the project is said once, because the renders now land inside it.
+/// The old chooser folders are read past (F0.12 S1); an `out_dir` outside the project is said once.
 fn migrate_dirs(raw: &Raw, dir: &Path, report: &mut Vec<String>) {
     if let Some(stored) = &raw.out_dir {
         if writes_elsewhere(stored, dir) {
@@ -926,7 +868,6 @@ fn marshal(project: &Project) -> Result<Vec<u8>, String> {
     serde_json::to_vec_pretty(project).map_err(|err| err.to_string())
 }
 
-/// Write `<dir>/naivepost.json`, creating the directory if needed.
 pub fn save(project: &Project, dir: &Path) -> Result<(), String> {
     write_bytes(dir, &marshal(project)?)
 }

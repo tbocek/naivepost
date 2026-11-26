@@ -1,9 +1,5 @@
-//! F3.3 Speed and stop by hand — `spec/06-effects.md` F3.3, checked against [`naivepost::cut_speed`].
-//!
-//! The flow is one decision (a band, a line, or neither), six form fields, two clamps and the arithmetic that turns
-//! overlapping rates into flat stretches. Strings are compared whole — a reworded status line counts as a broken
-//! one — and every number is compared against the constant §10 names. No widget and no display:
-//! `rust/src/ui/window.rs` still renders only Prepare, so there is no ⏩ Speed button to press yet.
+//! F3.3 Speed and stop by hand — 06-effects F3.3 against [`naivepost::cut_speed`]: one decision, six form fields,
+//! two clamps and the arithmetic that turns overlapping rates into flat stretches.
 
 use naivepost::cut::Fx;
 use naivepost::cut_speed as speed;
@@ -11,7 +7,7 @@ use naivepost::fx_lane;
 use naivepost::fx_record;
 use naivepost::tools::cutpass;
 
-/// A speed over its own seconds, no ramps.
+/// No ramps.
 fn rate_at(t: f64, dur: f64, rate: f64) -> Fx {
     Fx {
         kind: "speed".into(),
@@ -22,7 +18,6 @@ fn rate_at(t: f64, dur: f64, rate: f64) -> Fx {
     }
 }
 
-/// The form as it would be handed to Apply.
 fn form(t: f64, dur: f64, rate: f64, trans: f64, tout: f64) -> speed::Form {
     speed::Form {
         t,
@@ -35,8 +30,7 @@ fn form(t: f64, dur: f64, rate: f64, trans: f64, tout: f64) -> speed::Form {
     }
 }
 
-/// F3.3 S1 — a marked stretch of at least 0.2 s gives its seconds and rate 0.5; only a line gives a stop; neither
-/// refuses.
+/// F3.3 S1 — a marked stretch of at least 0.2 s gives its seconds and rate 0.5; only a line gives a stop.
 #[test]
 fn f3_3_s1_a_band_a_line_or_neither() {
     assert_eq!(speed::MIN_MARKED_SECONDS, 0.2);
@@ -52,16 +46,14 @@ fn f3_3_s1_a_band_a_line_or_neither() {
     // No curve was chosen, so no `ease` key is written (§06#1: "" = linear, old files byte-identical).
     assert_eq!(effect.ease, fx_record::LINEAR_EASE);
 
-    // A right-to-left drag is the same stretch.
     assert_eq!(speed::press(Some((42.0, 30.0)), None), band);
 
-    // A fifth of a second under the pointer is a click that slipped: not a band, so the line answers.
+    // A fifth of a second under the pointer is a click that slipped: the line answers.
     assert_eq!(
         speed::press(Some((30.0, 30.19)), Some(50.0)),
         speed::Pressed::StopAtLine
     );
-    // The floor is where a band starts counting. 0.2 is not representable in binary, so the width is built from the
-    // bound itself — writing `30.2 - 30.0` here would ask for a hair under the floor and lose it to rounding.
+    // The floor itself counts; `30.2 - 30.0` would be a hair under it.
     let (from, to) = (30.0, 30.0 + speed::MIN_MARKED_SECONDS);
     assert_eq!(
         speed::press(Some((from, to)), None),
@@ -71,7 +63,6 @@ fn f3_3_s1_a_band_a_line_or_neither() {
         }
     );
 
-    // A stop at the line: 2 s with 0.5 s fades.
     // P.policy.effectDefaultSeconds (stop/speed/volume/label 2) and P.policy.effectDefaultFades (stop 0.5).
     assert_eq!(speed::STOP_SECONDS, 2.0);
     assert_eq!(speed::STOP_FADE_SECONDS, 0.5);
@@ -80,7 +71,6 @@ fn f3_3_s1_a_band_a_line_or_neither() {
     assert_eq!((stop.trans, stop.tout), (0.5, 0.5));
     assert!(fx_record::is_stop(&stop));
 
-    // Neither: the refusal, whole — and nothing placed.
     assert_eq!(speed::press(None, None), speed::Pressed::Refused);
     assert_eq!(
         speed::press(Some((30.0, 30.1)), None),
@@ -93,46 +83,40 @@ fn f3_3_s1_a_band_a_line_or_neither() {
     assert_eq!(speed::initial(speed::Pressed::Refused), None);
 }
 
-/// F3.3 S2 — the cost note: the sound arithmetic done for whoever is choosing, and silence where there is nothing to say.
+/// F3.3 S2 — the cost note: the sound arithmetic done for whoever is choosing, and silence where there is none.
 #[test]
 fn f3_3_s2b_the_cost_note_is_the_arithmetic_done_for_them() {
-    // A stop: four of the five answers are the same sound, because the footage under a held frame runs on at 1×.
+    // A stop: four of the five answers are the same sound, as the footage under a held frame runs on at 1×.
     assert_eq!(
         speed::cost_note("", 0.0, 2.0),
         "A stop's footage runs on at 1\u{00d7} under the held frame, so every answer but Silent sounds the same here."
     );
 
-    // With the picture (and pitched) the clock takes the sound too — no gap to state, at any rate.
     assert_eq!(speed::cost_note("", 4.0, 8.0), "");
     assert_eq!(speed::cost_note("pitch", 0.25, 8.0), "");
     assert_eq!(speed::cost_note("mute", 2.0, 8.0), "");
 
-    // The two 1× answers put the sound on its own clock: behind when the picture runs fast \u2026
     let behind = speed::cost_note("own", 2.0, 6.0);
     assert_eq!(
         behind,
         "3 s on screen: the sound ends 3 s behind the picture, and going back in sync skips those seconds."
     );
-    // \u2026 and the number it prints is the lane's own debt.
     assert_eq!(fx_lane::debt(6.0, 3.0), 3.0);
 
-    // \u2026 and ahead when it runs slow.
     assert_eq!(
         speed::cost_note("scene", 0.5, 4.0),
         "8 s on screen: the sound runs 4 s ahead of the picture, and going back in sync plays those seconds again."
     );
 
-    // A gap under a twentieth of a second is a rounding difference, not something to warn about.
+    // Under a twentieth of a second is rounding, not something to warn about.
     assert_eq!(speed::cost_note("own", 1.0 + 1e-6, 1.0), "");
 }
 
-/// F3.3 S4 — the two status sentences, one per branch, each after the effect's own label.
 #[test]
 fn f3_3_s4_what_the_page_says() {
     let fast = speed::apply(&form(75.0, 6.0, 2.0, 0.0, 0.0));
     let stopped = speed::apply(&form(75.0, 2.0, 0.0, 0.5, 0.5));
 
-    // The label names the moment through tools::mm_ss, so it reads like every other stamp on the page.
     assert_eq!(speed::label(&fast), "01:15 sped up \u{00d7}2 for 6.0s");
     assert_eq!(speed::label(&stopped), "stop at 01:15 for 2.0s");
 
@@ -160,14 +144,12 @@ fn f3_3_s4_what_the_page_says() {
         "{stopped_status}"
     );
 
-    // One sentence each, and neither leaks into the other's branch.
     assert_ne!(status, stopped_status);
     assert!(!status.contains("stands still"));
     assert!(!stopped_status.contains("gets longer or shorter"));
 }
 
-/// §F3.3 (`overlapping rates average per span`): every boundary any effect draws cuts the clock, and between two of
-/// them the covering rates agree on the arithmetic mean.
+/// §F3.3 (`overlapping rates average per span`): every boundary cuts the clock, and between two the rates average.
 #[test]
 fn f3_3_s5_overlapping_rates_average_per_span() {
     let fx = [rate_at(0.0, 10.0, 2.0), rate_at(5.0, 10.0, 4.0)];
@@ -191,12 +173,10 @@ fn f3_3_s5_overlapping_rates_average_per_span() {
         );
     }
 
-    // The render's clock follows the spans; seconds no effect covers are simply ×1.
     assert_eq!(speed::rate_at(&fx, 2.0), 2.0);
     assert_eq!(speed::rate_at(&fx, 7.5), 3.0);
     assert_eq!(speed::rate_at(&fx, 20.0), 1.0);
 
-    // Two effects agreeing on a rate do not cut the video: one stretch comes back.
     let same = [rate_at(0.0, 10.0, 2.0), rate_at(10.0, 10.0, 2.0)];
     assert_eq!(
         speed::rate_spans(&same).len(),
@@ -205,13 +185,11 @@ fn f3_3_s5_overlapping_rates_average_per_span() {
         speed::rate_spans(&same)
     );
 
-    // Nothing placed at all is no clock to speak of.
     assert!(speed::rate_spans(&[]).is_empty());
     assert_eq!(speed::rate_at(&[], 5.0), 1.0);
 }
 
-/// §F3.3 (`spans rendering under 0.5 s heal into the longer neighbour`): a sliver two effects slice out of each other
-/// is not encoded, so its seconds go to the longer neighbour rather than becoming missing footage.
+/// §F3.3 (`spans rendering under 0.5 s heal into the longer neighbour`), so no footage goes missing.
 #[test]
 fn f3_3_s5b_a_sliver_heals_into_the_longer_neighbour() {
     let fx = [rate_at(10.0, 5.0, 2.0), rate_at(10.1, 5.0, 4.0)];
@@ -224,12 +202,10 @@ fn f3_3_s5b_a_sliver_heals_into_the_longer_neighbour() {
             "{span:?} renders under the floor"
         );
     }
-    // The covered interval survives whole: nothing was lost, only re-assigned.
     assert_eq!(spans.first().unwrap().from, 10.0, "{spans:?}");
     assert_eq!(spans.last().unwrap().to, 15.1, "{spans:?}");
 
-    // The head [10, 10.1) at ×2 is the thinnest and its right neighbour (10.1–15 at ×3, then 4) is longer, so the
-    // first returned stretch starts at the band's start and runs at the neighbour's rate.
+    // The head [10, 10.1) at ×2 is the thinnest; its right neighbour is longer, so it takes the neighbour's rate.
     assert_eq!(spans[0].from, 10.0);
     assert!(
         spans[0].to > 10.1,
@@ -237,8 +213,7 @@ fn f3_3_s5b_a_sliver_heals_into_the_longer_neighbour() {
         spans[0]
     );
 
-    // A short stop on its own cuts nothing — it is the only thing there and both neighbours are ×1 — so healing
-    // leaves it alone rather than deleting someone's still.
+    // A short stop between two ×1 neighbours is left alone rather than deleting someone's still.
     let stop = [Fx {
         kind: "speed".into(),
         t: 4.0,
@@ -252,21 +227,19 @@ fn f3_3_s5b_a_sliver_heals_into_the_longer_neighbour() {
 }
 
 /// §F3.3 (`ramps are geometric staircases, each stair ≥ P.eng.rampStepSeconds (0.6) on screen, built whole or not at
-/// all`): what a ramp costs, how many stairs it buys, and when it is dropped instead.
+/// all`).
 #[test]
 fn f3_3_s5d_a_staircase_is_built_whole_or_not_at_all() {
     assert_eq!(speed::RAMP_STEP_SECONDS, 0.6); // P.eng.rampStepSeconds
 
-    // One stair to ×4 costs 0.6·√4 = 1.2 s of ramp, so a 1 s fade is treated as no fade at all \u2026
+    // One stair to ×4 costs 0.6·√4 = 1.2 s of ramp, so a 1 s fade is no fade at all …
     assert_eq!(speed::ramps(4.0, 20.0, 1.0, 0.0).0, 0.0);
-    // \u2026 and 2.4 s is exactly enough to be one.
     assert_eq!(speed::ramps(4.0, 20.0, 2.4, 0.0).0, 2.4);
 
-    // An eight-second ramp to ×8 affords two stairs — judged at the fastest stair's own middle, not at the top.
+    // Two stairs, judged at the fastest stair's own middle, not at the top.
     assert_eq!(speed::stair_count(8.0, 1.0, 8.0), 2);
 
-    // The stairs rise geometrically: a constant ratio between neighbours, each measured at its own middle, and every
-    // one of them long enough to render.
+    // A constant ratio between neighbours, each measured at its own middle, every one long enough to render.
     let steps = speed::stairs(8.0, 20.0, 8.0, 0.0);
     assert!(steps.len() >= 3, "{steps:?}");
     for pair in steps.windows(2) {
@@ -284,7 +257,7 @@ fn f3_3_s5d_a_staircase_is_built_whole_or_not_at_all() {
         );
     }
 
-    // Ramps asked to cover more than the effect holds share it in proportion \u2026
+    // Ramps asked to cover more than the effect holds share it in proportion …
     let (inp, out) = speed::ramps(2.0, 3.0, 2.0, 2.0);
     assert!(inp > 0.0 && out > 0.0, "{inp}, {out}");
     assert!(
@@ -293,20 +266,17 @@ fn f3_3_s5d_a_staircase_is_built_whole_or_not_at_all() {
     );
     assert!((inp - out).abs() < 1e-9, "asked equally, shared equally");
 
-    // \u2026 and a flat middle that would render under the floor disappears into them: 4 s at ×2 leaves 1 s of flat
-    // middle, which is 0.5 s on screen — exactly the floor — so one tenth of a second off it makes the ramps fill.
+    // … and a flat middle under the floor disappears into them: 4 s at ×2 leaves exactly the 0.5 s floor.
     let (inp, out) = speed::ramps(2.0, 3.9, 1.5, 1.5);
     assert!(
         (inp + out - 3.9).abs() < 1e-9,
         "the ramps fill the band: {inp} + {out}"
     );
 
-    // A staircase that cannot be built whole is not built at all: one flat stretch at the effect's own rate.
     let plain = speed::stairs(8.0, 0.6, 0.5, 0.5);
     assert_eq!(plain.len(), 1, "{plain:?}");
     assert_eq!((plain[0].from, plain[0].to, plain[0].rate), (0.0, 0.6, 8.0));
 
-    // No ramps at all is one flat stretch too — the same answer by a different road.
     assert_eq!(
         speed::stairs(2.0, 5.0, 0.0, 0.0),
         vec![speed::Span {
@@ -317,8 +287,6 @@ fn f3_3_s5d_a_staircase_is_built_whole_or_not_at_all() {
     );
 }
 
-// --- the render's pass: the split that §08 S3 promises and `plan_clips` was never given ----------------------
-
 fn seg(s: f64, e: f64) -> naivepost::cut::Seg {
     naivepost::cut::Seg {
         s,
@@ -327,21 +295,18 @@ fn seg(s: f64, e: f64) -> naivepost::cut::Seg {
     }
 }
 
-/// F3.3 (the arithmetic after S4), run by the program: the segments handed to the render are CUT where the clock
-/// changes and carry the averaged rate, which is what `produce_exec::plan` now does before `plan_clips`.
+/// F3.3: the segments handed to the render are cut where the clock changes and carry the averaged rate.
 #[test]
 fn f3_3_s5e_the_render_splits_segments_at_rate_boundaries() {
     use naivepost::cut_speed_split as split;
 
-    // Two speeds overlapping by a third: three spans, the middle one the AVERAGE of the two rates.
     let fx = [rate_at(0.0, 10.0, 2.0), rate_at(5.0, 10.0, 4.0)];
     let pieces = split::sped_segs(&[seg(0.0, 20.0)], &fx);
     assert!(pieces.len() > 1, "one scene, several clocks: {pieces:?}");
     for piece in &pieces {
         assert!(piece.e > piece.s, "no empty piece: {pieces:?}");
     }
-    // Every piece carries the rate of the span covering its middle — read back through the render's own door so the
-    // test cannot disagree with it about which second answers for a piece.
+    // Read back through the render's own door, so the test cannot disagree with it about which second answers.
     for piece in &pieces {
         let mid = (piece.s + piece.e) / 2.0;
         assert_eq!(
@@ -350,14 +315,12 @@ fn f3_3_s5e_the_render_splits_segments_at_rate_boundaries() {
             "piece {piece:?} disagrees with the span list"
         );
     }
-    // The overlap really is the average, not the first or the last rate asked for.
     let overlap = pieces
         .iter()
         .find(|piece| piece.s >= 5.0 && piece.e <= 10.0)
         .expect("a piece inside the overlap");
     assert_eq!(speed::applied_rate(overlap.rate), 3.0, "{overlap:?}");
 
-    // A cut with no speed effect comes back unchanged, piece for piece: nothing was re-timed, so nothing was cut.
     let plain = [seg(0.0, 12.0), seg(12.0, 30.0)];
     assert_eq!(split::sped_segs(&plain, &[]), plain.to_vec());
     let text_only = [Fx {
@@ -369,13 +332,11 @@ fn f3_3_s5e_the_render_splits_segments_at_rate_boundaries() {
     assert_eq!(split::sped_segs(&plain, &text_only), plain.to_vec());
 }
 
-/// F3.3 (`ramps are geometric staircases`): the stairs reach the RENDER, not only the span list — a ramped band
-/// arrives as more clips than it was, each one a flat rate the encoder can build, none under the floor.
+/// F3.3: a ramped band reaches the render as more clips, each a flat rate, none under the floor.
 #[test]
 fn f3_3_s5e_a_ramp_reaches_the_render_as_its_staircase() {
     use naivepost::cut_speed_split as split;
 
-    // ×8 over 12 s with 4 s ramps: the staircase needs several stairs to keep each ≥ P.eng.rampStepSeconds.
     let fx = [rate_at(0.0, 12.0, 8.0).clone()];
     let mut ramped = fx[0].clone();
     ramped.trans = 4.0;
@@ -390,7 +351,7 @@ fn f3_3_s5e_a_ramp_reaches_the_render_as_its_staircase() {
         pieces.len(),
         stairs.len()
     );
-    // And every piece it got is encodable: on-screen seconds at or above P.eng.minClipSeconds.
+    // P.eng.minClipSeconds
     for piece in &pieces {
         let on_screen = (piece.e - piece.s) / speed::applied_rate(piece.rate);
         assert!(
@@ -398,7 +359,6 @@ fn f3_3_s5e_a_ramp_reaches_the_render_as_its_staircase() {
             "a clip the encoder cannot make: {piece:?} = {on_screen} s on screen"
         );
     }
-    // Rates climb then fall: the first stair is slower than the flat middle, the last slower again.
     let sped: Vec<f64> = pieces.iter().map(|p| p.rate).collect();
     assert!(
         sped.windows(2).any(|w| w[1] > w[0]) && sped.windows(2).any(|w| w[1] < w[0]),
@@ -406,8 +366,7 @@ fn f3_3_s5e_a_ramp_reaches_the_render_as_its_staircase() {
     );
 }
 
-/// F3.3 (`footage under a still runs at 1×`) through the planner: a stop reaches `plan_clips` as a piece whose
-/// rate is nought — the only thing that says a frame is held — while the footage either side keeps its own clock.
+/// F3.3 (`footage under a still runs at 1×`): a stop reaches `plan_clips` as a piece whose rate is nought.
 #[test]
 fn f3_3_s5e_a_stop_gives_the_render_a_rate_of_nought() {
     use naivepost::cut_speed_split as split;
@@ -430,10 +389,8 @@ fn f3_3_s5e_a_stop_gives_the_render_a_rate_of_nought() {
         );
     }
 
-    // All the way into the plan: the CLIP over the stop is 1× for the encoder and holds the stop's own seconds on
-    // screen, which is §4's "the picture stands still there while the clock runs".
-    // A fn item, not a closure: `fx_for` is `impl Fn(&Seg)` and a closure borrowing `stop` is not general
-    // enough for it — the same shape `tests/suite/produce_details_confirmed.rs` uses.
+    // The clip over the stop is 1× for the encoder and holds the stop's seconds (§4). A fn item, not a closure:
+    // a closure borrowing `stop` is not general enough for `fx_for`'s `impl Fn(&Seg)`.
     fn held_fx(_seg: &naivepost::cut::Seg) -> Vec<Fx> {
         vec![rate_at(10.0, 4.0, 0.0)]
     }
@@ -460,18 +417,14 @@ fn f3_3_s5e_a_stop_gives_the_render_a_rate_of_nought() {
     assert_eq!(clip.on_screen, 4.0, "and the still's own seconds: {clip:?}");
 }
 
-// --- the preview's own reading: one flat rate, and a stop that holds one frame -------------------------------
-
-/// §06 §2 (`preview runs speed at one flat rate ... render follows ramps and averages overlaps`): the preview
-/// averages overlapping rates too, but it never walks the span list — one second answers with one number.
+/// §06 §2: the preview averages overlapping rates too, but one second answers with one number.
 #[test]
 fn f3_3_s6_the_preview_runs_one_flat_rate() {
     use naivepost::cut_speed_play as play;
 
     let fx = [rate_at(0.0, 10.0, 2.0), rate_at(5.0, 10.0, 4.0)];
-    // In the overlap the two rates average, exactly as the render's answer does there.
     assert_eq!(play::flat_rate_at(&fx, 7.0), 3.0);
-    // Outside it each effect's own rate is what plays, and past both records the tape runs as filmed.
+    // Past both records the tape runs as filmed.
     assert_eq!(play::flat_rate_at(&fx, 2.0), 2.0);
     assert_eq!(play::flat_rate_at(&fx, 12.0), 4.0);
     assert_eq!(play::flat_rate_at(&fx, 99.0), 1.0);
@@ -481,7 +434,7 @@ fn f3_3_s6_the_preview_runs_one_flat_rate() {
         "no speed at all is \u{d7}1"
     );
 
-    // One tick of the line moves by that rate, which is what makes a hand-drawn speed observable without a render.
+    // One tick of the line moves by that rate, so a speed is observable without a render.
     assert_eq!(
         play::advance(&fx, 2.0, 0.1),
         2.2,
@@ -499,9 +452,7 @@ fn f3_3_s6_the_preview_runs_one_flat_rate() {
     );
 }
 
-/// §06 §2's deliberate difference, pinned from both sides: inside a ramp the render changes rate stair by stair
-/// while the preview holds one number for the whole band. The two MUST differ here — if they ever agree, one of the
-/// two readings has been unified away and this test is the thing that notices.
+/// §06 §2's deliberate difference: inside a ramp the render changes rate stair by stair, the preview does not.
 #[test]
 fn f3_3_s6_the_preview_ignores_the_staircase() {
     use naivepost::cut_speed_play as play;
@@ -516,7 +467,6 @@ fn f3_3_s6_the_preview_ignores_the_staircase() {
         "this band must be worth a staircase: {stairs:?}"
     );
 
-    // The preview: one flat rate everywhere on the band.
     for t in [0.5, 2.0, 6.0, 10.0, 11.5] {
         assert_eq!(
             play::flat_rate_at(&fx, t),
@@ -524,7 +474,6 @@ fn f3_3_s6_the_preview_ignores_the_staircase() {
             "flat over the whole band at {t}"
         );
     }
-    // The render: a different rate inside the glide-in, because that is where the stairs are.
     let inside_glide = stairs[0].rate;
     assert_ne!(
         inside_glide, 8.0,
@@ -537,8 +486,7 @@ fn f3_3_s6_the_preview_ignores_the_staircase() {
     );
 }
 
-/// §F3.3 S4 (`the picture stands still there while the clock runs`): a stop names the frame it holds, and the
-/// clock keeps walking across it at the footage's own speed.
+/// §F3.3 S4 (`the picture stands still there while the clock runs`).
 #[test]
 fn f3_3_s6_a_stop_holds_one_frame_while_the_clock_runs() {
     use naivepost::cut_speed_play as play;
@@ -554,7 +502,7 @@ fn f3_3_s6_a_stop_holds_one_frame_while_the_clock_runs() {
     );
     assert_eq!(play::still_band_at(&fx, 9.9), None);
 
-    // Inside it the panel shows the stop's FIRST second; outside it the clock's own second.
+    // Inside it the panel shows the stop's first second; outside it the clock's own second.
     assert_eq!(
         play::picture_second(&fx, 12.5),
         10.0,
@@ -568,7 +516,7 @@ fn f3_3_s6_a_stop_holds_one_frame_while_the_clock_runs() {
         "a cut with no stop is unchanged"
     );
 
-    // And the clock does not stop: under a still the footage runs at 1\u{d7}, so one tick is one tick.
+    // Under a still the footage runs at 1\u{d7}, so one tick is one tick.
     assert_eq!(
         play::flat_rate_at(&fx, 12.0),
         1.0,
@@ -579,7 +527,7 @@ fn f3_3_s6_a_stop_holds_one_frame_while_the_clock_runs() {
         12.1,
         "the line keeps walking across the still"
     );
-    // Two stops overlapping: earliest `t` wins, the same tie-break every other overlapping answer uses.
+    // Two stops overlapping: earliest `t` wins, the tie-break every other overlapping answer uses.
     let pair = [rate_at(12.0, 4.0, 0.0), rate_at(10.0, 4.0, 0.0)];
     assert_eq!(
         play::still_band_at(&pair, 13.0),

@@ -1,5 +1,4 @@
-//! §1's bench, the tab buttons and the readouts they repaint — the shell's half of those rows. Split out
-//! of `window.rs`, which is past its size budget; its doors are re-exported through `window`.
+//! §1's bench, the tab buttons and the readouts they repaint, re-exported through `window`.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -22,12 +21,9 @@ use crate::shell::{Page, Shell};
 use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// §1's readout as the row draws it: the label is what `shell` computed, so this file adds no prefix of its own
-/// to it — §1 badge **15**'s word "Outputs:" is a separate label in front of the folder button (`window.rs`).
 const INPUTS_PREFIX: &str = "Inputs: ";
 
-/// Ask the next bench built in this thread to open on `index`. Snapshot-only seam; see
-/// [`BENCH_OPEN_ROW`].
+/// Ask the next bench built in this thread to open on `index` (a snapshot seam).
 pub fn set_bench_open_row(index: usize) {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -43,8 +39,7 @@ fn bench_open_row(count: usize) -> usize {
              bench_open_row: slot,
              ..
          }| {
-            // Read ONCE and cleared: a second window built in the same process (a test round, or a second
-            // shell) must open on its own default rather than inherit the ask that was made for another.
+            // Read once and cleared: a second window built in the same process opens on its own default.
             let asked = slot.borrow_mut().take();
             asked.filter(|index| *index < count).unwrap_or(0)
         },
@@ -56,8 +51,7 @@ pub(crate) fn bench_box(
     paths: &Option<crate::settings::Paths>,
 ) -> (gtk::Box, gtk::ScrolledWindow) {
     let mut bench_state = bench::Bench::new();
-    // The snapshot seam above; `select` ignores an index off the end, so this is a no-op unless a
-    // caller asked for a specific row.
+    // `select` ignores an index off the end, so this is a no-op unless a caller asked for a row.
     let _ = bench_open_row(bench::ROWS.len());
     bench_state.select(0);
     let row = Rc::new(RefCell::new(bench_state));
@@ -74,14 +68,10 @@ pub(crate) fn bench_box(
 
     let mark = gtk::Label::new(Some(bench::EDITED_MARK));
     mark.set_widget_name("bench-mark");
-    // §6: the mark's tooltip says where the kept wording lives and what Reset would do to it; the
-    // visibility rule is `bench_paint::paint_marks`'s.
     mark.set_tooltip_text(Some(bench::KEPT_TIP));
     mark.add_css_class("dim-label");
     heading.append(&mark);
 
-    // **3** the row picker: the thirteen rows in pipeline order, chosen from a menu. A DropDown is
-    // GTK's own menu of strings, which is what §1 asks for and what carries the selected index.
     let titles: Vec<String> = bench::picker_rows()
         .iter()
         .map(|(_, title)| title.to_string())
@@ -90,19 +80,13 @@ pub(crate) fn bench_box(
         gtk::DropDown::from_strings(&titles.iter().map(String::as_str).collect::<Vec<&str>>());
     picker.set_widget_name("bench-picker");
     picker.set_halign(gtk::Align::Start);
-    // The dropdown's own face must agree with the row the bench opened on, or the shot would read
-    // "Describe prompt" beside a picker still showing "User Context". Set before `paint_bench` so
-    // no notify fires against a half-built heading.
+    // The picker's face must match the row the bench opened on; set before `paint_bench` so no notify fires early.
     picker.set_selected(u32::try_from(row.borrow().selected).unwrap_or(0));
     picker.set_visible(false);
 
     let reset = gtk::Button::with_label("Reset");
     reset.set_widget_name("bench-reset");
-    // §6's other tooltip: idle wording until something is edited; `bench_paint::paint_marks` swaps in
-    // the live one.
     reset.set_tooltip_text(Some(bench::UNCHANGED_TIP));
-    // §1 puts the picker and Reset at the heading row's RIGHT END, after the title and its mark: the
-    // spacer takes the free width so they sit at the column's edge rather than beside the title.
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     heading.append(&spacer);
@@ -120,8 +104,7 @@ pub(crate) fn bench_box(
     scroller.set_vexpand(true);
     scroller.set_min_content_height(BENCH_MIN_H);
 
-    // The box's contents are set when the row changes, never from its own `changed` handler: typing
-    // stores text and storing must not retype the buffer out from under the cursor.
+    // Set when the row changes, never from the box's own `changed`: storing must not retype under the cursor.
     let guard = Rc::new(std::cell::Cell::new(false));
     crate::ui::profile_form::attach(&heading, &mark, &scroller, &editor, session);
     paint_bench(
@@ -207,9 +190,7 @@ pub(crate) fn bench_box(
         }
         let (start, end) = (buffer.bounds().0, buffer.bounds().1);
         let text = buffer.text(&start, &end, false).to_string();
-        // Every keystroke is stored (§1): there is no Save button on this bench. The session takes
-        // the text whatever this machine's settings can do with it — User Context lives there, and a
-        // prompt that cannot be written must still not be thrown away.
+        // Every keystroke is stored (§1, no Save button), even where this machine's settings cannot write it.
         let current = *row_for_text.borrow().row();
         let mut held = session_for_text.borrow_mut();
         match paths_for_text.as_ref() {
@@ -240,14 +221,12 @@ pub(crate) fn bench_box(
     (heading, scroller)
 }
 
-/// Where settings are not: no folder at all, so every read finds nothing and every shipped wording
-/// shows through. Used when this machine has no config home to write prompts into.
+/// No settings folder: every read finds nothing and every shipped wording shows (no config home).
 const NO_SETTINGS: crate::settings::Paths = crate::settings::Paths {
     config_dir: std::path::PathBuf::new(),
     data_dir: std::path::PathBuf::new(),
 };
 
-/// Draw one row of the bench: its title, whether this machine holds it, and its text.
 #[allow(clippy::too_many_arguments)] // one bench row is title, machine line, path, tick and buttons
 fn paint_bench(
     row: &Rc<RefCell<bench::Bench>>,
@@ -262,12 +241,10 @@ fn paint_bench(
 ) {
     let held = row.borrow();
     title.set_text(&bench::title(held.row()));
-    // §6 badge 5: the picker says what the row it names does, and follows the ui::selection.
     picker.set_tooltip_text(Some(&bench::tooltip(held.row())));
     crate::ui::bench_paint::paint_marks(mark, reset, paths.as_ref(), held.row());
 
-    // The text is set here and only here, with the store handler parked: writing into a buffer
-    // fires `changed`, and a `changed` that stores would repaint the buffer again.
+    // Set here only, with the store handler parked: a `changed` that stores would repaint the buffer again.
     guard.set(true);
     let buffer = editor.buffer();
     buffer.set_text(&bench::text(
@@ -279,7 +256,6 @@ fn paint_bench(
     crate::ui::profile_form::follow_row(editor, bench::is_context(held.row()));
 }
 
-/// The mark and Reset, both live only while this machine holds the row's wording (§1).
 pub(crate) fn paint_tabs_for(window: &adw::ApplicationWindow, project: &Project) {
     let (Some(switcher), Some(shell)) = (
         ui::find_switcher(window.upcast_ref()),
@@ -295,8 +271,7 @@ pub(crate) fn paint_tabs_for(window: &adw::ApplicationWindow, project: &Project)
     paint_tabs(&switcher, &shell.borrow(), project);
 }
 
-/// Repaint the idle-form readings that answer from the CUT — `Cut:`, `Cut at 1×:`, `Source:` and
-/// `Segments:` — from the cut this window holds NOW.
+/// Repaint the readings that answer from the cut (`Cut:`, `Cut at 1×:`, `Source:`, `Segments:`).
 pub(crate) fn refresh_cut_readouts(window: &adw::ApplicationWindow) {
     let cut_ = ui::newest_review_cut();
     let source: f64 = crate::timeline::filmed_runs(&crate::ui::cut_folds::page_recordings())
@@ -311,9 +286,6 @@ pub(crate) fn refresh_cut_readouts(window: &adw::ApplicationWindow) {
         source,
     );
     for row in rows.iter() {
-        // Only the four readings that answer from the timeline. The other three each have their own owner
-        // already: Aspect ratio by `refresh_aspect_readout`,
-        // Selection by [`refresh_selection_readout`], and Playhead by the preview's own clock tick.
         if !matches!(
             row.label,
             "Cut" | "Cut at 1\u{00d7}" | "Segments" | "Source"
@@ -330,9 +302,7 @@ pub(crate) fn refresh_cut_readouts(window: &adw::ApplicationWindow) {
     refresh_cut_inputs(window, &cut_);
 }
 
-/// The run bar's Inputs line on the Cut page, from the cut the page holds: it counts the same clips as the panel's
-/// readings, so every edit repaints it with them. It was painted only at a page switch, an Open or a run's end, from
-/// the file, and an edit left "Segments: 4" in the panel beside "Inputs: 0 clip(s)" under it (2026-11-20).
+/// The Cut page's Inputs line, from the cut the page holds, so every edit repaints it with the panel's readings.
 fn refresh_cut_inputs(window: &adw::ApplicationWindow, cut_: &Cut) {
     let (shell, project) = WINDOW_PAGE.with(
         |WindowPage {
@@ -354,7 +324,6 @@ fn refresh_cut_inputs(window: &adw::ApplicationWindow, cut_: &Cut) {
     if shell.page != Page::Cut {
         return;
     }
-    // The Cut page's line reads only the project's footage and the cut; the tree and narration are other pages'.
     let inputs = shell.inputs(None, &project.borrow(), cut_, &Narration::default());
     label.set_text(&format!("{INPUTS_PREFIX}{inputs}"));
 }
@@ -397,11 +366,9 @@ pub fn paint_readouts_for(window: &adw::ApplicationWindow, project: &Project, di
 pub(crate) fn paint_tabs(switcher: &adw::ViewSwitcher, shell: &Shell, project: &Project) {
     let buttons = tab_buttons(switcher.upcast_ref());
     for page in Page::all() {
-        // §2's "when it opens" column. `tab_states::opens` IS [`crate::shell::lock`] — asking it here is
-        // what keeps the table and the tab row one rule instead of two that could drift.
+        // `tab_states::opens` is [`crate::shell::lock`]: one rule for the table and the tab row.
         let reason = crate::shell::lock(page, project);
-        // The page shown is never greyed, even where it is locked: §1's "prerequisites vanish while
-        // open" case leaves a locked page on screen for the moment before it is sent back.
+        // The page shown is never greyed, even locked (§1: prerequisites vanish while open).
         let dimmed = reason.is_some() && shell.page != page;
         let tooltip = match reason {
             Some(reason) if dimmed => reason,
@@ -422,7 +389,6 @@ pub(crate) fn paint_tabs(switcher: &adw::ViewSwitcher, shell: &Shell, project: &
     }
 }
 
-/// Every clickable inside `root`, deepest last.
 pub(crate) fn tab_buttons(root: &gtk::Widget) -> Vec<gtk::Widget> {
     let mut out = Vec::new();
     for child in root.observe_children().iter::<glib::Object>() {
@@ -445,8 +411,6 @@ pub(crate) fn has_label(widget: &gtk::Widget, text: &str) -> bool {
         .any(|label| label.text() == text)
 }
 
-/// How deep a widget sits under its ancestor: the tab button holding the label is the deepest one,
-/// while its rows and the switcher itself hold it too.
 pub(crate) fn depth(widget: &gtk::Widget) -> usize {
     descendants(widget).len()
 }
@@ -464,7 +428,6 @@ fn descendants(root: &gtk::Widget) -> Vec<gtk::Widget> {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// The four readings [`paint_readouts`] takes off a worker.
 struct Readings {
     inputs: String,
     inputs_tip: Option<String>,
@@ -472,7 +435,6 @@ struct Readings {
     outputs_tip: Option<String>,
 }
 
-/// How many readouts were read on this (the window's) thread.
 pub fn readouts_read_here_for_test() -> usize {
     WINDOW_PAGE.with(|page| page.read_here.get())
 }
@@ -532,8 +494,7 @@ pub(crate) fn paint_readouts(
             ) == asked
             {
                 inputs_label.set_text(&format!("{INPUTS_PREFIX}{}", read.inputs));
-                // §1 badge **6**: the Inputs row's tooltip is per-file. Prepare has one; every other page's
-                // row clears it rather than keeping a stale per-source list from the tab just left.
+                // §1 badge 6: only Prepare's Inputs row has a per-file tooltip; every other page clears it.
                 match read.inputs_tip {
                     Some(tip) => {
                         inputs_label.set_tooltip_text(Some(&tip));
@@ -542,7 +503,6 @@ pub(crate) fn paint_readouts(
                     None => inputs_label.set_tooltip_text(None::<&str>),
                 }
                 outputs_label.set_text(&read.outputs);
-                // §6's second half: "newest <ago>" on hover, cleared for any page that has no age to date.
                 match read.outputs_tip {
                     Some(tip) => outputs_label.set_tooltip_text(Some(&tip)),
                     None => outputs_label.set_tooltip_text(None::<&str>),
@@ -552,18 +512,10 @@ pub(crate) fn paint_readouts(
         },
     );
     outputs_folder.set_sensitive(tree.is_some());
-    // §1 badge **4**: the header's project name/path is redrawn at the same tick as the readouts
-    // ("show the page and its Inputs/Outputs readouts", F0.1 S4), at whatever stage its width allows.
     ui::paint_project_title();
-    // §1: "Outputs: folder button and count" — the button points at the page's own output folder,
-    // which is the directory `Shell::outputs` just counted.
     if let Some(tree) = tree {
-        // Prepare's tooltip goes further than "open this folder": §1 asks that it name the three
-        // subfolders the count covers, so the number says what is inside it.
         let page_tip = match shell.page {
             crate::shell::Page::Prepare => format!(" ({})", prepare::OUTPUTS_TIP),
-            // §08-produce §1: "folder button tooltip: produce/ — the finished video, the per-clip encodes,
-            // the thumbnail and the upload text".
             crate::shell::Page::Produce => format!(" ({})", crate::produce_screen::FOLDER_TIP),
             _ => String::new(),
         };
@@ -623,14 +575,11 @@ pub fn repaint_run_bar(window: &adw::ApplicationWindow) {
     );
 }
 
-/// §10's prose log heights: 220 px open, 110 px collapsed. No `P.` id exists for them, so they are
-/// bare constants here with the note rather than invented parameter rows.
+/// §10's open log height in px (no `P.` id exists for it).
 pub(crate) const LOG_OPEN_PX: i32 = 220;
-/// The least an open log's text keeps. Less room than this and the log collapses (`window_divider`): the run bar
-/// and the "Log" header stay either way.
+/// The least an open log's text keeps; with less room the log collapses (`window_divider`).
 pub(crate) const LOG_MIN_BODY_PX: i32 = 60;
-/// The prompt bench's floor: enough lines to read a paragraph of prompt without scrolling. The ceiling
-/// is the scroller's own (`editor_scroller`), so nothing here caps it twice.
+/// The prompt bench's floor; the ceiling is the scroller's own (`editor_scroller`).
 pub(crate) const BENCH_MIN_H: i32 = 160;
 
 pub fn paint_progress(
@@ -648,7 +597,6 @@ pub fn paint_progress(
     if !tip.is_empty() {
         progress.set_tooltip_text(Some(&tip));
     }
-    // §2: the bar draws no text -- the tracks' joined line goes to the status line.
     crate::ui::shell_beats::status_from_queue(line.status, queue, line.owned);
     log.set_expanded(expanded);
     if expanded {

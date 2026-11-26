@@ -1,8 +1,5 @@
-//! The Prepare ▶ on a worker (§03-shell §1, "The window thread never waits"). The press opens the run's bar on
-//! the window thread and hands everything that can block to [`work`]: the policy derivation the ▶ door owes
-//! (F0.7), F1.1's start (the save, the stale outputs cleared), the audio.cpp preflight (S5), the describe plan,
-//! and the walk itself. Lines go to the log as they are said; the queue and the stage come back as [`Note`]s;
-//! the window applies the [`Answer`] when it lands. The first rewrite ran all of it inside the click handler.
+//! The Prepare ▶ on a worker (§03-shell §1): the policy derivation (F0.7), F1.1's start, the audio.cpp
+//! preflight (S5), the describe plan and the walk run in [`work`]; the window applies the [`Answer`].
 
 use crate::layout::Tree;
 use crate::prepare_run;
@@ -15,19 +12,15 @@ pub(crate) struct Ask {
     pub derive: Option<(String, Policy)>,
 }
 
-/// What the walk reports while it runs.
 pub(crate) enum Note {
-    /// The ▶ door's derivation landed: apply it to the session before anything else is said.
+    /// The ▶ door's derivation landed: applied to the session before anything else is said.
     Policy(Policy, crate::policy::Derived, String),
-    /// The run's queue after a change, and the stage the walk is in.
     Queue(Queue, String),
 }
 
-/// How the press ended.
 pub(crate) enum Answer {
-    /// F1.1's start or the preflight refused: the sentence for the status line (its log line is said).
+    /// F1.1's start or the preflight refused: the status sentence (its log line is said).
     Refused(String),
-    /// The walk ran (to its end, to a stop, or to a failure) over this session.
     Walked(Drive, Project),
 }
 
@@ -43,16 +36,14 @@ use crate::run_stages::{BEFORE_AUDIO, BEFORE_JOB, BEFORE_PLAN, BEFORE_POLICY};
 fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
     let log = crate::ui::window::log_line;
     let mut asked = ask.asked;
-    // What Prepare does before its first stage can take a minute (a model reads the User Context, a server is
-    // asked whether it is up), and the status line stood empty over a pulsing bar. Each is said on a copy of
-    // the queue, so the stages start from the queue as it was handed in.
+    // Each slow step before the first stage is said on a copy of the queue, so the stages start from it as handed.
     let say = |what: &str| {
         let mut before = queue.clone();
         before.job(0, BEFORE_JOB, 0, 0);
         before.prog(0, 0.0, what);
         note(Note::Queue(before, String::new()));
     };
-    // F0.7's second door: the context nobody derived from yet is derived before the step reads it.
+    // F0.7's second door: an underived context is derived before the step reads it.
     if let Some((context, live)) = ask.derive {
         say(BEFORE_POLICY);
         crate::policy_call::set_live_policy(&live);
@@ -61,8 +52,7 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
         asked.policy = policy.clone();
         note(Note::Policy(policy, derived, context));
     }
-    // F1.1 S1-S4 against the project's own folder. No folder yet: nothing to clear or save into, and the run
-    // walks the empty session like any other page does.
+    // F1.1 S1-S4 against the project's folder; with none the run walks the empty session.
     if let Ok(tree) = Tree::new(crate::startup::open_dir()) {
         match prepare_run::begin(&asked, &tree) {
             prepare_run::Start::Refused { log: line, status } => {
@@ -77,9 +67,7 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                 for line in &lines {
                     log(line);
                 }
-                // S5: audio.cpp is asked before any stage runs; a server that cannot serve Prepare refuses. The
-                // ask is said before it goes and when it lands: the server can take minutes (a router loading a
-                // model answers when it is done), and a silent wait read as a run that had hung.
+                // S5: audio.cpp is asked before any stage runs, said before and after: it can take minutes.
                 log(&asking_audio_line());
                 say(BEFORE_AUDIO);
                 let asked_at = std::time::Instant::now();
@@ -91,12 +79,10 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                 }
                 say(BEFORE_PLAN);
                 say_describe_plan(&tree, &asked);
-                // §4's bill: which models this step is about to ask and how many times. It counts the frames
-                // on disk, which is why it is said here and not by the press.
+                // §4's bill counts the frames on disk, so it is said here and not by the press.
                 let bill =
                     crate::ui::run_bill::bill_for(crate::run::Step::Prepare, &asked, Some(&tree));
-                // A first run has no frames or words on disk yet, so describe and fix are not counted: said, not
-                // left out as if they asked nobody (11-news, 2026-11-21: "Prepare: retake ×3 · cached").
+                // A first run has no frames or words yet, so describe and fix are said as not counted.
                 let later = crate::prepare::ingest_pending(&tree, &asked)
                     .then_some(crate::model_calls::COUNTED_LATER);
                 let bill = if later.is_some() {
@@ -123,13 +109,12 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
     Answer::Walked(drive, asked)
 }
 
-/// F1.7's plan, said as the run starts: what would be sent, one line for all footage sources ([`crate::describe::plan_lines`]).
+/// F1.7's plan, one line for all footage sources ([`crate::describe::plan_lines`]).
 fn say_describe_plan(tree: &Tree, asked: &Project) {
     let lanes: Vec<String> = asked
         .sources
         .iter()
         .filter(|source| source.footage && !source.clip)
-        // The lane Describe files a source's work under, by the one rule every stage uses.
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
     for line in crate::describe::plan_lines(tree, &lanes) {
@@ -149,7 +134,6 @@ fn asking_audio_line() -> String {
     )
 }
 
-/// F1.1 S5's second line: how long audio.cpp took to answer.
 fn answered_audio_line(took: std::time::Duration) -> String {
     format!(
         ">>> prepare: audio.cpp answered in {:.1} s",

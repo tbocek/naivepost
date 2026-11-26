@@ -1,7 +1,5 @@
-//! 05 F2.14 S3 (2026-11-22, review Cut #9): the walk-back closes a hole the model left, up to P.eng.seamMaxSeconds,
-//! only where somebody talked in it. "Somebody talked" is asked of the spoken words when the recordings' words are
-//! known. First rewrite: it was asked of each recording from its first word to its last, so every hole inside a
-//! recording read as talked in, and a pause the model had left out was put back.
+//! 05 F2.14 S3: the walk-back closes a hole the model left, up to P.eng.seamMaxSeconds, only where somebody talked
+//! in it, asked of the spoken words when they are known.
 
 use naivepost::suggest::{self, Walk};
 
@@ -33,7 +31,7 @@ fn f2_14_s3_a_hole_with_no_word_in_it_stays_open() {
     let walked = suggest::walk_back_spans(&model, &spoken);
     assert_eq!(walked.segs, vec![(0.0, 20.0)], "the hole had a word in it");
 
-    // Runs that know no words: the run's span still decides, as before.
+    // Runs that know no words: the run's span decides.
     let blind = walk(Vec::new());
     assert_eq!(
         suggest::walk_back_spans(&model, &blind).segs,

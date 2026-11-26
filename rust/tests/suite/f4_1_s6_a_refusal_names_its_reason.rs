@@ -1,6 +1,5 @@
-//! F4.1 S6, the refusal half: a line the engine will not speak is said with the reason it gave and
-//! writes no take, and the lines after it still run (§Failure-is-specific: name the model and the
-//! reason where it failed, carry on elsewhere). One scenario per binary — see the harness's note.
+//! F4.1 S6, the refusal half: a line the engine will not speak is said with its reason and writes no take, and the
+//! lines after it still run. One scenario per binary.
 
 use crate::suite::speak_tts_wire_harness as harness;
 
@@ -21,8 +20,7 @@ fn line(s: f64, e: f64, text: &str) -> Entry {
     }
 }
 
-/// A server that answers every speech POST with an error: nothing may be filed as a take, and each
-// line's own refusal must reach the caller so the log can name it.
+/// Every speech POST answered with an error: no take is filed, and each line's refusal reaches the caller.
 #[test]
 fn f4_1_s6_a_refusal_is_said_and_writes_no_take() {
     let fixture = fixture("f41-s6-refuse");
@@ -30,7 +28,7 @@ fn f4_1_s6_a_refusal_is_said_and_writes_no_take() {
         &fixture,
         b"RIFF fake reference, forty-odd bytes long, not empty",
     );
-    let audio = FakeAudio::start(Script::healthy().speech_with(vec![Reply::json(
+    let audio = fake_audio(Script::healthy().speech_with(vec![Reply::status(
         500,
         r#"{"error":"no memory for a take"}"#,
     )]));
@@ -88,20 +86,22 @@ fn f4_1_s6_a_refusal_is_said_and_writes_no_take() {
     );
     // Both lines still asked: the first refusal does not stop the pass walking the rest.
     assert_eq!(
-        audio.hits("/v1/audio/speech"),
+        audio
+            .rest()
+            .iter()
+            .filter(|seen| seen.path == "/v1/audio/speech")
+            .count(),
         2,
         "the pass carried on past the first refusal"
     );
-    // And the summary the run logs says zero spoken, which is the truth of it.
+    // The run's summary says zero spoken.
     assert_eq!(
         narrate_run::spoken_log(spoken, cached),
         "    narrate: 0 line(s) spoken, 0 already in the cache"
     );
 }
 
-/// The classification itself still decides per line, and this module agrees with it: blank → neither,
-/// cached → cached, otherwise dialled. Pinned here because this module turns those three verdicts into
-/// the run's counts, and a drift between the two would show up as a wrong "N spoken".
+/// The run's counts follow the per-line classification: blank → neither, cached → cached, otherwise dialled.
 #[test]
 fn f4_1_s6_verdicts_match_the_classification() {
     let entries = vec![

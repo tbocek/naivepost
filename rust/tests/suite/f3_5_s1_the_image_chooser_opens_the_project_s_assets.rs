@@ -1,6 +1,5 @@
 //! §06 F3.5 S1 / §05 F2.12 S2: ▨ Image's chooser and Insert's open the same `assets/`, the open project's, whatever
-//! folder the app was launched from. First rewrite: ▨ Image opened the launch folder's `assets/`, so the cards
-//! Insert had seeded were not there.
+//! folder the app was launched from.
 
 #[test]
 fn f3_5_s1_the_image_chooser_opens_the_project_s_assets() {

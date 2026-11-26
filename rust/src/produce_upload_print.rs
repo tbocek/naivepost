@@ -1,12 +1,10 @@
-//! F5.6 S7: printing the words onto the picture.
-//! The finished `thumbnail.png` is the plain picture with the marked texts and then the title, drawn locally with cairo (no model, no GPU; decision 34). [`draw_text_box`] over [`crate::fx_text::fit`] is shared with effect captions.
+//! F5.6 S7: printing the words onto the picture locally with cairo (no model, no GPU; decision 34).
 
 use std::path::Path;
 
 use crate::project::{TextMark, TitleBox};
 
-/// Print the marked texts, each in its own box, and the title band over `png_in`, writing `png_out` in one pass so a reprint never overprints.
-/// Base is PNG (`output_format: png`, §F5.6 S6); boxes are fractions of the picture, as for a text effect.
+/// Marked texts then the title band, in one pass so a reprint never overprints; boxes are fractions of the picture.
 pub fn print_words(
     png_in: &Path,
     png_out: &Path,
@@ -37,18 +35,15 @@ fn box_px(cx: f64, cy: f64, wf: f64, hf: f64, wide: f64, high: f64) -> (f64, f64
     crate::fx_text::Box_ { cx, cy, wf, hf }.to_px(wide, high)
 }
 
-/// The lettering of a Text effect: fitted by [`crate::fx_text::fit`]; bold sans centred; a dark edge then white letters.
-/// The edge is [`crate::fx_text::EDGE_STEPS`] opaque copies on a circle of [`crate::fx_text::edge_radius`] in ONE group composited once at [`crate::fx_text::EDGE_ALPHA`], else overlaps compound and band.
-/// Edge then fill over all lines, so a descender never lands on the next line's edge.
+/// The lettering of a Text effect; the edge copies form ONE group composited once at [`crate::fx_text::EDGE_ALPHA`],
+/// else overlaps compound. Edge then fill over all lines, so a descender never lands on the next line's edge.
 pub fn draw_text_box(cr: &cairo::Context, text: &str, x: f64, y: f64, w: f64, h: f64, alpha: f64) {
     let (size, lines) = crate::fx_text::fit(text, w, h);
     draw_lines(cr, &lines, size, x, y, w, h, alpha);
 }
 
-/// The thumbnail's words (its title and marked texts, printed and on the page's plate alike): the Text effect's
-/// lettering, its size then brought down until the widest line, MEASURED in the font, fits the box with its edge.
-/// [`crate::fx_text::fit`] counts an average letter (0.58 em), and bold capitals run wider, so "WHO AUTHORIZED THE
-/// AGENT?" ran off the picture (2026-11-20). Captions keep the shared fit, which the render's text effect also uses.
+/// The Text effect's lettering, brought down until the widest line, measured in the font, fits the box with its edge
+/// ([`crate::fx_text::fit`]'s average letter lets bold capitals run off the picture).
 pub fn draw_thumbnail_words(cr: &cairo::Context, text: &str, x: f64, y: f64, w: f64, h: f64) {
     let (size, lines) = crate::fx_text::fit(text, w, h);
     if size <= 0.0 || lines.is_empty() {
@@ -70,7 +65,6 @@ pub fn draw_thumbnail_words(cr: &cairo::Context, text: &str, x: f64, y: f64, w: 
     draw_lines(cr, &lines, size, x, y, w, h, 1.0);
 }
 
-/// Lines already fitted, at `size`: bold sans, each centred in the box, the dark edge then the white letters.
 #[allow(clippy::too_many_arguments)]
 fn draw_lines(
     cr: &cairo::Context,
@@ -137,7 +131,6 @@ fn write_png(surface: &cairo::ImageSurface, path: &Path) -> Result<(), String> {
         .map_err(|why| format!("{}: {why}", path.display()))
 }
 
-/// Flat picture of the given size; test seam standing in for sd.cpp.
 pub fn flat_png_for_test(path: &Path, wide: u32, high: u32, shade: f64) -> Result<(), String> {
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wide as i32, high as i32)
         .map_err(|why| format!("{why}"))?;
@@ -149,7 +142,6 @@ pub fn flat_png_for_test(path: &Path, wide: u32, high: u32, shade: f64) -> Resul
     write_png(&surface, path)
 }
 
-/// Shape a PNG on disk really has, via the print pass decoder; test seam.
 pub fn png_shape_for_test(path: &Path) -> Option<(u32, u32)> {
     let surface = read_png(path).ok()?;
     Some((

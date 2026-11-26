@@ -1,14 +1,10 @@
-// F2.5 (Hush and mix — what the preview hears) — spec/05-cut.md F2.5.
-// One test per branch of the item's diagram: which scene decides, what the footage's own sound does,
-// where each lane sits on the clock and when it is started, how rate and gain follow the effects under
-// the line, and the one preview volume every preview shares. Every rule is a plain function in
-// naivepost::cut_hear, so nothing here needs a pipeline or a display.
+//! F2.5 Hush and mix (spec/05-cut.md), what the preview hears, against `naivepost::cut_hear`; and §05-cut#8 bullet 2,
+//! what the preview says about its sound.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::cut_hear as hear;
 use naivepost::preview;
 
-/// A footage scene: no `ins`, so it is the picture's own stretch of the session.
 fn scene(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -17,8 +13,7 @@ fn scene(s: f64, e: f64) -> Seg {
     }
 }
 
-/// F2.5 (Hush and mix) S1: the scene under the line is what decides — a second the cut removed, or one
-/// another scene's end excludes, answers for nothing.
+/// S1: the scene under the line decides; a second the cut removed, or another scene's end excludes, answers nothing.
 #[test]
 fn f2_5_s1_the_scene_under_the_line_is_what_decides() {
     let segs = [scene(0.0, 30.0), scene(40.0, 70.0)];
@@ -44,8 +39,6 @@ fn f2_5_s1_the_scene_under_the_line_is_what_decides() {
     );
 }
 
-/// F2.5 (Hush and mix) S2: the footage's own sound is muted by property when the scene silences it — the
-/// flag answers, nothing else moves.
 #[test]
 fn f2_5_s2_the_footages_own_sound_is_muted_by_property() {
     assert!(
@@ -77,8 +70,6 @@ fn f2_5_s2_the_footages_own_sound_is_muted_by_property() {
     );
 }
 
-/// F2.5 (Hush and mix) S5: with no volume effect over the line the sound is left alone — and only a volume
-/// effect touches it.
 #[test]
 fn f2_5_s5_no_volume_effect_leaves_the_sound_alone() {
     assert_eq!(
@@ -124,8 +115,6 @@ fn f2_5_s5_no_volume_effect_leaves_the_sound_alone() {
     );
 }
 
-/// F2.5 (Hush and mix) S5: two volume effects over the same seconds multiply — two gains are two things
-/// done to the same sound — and each one's fades ramp it in and out.
 #[test]
 fn f2_5_s5_two_volume_effects_multiply_and_fade() {
     let half = Fx {
@@ -172,8 +161,7 @@ fn f2_5_s5_two_volume_effects_multiply_and_fade() {
         "and it is gone past the effect"
     );
 
-    // P.eng.maxGain (spec/10-parameters.md: "volume effect ceiling (playbin's own)") caps what the
-    // property will take, however loudly an effect asks.
+    // P.eng.maxGain caps what the property will take.
     assert_eq!(hear::MAX_GAIN, 10.0);
     let loud = Fx {
         kind: "volume".into(),
@@ -196,8 +184,7 @@ fn f2_5_s5_two_volume_effects_multiply_and_fade() {
     );
 }
 
-/// F2.5 (Hush and mix) S5: the rate follows the speed effect under the line — flat across its seconds, 1
-/// with none over it, and a stop is not a rate.
+/// S5: the rate follows the speed effect under the line, 1 with none, and a stop is not a rate.
 #[test]
 fn f2_5_s5_the_rate_follows_the_speed_effect_under_the_line() {
     assert_eq!(
@@ -224,8 +211,7 @@ fn f2_5_s5_the_rate_follows_the_speed_effect_under_the_line() {
         "outside its seconds nothing changes"
     );
 
-    // A stop is ×0 in the render's arithmetic and an overlay in the preview's: the still covers the
-    // stretch, so the footage under it runs on at full speed rather than not at all.
+    // A stop is an overlay in the preview: the footage under the still runs on at full speed.
     let stop = Fx {
         kind: "stop".into(),
         t: 10.0,
@@ -238,8 +224,7 @@ fn f2_5_s5_the_rate_follows_the_speed_effect_under_the_line() {
         "a freeze has no observable rate"
     );
 
-    // Two speeds over one second: the preview takes the first it is given. The render averages them —
-    // that arithmetic belongs to F5's planning round, and the preview is only asked to be playable.
+    // Two speeds over one second: the preview takes the first; the render's averaging is F5's.
     let slow = Fx {
         kind: "speed".into(),
         t: 10.0,
@@ -254,8 +239,7 @@ fn f2_5_s5_the_rate_follows_the_speed_effect_under_the_line() {
     );
 }
 
-/// F2.5 (Hush and mix) S6: one preview volume, shared by every preview — a number the sliders mirror, that
-/// changes nothing rendered.
+/// S6: one preview volume shared by every preview, changing nothing rendered.
 #[test]
 fn f2_5_s6_one_preview_volume_shared_by_every_preview() {
     let mut volume = hear::PreviewVolume::new();
@@ -293,12 +277,8 @@ fn f2_5_s6_one_preview_volume_shared_by_every_preview() {
     );
 }
 
-/// F2.5 (Hush and mix) S6: what a pipeline is asked for is the slider times the cut's own say over the
-/// seconds under the line, capped at what the property will take.
 #[test]
 fn f2_5_s6_the_slider_and_the_cut_multiplied_and_capped() {
-    // P.eng.maxGain caps the mix as it caps an effect: a boosted stretch played at full travel lands
-    // inside what the volume property accepts rather than past it.
     assert_eq!(
         hear::mix_gain(0.5, 0.5),
         0.25,
@@ -316,15 +296,7 @@ fn f2_5_s6_the_slider_and_the_cut_multiplied_and_capped() {
     );
 }
 
-// --- §05-cut#8-details-confirmed-against-the-code-verification-pass (bullet 2: preview sound) ---------------
-//
-// F2.5 decided which sound is heard; §8 confirms what the preview SAYS about it — one log line per change of
-// the footage's own mute, the gain on an element this app owns rather than the stream volume the sound server
-// remembers, and a pipeline that fails naming itself instead of leaving silence to be explained.
-
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `each change of the footage's own mute logs
-/// one line naming the reason`: all three sentences verbatim, including the spec's own `--` separator inside
-/// the two muted ones.
+/// §05-cut#8: each change of the footage's own mute logs one line naming the reason, verbatim.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_each_change_logs_one_line()
 {
@@ -346,8 +318,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_each_cha
         .expect("a mute is a change")
         .contains("a card or a stop"));
 
-    // One line per CHANGE: staying heard, or staying silent, logs nothing at all. A tick-driven caller asks
-    // this every 100 ms, so "no line when nothing changed" is what keeps the log readable.
+    // One line per change: a caller ticking every 100 ms logs nothing while nothing changes.
     assert_eq!(
         preview::sound_change(true, true, preview::MuteReason::NotHeard),
         None
@@ -356,7 +327,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_each_cha
     let mut logged = 0;
     let mut heard = true;
     for _ in 0..8 {
-        // Eight ticks under the same card: the first mutes and logs, the seven after it say nothing.
         if let Some(line) = preview::sound_change(heard, false, over) {
             assert!(line.starts_with(">>> preview:"));
             logged += 1;
@@ -366,17 +336,14 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_each_cha
     assert_eq!(logged, 1, "one change, one line");
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `gain and mute go to an app-owned element,
-/// never the player's per-application stream volume … which is reset to full once at build`
-/// (`// preview.streamVolume`).
+/// §05-cut#8: gain and mute go to an app-owned element; the stream volume is reset to full once, at build.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_the_gain_is_app_owned() {
     assert!(
         preview::volume_is_app_owned(),
         "the element the slider moves belongs to this app"
     );
-    // Full, and written once: at build, then never again — a per-play write would leave this session's
-    // loudness behind on the sound server for every other program.
+    // Written once: a per-play write would leave this session's loudness on the sound server for other programs.
     assert_eq!(
         preview::reset_stream_volume(false),
         Some(preview::STREAM_VOLUME)
@@ -385,7 +352,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_the_gain
     let mut reset_done = false;
     let mut writes = 0;
     for _ in 0..5 {
-        // Five ▶ presses: the build's one write is already spent.
         if let Some(full) = preview::reset_stream_volume(reset_done) {
             assert_eq!(full, preview::STREAM_VOLUME);
             reset_done = true;
@@ -395,8 +361,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_the_gain
     assert_eq!(writes, 1, "reset to full once at build, not per play");
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `a failing pipeline says so`: the log line,
-/// the status that points at it, and a mix lane's own sentence naming the recording that dropped out.
+/// §05-cut#8: a failing pipeline logs, points the status at it, and a mix lane names the recording that dropped.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_a_failing_pipeline_names_itself(
 ) {
@@ -408,7 +373,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s2_a_failin
         preview::playback_status("Cut"),
         "Cut would not play \u{2014} see log"
     );
-    // The reason is the pipeline's own words, carried whole rather than paraphrased.
     assert_eq!(
         preview::playback_failure("Prepare", "GStreamer said: not negotiated"),
         "!!! Prepare: playback failed \u{2014} GStreamer said: not negotiated"

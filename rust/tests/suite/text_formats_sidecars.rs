@@ -1,6 +1,5 @@
-//! §01-project-and-files#6-text-formats, part 2 — `requests.tsv` and the ASR sidecars:
-//! the eighteen timed columns of the request log, the four JSON documents a recording leaves
-//! behind, the short-take silence that asks no server, `meta.env`, `.frames` and `scenes.tsv`.
+//! §01 §6 part 2: `requests.tsv`'s eighteen timed columns, the ASR sidecars, the short-take silence that asks no
+//! server, `meta.env`, `.frames` and `scenes.tsv`.
 
 use std::path::Path;
 
@@ -13,9 +12,7 @@ fn plant(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A row with something in every column. `first_byte_s` is a value the two decimals of
-/// §6 can hold exactly, so a row read back from the file equals the row written to it —
-/// which is what makes round-tripping an assertion rather than an approximation.
+/// `first_byte_s` is a value §6's two decimals hold exactly, so a row read back equals the row written.
 fn full() -> Request {
     Request {
         started: "2026-09-16 17:25:30.412".to_string(),
@@ -39,14 +36,11 @@ fn full() -> Request {
     }
 }
 
-// --- requests.tsv --------------------------------------------------------------
-
 #[test]
 fn sec_01_project_and_files_6_text_formats_the_request_log_header_names_eighteen_columns() {
     let fields: Vec<&str> = requests::HEADER.split('\t').collect();
     assert_eq!(fields.len(), 18, "{}", requests::HEADER);
-    // §6's order, spelled out: a column added later goes at the end and an old row simply
-    // has nothing there.
+    // A column added later goes at the end, and an old row simply has nothing there.
     assert_eq!(
         fields,
         [
@@ -76,16 +70,13 @@ fn sec_01_project_and_files_6_text_formats_the_request_log_header_names_eighteen
 fn sec_01_project_and_files_6_text_formats_a_request_is_written_as_eighteen_tab_separated_fields() {
     let line = requests::write_line(&full());
     assert!(line.ends_with('\n'));
-    // The whole row, in order: the service lower-case, `error <reason>` as one field, and
-    // every second at two decimals.
+    // The service lower-case, `error <reason>` as one field, every second at two decimals.
     assert_eq!(
         line.trim_end(),
         "2026-09-16 17:25:30.412\t0916-172530\tdescribe\tbatch 3\tllm\tgpt-x\tchat\t1200\t4\t\
          9000\t10\t20\t0.50\t1.23\t3.00\t\terror connection refused\t2"
     );
 
-    // And it reads back as the same request, which is what makes the file a record rather
-    // than a printout.
     assert_eq!(requests::parse_line(&line).unwrap(), full());
 }
 
@@ -101,8 +92,7 @@ fn sec_01_project_and_files_6_text_formats_a_cache_hit_has_no_time_on_the_wire()
         ..Default::default()
     };
     let line = requests::write_line(&cache);
-    // Empty fields, not zeros: a request that took no time and one that never went on the
-    // wire are different facts.
+    // Empty fields, not zeros: no time taken and never on the wire are different facts.
     assert!(line.contains("\t\t\t\t\t\tcache\t1\n"), "{line}");
 
     let back = requests::parse_line(&line).unwrap();
@@ -113,8 +103,6 @@ fn sec_01_project_and_files_6_text_formats_a_cache_hit_has_no_time_on_the_wire()
     assert_eq!(back.sent_bytes, None);
     assert_eq!(back.outcome, Outcome::Cache);
 
-    // Seconds always carry two decimals — 1.234 became 1.23 above, and a whole number keeps
-    // its two noughts.
     let timed = Request {
         on_wire_s: Some(3.0),
         ..cache.clone()
@@ -124,7 +112,6 @@ fn sec_01_project_and_files_6_text_formats_a_cache_hit_has_no_time_on_the_wire()
 
 #[test]
 fn sec_01_project_and_files_6_text_formats_the_outcome_column_is_one_of_the_named_answers() {
-    // `error` carries a status or a reason, and the reason may hold spaces.
     for (text, outcome) in [
         ("ok", Outcome::Ok),
         ("cache", Outcome::Cache),
@@ -141,7 +128,6 @@ fn sec_01_project_and_files_6_text_formats_the_outcome_column_is_one_of_the_name
         assert_eq!(parsed.to_string(), text);
     }
 
-    // An outcome this build cannot name is refused rather than read as `ok`.
     let err = "nope".parse::<Outcome>().unwrap_err();
     assert!(err.contains("not an outcome"), "{err}");
     let line = requests::write_line(&Request {
@@ -168,18 +154,14 @@ fn sec_01_project_and_files_6_text_formats_the_log_is_appended_to_and_never_rewr
 
     requests::record(&t, &full()).unwrap();
     let text = read(&path);
-    // One header, then the row.
     assert_eq!(text.lines().count(), 2, "{text}");
     assert_eq!(text.lines().next().unwrap(), requests::HEADER);
 
     requests::record(&t, &full()).unwrap();
     let text = read(&path);
-    // The header appears once however many rows follow: the file is appended to, never
-    // rewritten.
     assert_eq!(text.matches(requests::HEADER).count(), 1, "{text}");
     assert_eq!(text.lines().count(), 3, "{text}");
 
-    // A retry is a row of its own, and both rows read back in the order they were written.
     let mut retry = full();
     retry.attempt = 3;
     requests::record(&t, &retry).unwrap();
@@ -188,22 +170,18 @@ fn sec_01_project_and_files_6_text_formats_the_log_is_appended_to_and_never_rewr
     assert_eq!(rows[2].attempt, 3);
     assert_eq!(rows[0], full());
 
-    // §1: files are 0644.
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o644
     );
 
-    // A file with a hand-written line and no header is appended to untouched — repairing it
-    // would rewrite history the file is the only record of.
+    // Repairing a hand-written line would rewrite history the file is the only record of.
     let (_root, hand) = project("hand-edited");
     plant(&hand.requests_tsv(), "an old row\n");
     requests::record(&hand, &full()).unwrap();
     let text = read(&hand.requests_tsv());
     assert!(text.starts_with("an old row\n"), "{text}");
-    // The header is added above the new row so the columns are still named, and the old
-    // line keeps its place.
     assert_eq!(text.lines().count(), 3, "{text}");
     assert_eq!(text.lines().nth(1).unwrap(), requests::HEADER);
 }
@@ -211,11 +189,9 @@ fn sec_01_project_and_files_6_text_formats_the_log_is_appended_to_and_never_rewr
 #[test]
 fn sec_01_project_and_files_6_text_formats_a_new_project_starts_an_empty_log() {
     let (_root, t) = project("empty-log");
-    // A missing file is no rows: "a new project starts an empty one" (§6).
     assert!(requests::read(&t).unwrap().is_empty());
     assert!(!t.requests_tsv().exists());
 
-    // An empty file gets the header on its first row, so nothing about the columns is lost.
     plant(&t.requests_tsv(), "");
     requests::record(&t, &full()).unwrap();
     assert_eq!(
@@ -223,8 +199,6 @@ fn sec_01_project_and_files_6_text_formats_a_new_project_starts_an_empty_log() {
         requests::HEADER
     );
 
-    // A row written by an older build has none of a column added since; the fields that are
-    // there still mean what they say.
     let (_root, old) = project("old-row");
     plant(
         &old.requests_tsv(),
@@ -234,18 +208,15 @@ fn sec_01_project_and_files_6_text_formats_a_new_project_starts_an_empty_log() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].step, "cut");
     assert_eq!(rows[0].service, Service::Llm);
-    // Nothing said about the missing columns, and an attempt that was never recorded reads
-    // as the first one — a row from before retries existed *was* the first try.
+    // A row from before retries existed was the first try.
     assert_eq!(rows[0].on_wire_s, None);
     assert_eq!(rows[0].attempt, 1);
 
-    // A row too short to name its service is an error naming the file, not a silent row.
     let (_root, broken) = project("broken-row");
     plant(&broken.requests_tsv(), "only\tthree\n");
     let err = requests::read(&broken).unwrap_err();
     assert!(err.contains("requests.tsv"), "{err}");
 
-    // And a service outside the four is refused rather than guessed.
     let (_root, wrong) = project("wrong-service");
     plant(
         &wrong.requests_tsv(),
@@ -257,8 +228,7 @@ fn sec_01_project_and_files_6_text_formats_a_new_project_starts_an_empty_log() {
 
 #[test]
 fn sec_01_project_and_files_6_text_formats_started_is_local_time_with_milliseconds() {
-    // Pinned against an independent clock for the epoch, a negative offset, a millisecond
-    // before midnight at a year boundary and one before a leap day.
+    // The epoch, a negative offset, a millisecond before midnight at a year boundary and one before a leap day.
     assert_eq!(requests::format_started(0, 0), "1970-01-01 00:00:00.000");
     assert_eq!(
         requests::format_started(1_789_000_000_412, 7200),
@@ -276,14 +246,11 @@ fn sec_01_project_and_files_6_text_formats_started_is_local_time_with_millisecon
         requests::format_started(1_709_683_199_999, 0),
         "2024-03-05 23:59:59.999"
     );
-    // Before the epoch, still counting back through the millisecond.
     assert_eq!(
         requests::format_started(-86_400_001, 0),
         "1969-12-30 23:59:59.999"
     );
 }
-
-// --- the ASR sidecars ----------------------------------------------------------
 
 #[test]
 fn sec_01_project_and_files_6_text_formats_words_json_is_the_asr_servers_own_document() {
@@ -305,7 +272,6 @@ fn sec_01_project_and_files_6_text_formats_words_json_is_the_asr_servers_own_doc
     };
     requests::write_words(&t, "lecture", &doc).unwrap();
 
-    // The server's keys, kept as they came back.
     let text = read(&t.words_json("lecture"));
     assert!(text.contains("\"text\":\"we start\""), "{text}");
     assert!(text.contains("\"word\":\"we\""), "{text}");
@@ -316,7 +282,6 @@ fn sec_01_project_and_files_6_text_formats_words_json_is_the_asr_servers_own_doc
         Some(doc.clone())
     );
 
-    // `words.aligned.json` is the aligner's answer: the words and nothing else.
     let aligned = requests::AlignedDoc {
         words: doc.words.clone(),
     };
@@ -340,13 +305,11 @@ fn sec_01_project_and_files_6_text_formats_turns_and_chunks_are_bare_arrays() {
     }];
     requests::write_turns(&t, "lecture", &turns).unwrap();
 
-    // Not wrapped in an object: the file is the list.
     let text = read(&t.turns_json("lecture"));
     assert!(text.starts_with('['), "{text}");
     assert!(text.contains("\"speaker_id\":1"), "{text}");
     assert_eq!(requests::read_turns(&t, "lecture").unwrap(), turns);
 
-    // asrchunks.json: the seconds each ASR request covered and exactly what came back.
     let chunks = [requests::Chunk {
         s: 0.0,
         e: 30.0,
@@ -360,10 +323,8 @@ fn sec_01_project_and_files_6_text_formats_turns_and_chunks_are_bare_arrays() {
     }
     assert_eq!(requests::read_chunks(&t, "lecture").unwrap(), chunks);
 
-    // An empty list is an empty array, not a null.
     requests::write_turns(&t, "silent", &[]).unwrap();
     assert_eq!(read(&t.turns_json("silent")), "[]");
-    // And no file at all reads as no entries rather than an error.
     assert!(requests::read_turns(&t, "never-ran").unwrap().is_empty());
     assert!(requests::read_chunks(&t, "never-ran").unwrap().is_empty());
     assert_eq!(requests::read_words(&t, "never-ran").unwrap(), None);
@@ -372,37 +333,29 @@ fn sec_01_project_and_files_6_text_formats_turns_and_chunks_are_bare_arrays() {
 #[test]
 fn sec_01_project_and_files_6_text_formats_a_recording_under_the_short_take_bound_is_written_as_silence(
 ) {
-    // P.policy.minTakeSeconds — 2.0 s by default; a shorter recording is a start and a
-    // stop, written up as silence with no server asked (§6).
+    // P.policy.minTakeSeconds: a shorter recording is written up as silence with no server asked (§6).
     assert_eq!(requests::MIN_TAKE_SECONDS, 2.0);
     assert!(requests::is_short(1.999, requests::MIN_TAKE_SECONDS));
-    // Exactly the bound is a take: the bound is where asking stops being worth it, and a
-    // recording that reaches it has something in it.
+    // Exactly the bound is a take.
     assert!(!requests::is_short(2.0, requests::MIN_TAKE_SECONDS));
     assert!(!requests::is_short(30.0, requests::MIN_TAKE_SECONDS));
 
     let (_root, t) = project("silence");
     requests::write_silence(&t, "blip").unwrap();
 
-    // transcript.txt is a lone newline: no words, but the file exists so every later step
-    // resumes rather than re-asking.
+    // A lone newline: the file exists so every later step resumes rather than re-asking.
     assert_eq!(read(&t.transcript_txt("blip")), "\n");
-    // words.json says only that nothing was heard — an empty `words` array would be a
-    // second way to say the same thing, and the two could disagree.
+    // An empty `words` array would be a second way to say nothing was heard.
     assert_eq!(read(&t.words_json("blip")), r#"{"text":""}"#);
-    // turns.json is the empty list: nobody spoke.
     assert_eq!(read(&t.turns_json("blip")), "[]");
-    // And there is no asrchunks.json, because no ASR request was ever made — a file here
-    // would claim a request that never happened.
+    // No ASR request was made, so no asrchunks.json.
     assert!(!t.asrchunks_json("blip").exists());
 
-    // The silence reads back through the same readers everything else uses.
     let words = requests::read_words(&t, "blip").unwrap().expect("written");
     assert_eq!(words.text, "");
     assert!(words.words.is_empty());
     assert!(requests::read_turns(&t, "blip").unwrap().is_empty());
 
-    // §1: files are 0644.
     use std::os::unix::fs::PermissionsExt;
     for path in [
         t.transcript_txt("blip"),
@@ -418,32 +371,26 @@ fn sec_01_project_and_files_6_text_formats_a_recording_under_the_short_take_boun
     }
 }
 
-// --- meta.env, .frames, scenes.tsv --------------------------------------------
-
 #[test]
 fn sec_01_project_and_files_6_text_formats_the_frames_marker_holds_the_grid_and_the_scene_threshold(
 ) {
     let (_root, t) = project("frames");
     requests::write_frames_marker(&t, "lecture", 0.25, 0.35).unwrap();
 
-    // `<grid>|<scene threshold>` and nothing else — frames are always the video's own size
-    // (§6), unlike the prototype's `.interval`, which held a scale name and had no scenes.
+    // Frames are always the video's own size (§6), so the marker holds only the grid and the scene threshold.
     assert_eq!(read(&t.frames_marker("lecture")), "0.25|0.35\n");
     assert_eq!(
         requests::read_frames_marker(&t, "lecture").unwrap(),
         Some((0.25, 0.35))
     );
 
-    // The marker sits beside the frames it describes.
     assert_eq!(
         t.frames_marker("lecture"),
         t.frames_dir("lecture").join(".frames")
     );
 
-    // No marker says the frames were never scanned.
     assert_eq!(requests::read_frames_marker(&t, "never").unwrap(), None);
 
-    // A marker that is not two numbers is an error naming it.
     plant(&t.frames_marker("lecture"), "0.25\n");
     let err = requests::read_frames_marker(&t, "lecture").unwrap_err();
     assert!(err.contains("grid"), "{err}");
@@ -468,14 +415,12 @@ fn sec_01_project_and_files_6_text_formats_scenes_tsv_is_a_time_and_a_score_per_
     )
     .unwrap();
 
-    // `time\tscore`, the time with two decimals like every other time in these files.
     assert_eq!(read(&t.scenes_tsv("lecture")), "34.70\t0.42\n65.00\t1\n");
     let back = crate::common::read_scenes(&t, "lecture");
     assert_eq!(back.len(), 2);
     assert_eq!((back[0].time, back[0].score), (34.7, 0.42));
     assert_eq!((back[1].time, back[1].score), (65.0, 1.0));
 
-    // No file is no scene changes: a video of one shot has none.
     assert!(crate::common::read_scenes(&t, "never").is_empty());
     requests::write_scenes(&t, "oneshot", &[]).unwrap();
     assert_eq!(read(&t.scenes_tsv("oneshot")), "");

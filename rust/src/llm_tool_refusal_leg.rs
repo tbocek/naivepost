@@ -4,13 +4,11 @@ use crate::llm_tools_offer;
 use crate::tool_loop;
 use crate::tools::Tool;
 
-/// Dial one chat request, honouring §2's refusal rule: a non-stop error on the FIRST round that names the
-/// `tools` field means the identical request goes out again WITHOUT the field, said once.
 pub type BodyBuilder<'a> = &'a dyn Fn(Option<&[Tool]>) -> Result<String, String>;
 
-/// How a flow sends one body.
 pub type Dialer<'a, S> = &'a dyn Fn(&str) -> Result<S, String>;
 
+/// A non-stop error on the first round naming the `tools` field sends the request again without it, said once (§2).
 pub fn dial_honouring_refusal<S>(
     step: &str,
     server: &str,

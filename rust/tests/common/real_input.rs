@@ -1,20 +1,11 @@
-//! Real input for widget tests: the pointer and the keyboard driven through the X server with `xdotool`, so an
-//! event takes GTK's own route (the window under the pointer, the widget picked there, every gesture and
-//! controller on the way, claims and denials) instead of a test emitting one gesture's signal and skipping all
-//! of it. Several surfaces passed their signal-emitting tests while a real click did nothing, because another
-//! gesture on the same widget ate the press; only this route sees that.
-//!
-//! The test displays are bare Xvfb servers (no window manager): a window sits where GTK put it, `xdotool`
-//! reaches it by a unique title this module gives it, and keyboard focus is set with `windowfocus`. Every helper
-//! waits for the window to be mapped and laid out first, sends its events, then turns the main loop until GTK
-//! has drained them, so the caller asserts on a page that has handled the input.
+//! Real pointer and keyboard input through the X server (`xdotool`), so events take GTK's own route, gesture
+//! claims included. Each helper waits for the window's layout first and drains the main loop after sending.
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// Run `xdotool` with these arguments on this process's display, and hand back its stdout.
 fn xdotool(args: &[&str]) -> String {
     let out = Command::new("xdotool")
         .args(args)
@@ -28,9 +19,7 @@ fn xdotool(args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Put the pointer on screen point `(x, y)` and wait until the server has it there. `mousemove --sync` waits
-/// for the pointer to MOVE, so it would wait forever for a pointer already standing on the point (or for a
-/// point off the screen, where the pointer stops at the edge): neither is sent to it.
+/// `mousemove --sync` waits for a move, so a point the pointer is already on (or off screen) is not sent.
 fn pointer_to(x: i32, y: i32) {
     let shell = xdotool(&["getmouselocation", "--shell"]);
     let read = |key: &str| -> i32 {
@@ -74,8 +63,7 @@ pub fn drain(quiet: Duration, limit: Duration) {
     }
 }
 
-/// The X window of `window`, after it is mapped and laid out. The window gets a unique title (the test owns
-/// it), which is how `xdotool` finds it among the other windows a test binary has built.
+/// The X window of `window` once mapped and laid out; a unique title is how `xdotool` finds it.
 fn xid_of(window: &impl IsA<gtk::Window>) -> String {
     let window = window.as_ref();
     let title = format!("naivepost-real-input-{}", window.as_ptr() as usize);
@@ -101,7 +89,6 @@ fn xid_of(window: &impl IsA<gtk::Window>) -> String {
     }
 }
 
-/// Where the X window `xid` sits on the screen.
 fn origin_of(xid: &str) -> (f64, f64) {
     let shell = xdotool(&["getwindowgeometry", "--shell", xid]);
     let read = |key: &str| -> f64 {
@@ -145,16 +132,12 @@ pub fn screen_point(widget: &impl IsA<gtk::Widget>, x: f64, y: f64) -> (String, 
     )
 }
 
-/// After the X server has the events, give GTK time to read and handle them. The Cut page keeps 50 ms polls
-/// running (the thumbnail worker, the background workers) and a playing preview ticks every 20 ms, so the loop
-/// is never idle for long: 15 ms without a dispatch is the gap between two of those, by when an input event
-/// the server already holds has been read. The cap keeps a page that animates without pause from stalling.
+/// Lets GTK handle what the server holds: 15 ms with no dispatch (50 ms polls and a 20 ms preview tick keep the
+/// loop busy); the cap stops a page that animates without pause from stalling.
 fn settle_input() {
     drain(Duration::from_millis(15), Duration::from_millis(800));
 }
 
-/// A real click of `button` (1 left, 2 middle, 3 right) at `(x, y)` in `widget`'s coordinates.
-/// Move the real pointer over `widget` at `(x, y)` without pressing, and let the motion land.
 pub fn real_hover(widget: &impl IsA<gtk::Widget>, x: f64, y: f64) {
     let (_, sx, sy) = screen_point(widget, x, y);
     pointer_to(sx, sy);
@@ -169,8 +152,6 @@ pub fn real_click(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button: u32) {
     settle_input();
 }
 
-/// A real double click of `button` at `(x, y)` in `widget`'s coordinates: two presses inside the
-/// display's double-click time, the way a person double-clicks.
 pub fn real_double_click(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button: u32) {
     let (_, sx, sy) = screen_point(widget, x, y);
     pointer_to(sx, sy);
@@ -186,14 +167,12 @@ pub fn real_double_click(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button:
     settle_input();
 }
 
-/// A real click in the middle of `widget`: how a person presses a button.
 pub fn real_click_centre(widget: &impl IsA<gtk::Widget>) {
     let widget = widget.as_ref();
     let (w, h) = (f64::from(widget.width()), f64::from(widget.height()));
     real_click(widget, w / 2.0, h / 2.0, 1);
 }
 
-/// A real drag with `button` from `from` to `to` (both in `widget`'s coordinates), moved in `steps` motions.
 pub fn real_drag(widget: &impl IsA<gtk::Widget>, from: (f64, f64), to: (f64, f64), button: u32) {
     let (_, ax, ay) = screen_point(widget, from.0, from.1);
     let (_, bx, by) = screen_point(widget, to.0, to.1);
@@ -212,8 +191,7 @@ pub fn real_drag(widget: &impl IsA<gtk::Widget>, from: (f64, f64), to: (f64, f64
     settle_input();
 }
 
-/// Real wheel notches over `(x, y)`: `notches` > 0 scrolls down (away), < 0 up; `mods` held meanwhile
-/// (xdotool names: "ctrl", "shift", "alt").
+/// `notches` > 0 scrolls down, < 0 up; `mods` are xdotool names ("ctrl", "shift", "alt") held meanwhile.
 pub fn real_scroll(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, notches: i32, mods: &[&str]) {
     let (_, sx, sy) = screen_point(widget, x, y);
     pointer_to(sx, sy);
@@ -232,8 +210,7 @@ pub fn real_scroll(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, notches: i32,
     settle_input();
 }
 
-/// A real key press on `window` (an xdotool key name, modifiers joined with '+', e.g. "ctrl+z", "Delete",
-/// "comma"). The window gets the keyboard focus first, as a person's click would give it.
+/// `keys` is an xdotool key name, modifiers joined by '+' ("ctrl+z", "Delete"); the window gets focus first.
 pub fn real_key(window: &impl IsA<gtk::Window>, keys: &str) {
     let xid = xid_of(window);
     xdotool(&["windowfocus", "--sync", &xid]);

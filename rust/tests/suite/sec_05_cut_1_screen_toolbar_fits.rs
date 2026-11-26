@@ -1,17 +1,5 @@
-//! §05-cut#1-screen, the bar itself: every control §1 numbers **5**-**22** is ON the single toolbar row
-//! at the window's own default size, not scrolled out of sight inside its group.
-//!
-//! `spec/05-cut.md` §1 says "Below it, top to bottom: the toolbar (one row)", and `spec/img/05-cut.png`
-//! draws all eighteen controls across that one row. Each group sits in a `gtk::ScrolledWindow` so the shell
-//! stays shrinkable (`tests/suite/window_shrinks.rs`), which means a group narrower than its buttons hides
-//! the tail rather than widening the page — exactly what happened before this test existed: with the three
-//! transport buttons labelled in words, `group-transport` asked for 1255 px, GTK handed `group-verbs` 244
-//! of its 675 px, and Copy/Paste/Insert/Lane (§1 **13**-**16**) were at x=769..1194 INSIDE that scroller,
-//! off the visible bar. So the check is geometric: each named control's right edge must be inside the
-//! toolbar's own right edge.
-//!
-//! The second check pins the other half of the same fix: §A group 1 spells the transport as glyphs
-//! (▶, ▶✂, ▶✂✂) with the sentence in the tooltip, which is what bought back the ~1000 px.
+//! §05-cut §1 Screen, the bar itself: every control §1 numbers 5-22 sits on the single toolbar row at the
+//! window's default size, not scrolled out of sight inside its group; §A group 1's transport is glyphs.
 
 use crate::common;
 use adw::prelude::*;
@@ -24,8 +12,7 @@ static RAN_GLYPHS: AtomicBool = AtomicBool::new(false);
 static RAN_VOLUME_ICON: AtomicBool = AtomicBool::new(false);
 static RAN_POPOVER: AtomicBool = AtomicBool::new(false);
 
-/// A Cut page over a session with footage, sized the way `just snapshot 05-cut` sizes it: the layout
-/// collapses to one column without an explicit size before `present()`.
+/// A Cut page over a session with footage, sized before `present()` as `just snapshot 05-cut` sizes it.
 fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-bar-w-{}", std::process::id()));
@@ -42,7 +29,7 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
 
     let window = naivepost::ui::build_window(app, &seed, "Prepare");
     hold_last_window(window.clone());
-    // §1's minimum size: the toolbar must hold every control at the size the window can never go under.
+    // §1's minimum size, the narrowest the toolbar is ever given.
     window.set_default_size(1240, 900);
     window.present();
     naivepost::ui::tab_button(&window, naivepost::shell::Page::Cut)
@@ -67,7 +54,7 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §1 items **5**-**22** (16, ⇲ Lane, is gone since 2026-11-22), by the names every flow's tests already use.
+/// §1 items 5-22 (16, ⇲ Lane, is gone), by the names every flow's tests use.
 const BAR_CONTROLS: [(&str, &str); 17] = [
     ("play-recording-button", "5 \u{25b6} the recording"),
     ("play-cut-button", "6 \u{25b6}\u{2702} the cut"),
@@ -91,8 +78,7 @@ const BAR_CONTROLS: [(&str, &str); 17] = [
     ("zoom-in-button", "22 zoom +"),
 ];
 
-/// Every control is realized, mapped, and ends inside the bar's own right edge. Printed as numbers
-/// because "clipped" is a distance: the failing line names the control and both edges.
+/// Every control is realized, mapped, and ends inside the bar's right edge; printed as numbers.
 fn check_every_control_sits_on_the_bar(app: &adw::Application) {
     let window = cut_page(app);
     let bar = common::find_named(&window, "cut-toolbar").expect("\u{a7}A's toolbar is on the page");
@@ -109,8 +95,7 @@ fn check_every_control_sits_on_the_bar(app: &adw::Application) {
     let mut natural_by_group: std::collections::BTreeMap<String, i32> =
         std::collections::BTreeMap::new();
     let mut clipped: Vec<String> = Vec::new();
-    // `compute_bounds` answers in NATIVE coordinates, which is what "inside the bar" has to mean here; a
-    // widget's own x/y getters answer against its parent and would compare two different frames.
+    // `compute_bounds` answers in native coordinates; a widget's own x/y getters answer against its parent.
     for (name, what) in BAR_CONTROLS {
         let widget = common::find_named(&window, name)
             .unwrap_or_else(|| panic!("\u{a7}1 item {what} is missing from the page: `{name}`"));
@@ -118,8 +103,7 @@ fn check_every_control_sits_on_the_bar(app: &adw::Application) {
             .compute_bounds(window.upcast_ref::<gtk::Widget>())
             .unwrap_or_else(|| panic!("`{name}` ({what}) has no bounds -- never laid out"));
         let right = bounds.x() + bounds.width();
-        // The group's own viewport: a control can sit inside the BAR and still paint clipped, because
-        // each group is a ScrolledWindow whose row may be wider than the share the bar gave it.
+        // A control inside the bar can still paint clipped: each group is a ScrolledWindow narrower than its row.
         let mut owner: Option<gtk::Widget> = Some(widget.clone().upcast());
         let mut group_name = String::from("-");
         let mut group_left = f64::NAN;
@@ -129,9 +113,7 @@ fn check_every_control_sits_on_the_bar(app: &adw::Application) {
         while let Some(node) = owner {
             let gname = node.widget_name().to_string();
             if gname.starts_with("group-") && !gname.ends_with("-row") {
-                // The VIEWPORT is the scroller inside the named box, not the box: its own width is the
-                // hole the buttons show through, and the row it holds may be wider than that -- which is
-                // exactly what paints a control clipped while it still sits inside the BAR.
+                // The viewport is the scroller inside the named box: its width is the hole the buttons show through.
                 let scroll = node
                     .downcast_ref::<gtk::Box>()
                     .and_then(|b| b.first_child())
@@ -170,17 +152,13 @@ fn check_every_control_sits_on_the_bar(app: &adw::Application) {
                 right, bar_right
             ));
         } else if f64::from(right) > group_right + 1.0 {
-            // The check `spec/img/05-cut.png` actually asks for: a control inside the BAR but past its own
-            // group's viewport is PAINTED clipped -- the scroller shows the hole, not the row.
             clipped.push(format!(
                 "{name} ({what}) ends at {right:.0}, past {group_name}'s viewport {group_left:.0}..{group_right:.0}",
             ));
         }
     }
     let sum: i32 = natural_by_group.values().sum();
-    // The bar's own arithmetic at §1's floor: five 4 px gaps between the six groups. This is the number
-    // that decides whether every \u{a7}1 control can sit inside its own group, so it is asserted, not just
-    // printed — a wider label or fatter padding that pushes it past the bar clips a control again.
+    // The bar's own arithmetic at §1's floor: five 4 px gaps between the six groups.
     let needed = sum + 5 * 4;
     println!(
         "SUM natural={sum} + spacing={} = {} against bar {}",
@@ -205,8 +183,7 @@ wide at \u{a7}1's floor: some group scrolls and hides its controls — {natural_
     window.close();
 }
 
-/// §A group 1 spells the transport as glyphs and puts the sentence in the tooltip; that is what keeps the
-/// row to one line. The table is the single source, so pinning it pins the bar.
+/// §A group 1 spells the transport as glyphs with the sentence in the tooltip, which keeps the row to one line.
 fn check_the_transport_is_glyphs_with_the_sentence_in_the_tip(app: &adw::Application) {
     let transport = &naivepost::cut_screen::TRANSPORT_BUTTONS;
     assert_eq!(
@@ -218,7 +195,6 @@ fn check_the_transport_is_glyphs_with_the_sentence_in_the_tip(app: &adw::Applica
         transport[2].label, "\u{25b6}\u{2702}\u{2702}",
         "\u{a7}1 item 7"
     );
-    // ...and the words did not disappear, they moved where \u{a7}A puts them.
     assert!(
         transport[0].tip.contains("cuts and all"),
         "the tooltip carries F2.1's sentence: {:?}",
@@ -237,7 +213,6 @@ fn check_the_transport_is_glyphs_with_the_sentence_in_the_tip(app: &adw::Applica
         transport[2].tip
     );
 
-    // And on screen: the realized button answers with the same glyph and the same tip.
     let window = cut_page(app);
     let button = common::find_named(&window, "play-recording-button")
         .expect("\u{a7}1 item 5 is on the page");
@@ -253,8 +228,7 @@ fn check_the_transport_is_glyphs_with_the_sentence_in_the_tip(app: &adw::Applica
             .is_some_and(|tip| tip.contains("cuts and all")),
         "and its tooltip says what it plays"
     );
-    // The four frame steps too: \u{a7}A group 1 spells them \u{2039}\u{2039}f, \u{2039}f, f\u{203a}, f\u{203a}\u{203a}
-    // (the sentence is `FRAME_TIP`).
+    // The four frame steps too: §A group 1 spells them ‹‹f, ‹f, f›, f›› (the sentence is `FRAME_TIP`).
     for (name, glyph) in [
         ("line-step-back-five", "\u{2039}\u{2039}f"),
         ("line-step-back", "\u{2039}f"),
@@ -276,10 +250,7 @@ fn check_the_transport_is_glyphs_with_the_sentence_in_the_tip(app: &adw::Applica
     window.close();
 }
 
-/// §A group 2: "volume control (icon + 0..100, 120 px, shared tooltip)". The icon is a glyph the app owns
-/// (`cut_cameras::SPEAKER_GLYPH`), so it renders with no icon theme — and "renders" is the claim being tested:
-/// a label that never gets pixels would satisfy a name lookup and show nothing, so the check waits for real
-/// width/height through `common::wait_until`, never a guessed pause.
+/// §A group 2: "volume control (icon + 0..100, 120 px, shared tooltip)"; the app's own glyph gets real pixels.
 fn check_the_volume_group_wears_its_icon(app: &adw::Application) {
     let window = cut_page(app);
     // The page's own door for the slider, so this check and F2.5's read the same widget.
@@ -301,7 +272,6 @@ fn check_the_volume_group_wears_its_icon(app: &adw::Application) {
         Some(naivepost::cut_screen::VOLUME_ICON),
         "the icon is the prototype's `audio-volume-high-symbolic`"
     );
-    // Order inside the row: icon, then slider -- \u{a7}A's "icon + 0..100", with no word beside them.
     let order: Vec<String> = row
         .observe_children()
         .iter::<glib::Object>()
@@ -338,11 +308,8 @@ fn check_the_volume_group_wears_its_icon(app: &adw::Application) {
     window.close();
 }
 
-/// §1 item 17 is a dropdown ("✚ Effect ▾"), so the button must OWN a popover holding the six effects — a
-/// flat box painted on the page would open nothing on screen. Popping a popover needs a mapped, focused
-/// surface, which headless hands to the window manager rather than to this page, so what is asserted is the
-/// widget contract the toolkit uses: the MenuButton carries a real `gtk::Popover`, its rows are the six
-/// §1 names in order, and activating the button drives that same MenuButton's active state.
+/// §1 item 17, "✚ Effect ▾": the MenuButton owns a real Popover with the six effects in order. Headless cannot
+/// pop it, so the widget contract the toolkit drives is what is asserted.
 fn check_the_effects_button_opens_a_real_popover(app: &adw::Application) {
     let window = cut_page(app);
     let button =
@@ -384,14 +351,9 @@ fn check_the_effects_button_opens_a_real_popover(app: &adw::Application) {
         held, wanted,
         "the popover holds \u{a7}1's six effects, in \u{a7}1's order"
     );
-    // Fire it the way the toolkit does; the button's own active state is what shows the popover.
     button.emit_by_name::<()>("activate", &[]);
     settle();
     println!("POPOVER active after activate = {}", menu.is_active());
-    // What a person sees when the dropdown opens is the popover's own mapped surface; headless has no window
-    // manager to map it (this file's older check says the same of the six rows), so the contract asserted here
-    // is the one GTK drives from: the button IS a MenuButton, it OWNS a gtk::Popover, and that popover holds
-    // \u{a7}1's six rows — which is what `set_active(true)`/a real click pops up on a desktop.
     RAN_POPOVER.store(true, Ordering::SeqCst);
     window.close();
 }

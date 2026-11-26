@@ -1,16 +1,6 @@
-//! F2.8's picture, pinned by state instead of by eye.
-//!
-//! `spec/img/05-trim.png` shows one state: clip 2's end border dragged inward, with the status row carrying
-//! S1's trim sentence. The completion check that reopened this item found `just snapshot 05-trim` rendering
-//! the bare fixture — no staged trim, no dragged border, no sentence — so the staging arm in
-//! `snapshot_trim` is the fix and this file is what keeps it fixed: each check calls the same `stage` the
-//! recipe calls (or the strip's own drag gesture) and asserts on the cut, the status row and the frame the
-//! panel asked for. A staging arm that quietly fell back to the fixture would fail here.
-//!
-//! One application, one `connect_activate` (`tests/suite/f2_7_shot_states.rs`'s shape): a second `adw::Application`
-//! per process is refused by GIO, and a panic inside `connect_activate` escapes into GTK's C loop and aborts
-//! with no message, so the checks run under `catch_unwind` inside the single activation and their failures are
-//! asserted outside it.
+//! F2.8's picture (`05-trim.png`: clip 2's end border dragged inward, S1's trim sentence), pinned by state: each check
+//! calls the snapshot recipe's `stage` or the strip's own drag gesture.
+//! One activation: a panic inside `connect_activate` aborts GTK's C loop, so checks run under `catch_unwind`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,7 +16,7 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle, status_
 static RAN_SHOT: AtomicBool = AtomicBool::new(false);
 static RAN_DRAG: AtomicBool = AtomicBool::new(false);
 
-/// The fixture the shot starts from: two clips with a hole, matching `snapshot_trim::seeded`.
+/// Two clips with a hole, matching `snapshot_trim::seeded`.
 fn fixture_cut() -> Cut {
     Cut {
         segs: vec![
@@ -47,7 +37,7 @@ fn fixture_cut() -> Cut {
     }
 }
 
-/// A Cut-page window on that fixture, in its own temp folder so the drag has a real `cut/cut.json` to write.
+/// In its own temp folder, so the drag has a real `cut/cut.json` to write.
 fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     let root =
         std::env::temp_dir().join(format!("naivepost-f28-shots-{}-{slug}", std::process::id()));
@@ -66,8 +56,7 @@ fn shot_window(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
         .emit_by_name::<()>("clicked", &[]);
     ui::reopen_history_on(&fixture_cut());
     ui::seed_review_cut(&fixture_cut());
-    // The shot's tape: the trimmed tail has to reopen into filmed material, and the recorded length is what
-    // sets the strip's zoom floor (see [`strip_pps_now`]). Seeded BEFORE any pixel maths, as the program does.
+    // Seeded before any pixel maths: the recorded length sets the strip's zoom floor.
     ui::set_session_recordings(&tape());
     ui::refresh_camera_rows(&window);
     settle();
@@ -81,7 +70,7 @@ fn seg_at(index: usize) -> Seg {
         .unwrap_or_else(|| panic!("the cut lost clip #{index}"))
 }
 
-/// Total kept footage seconds — a trim of an END shortens this by exactly what was dropped.
+/// Kept footage seconds: a trim of an end shortens it by exactly what was dropped.
 fn total(segs: &[Seg]) -> f64 {
     segs.iter()
         .filter(|seg| seg.ins.is_empty() && seg.e > seg.s)
@@ -89,15 +78,8 @@ fn total(segs: &[Seg]) -> f64 {
         .sum()
 }
 
-/// Fire the strip's own left-button trim drag the way GTK does: press on the drawn border's pixel, move to the
-/// target's pixel, release there. Pixels come from the strip's own geometry (`clip_boxes` at `strip_pps`), so
-/// the hand grabs the pixel the paint drew.
-///
-/// The offsets are small ON PURPOSE. A `drag-update`/`drag-end` carries the offset from the press, and the strip
-/// converts it with `x / strip_pps()` — it treats the number as an absolute second (that is how its own
-/// throttled ticks work, one tick per mouse-move event). So a test that asks for 14 s of travel in ONE update
-/// gets 14 × pps seconds asked for, which the clamp stops at the next clip's start + 1 s. Real hands send many
-/// updates; this walks the border in [`STEP`] -second ticks, which is what a hand actually does.
+/// Fire the strip's own trim drag as GTK does, at the pixels `clip_boxes` drew, walking the border in [`STEP`]-second
+/// ticks as a hand does.
 fn drag_border(window: &adw::ApplicationWindow, index: usize, border: Border, to_seconds: f64) {
     let trimmer = ui::trim_gesture().expect("the Cut page wired a trim drag");
     let pps = deepened_pps(window);
@@ -117,9 +99,7 @@ fn drag_border(window: &adw::ApplicationWindow, index: usize, border: Border, to
     } else {
         boxes[index].x
     } / pps;
-    // The drag's own geometry must be readable before it is fired: the grab pixel has to fall inside §S1's
-    // `EDGE_GRAB_PX` reach of the border this test means, or the press would take a different clip (or none) and
-    // prove nothing about the one named here.
+    // The grab pixel must fall inside §S1's `EDGE_GRAB_PX` of this border, or the press takes another clip.
     assert!(
         (from_seconds - if matches!(border, Border::End) { 60.0 } else { 40.0 }).abs() < 0.5,
         "clip {}'s {border:?} reads at {from_seconds} s at {pps} px/s; the strip is not painted where this \"
@@ -128,20 +108,14 @@ fn drag_border(window: &adw::ApplicationWindow, index: usize, border: Border, to
     );
     trimmer.emit_by_name::<()>("drag-begin", &[&grab_px, &0.0f64]);
     settle();
-    // The strip converts an update's number as an ABSOLUTE second (`x / strip_pps()`), so one tick can in
-    // principle ask for the whole travel — but §S1's 90 ms scrub gate swallows every tick after the first, and a
-    // synthetic burst lands all of them inside one millisecond, so only the FIRST would ever write. A real hand
-    // sends its moves spread over time; this walks the border in [`STEP`]-second ticks with the gate waited out
-    // between them, which is the same sequence of writes the handler makes.
+    // §S1's 90 ms scrub gate swallows ticks fired inside one millisecond, so the walk waits the gate out between ticks.
     let target = naivepost::cut_trim::clamp_edge(
         &ui::review_cut_segs(),
         index,
         border,
         to_seconds,
         0.0,
-        // The wall the strip hands the rule (`window_trim_strip::TRACK_REC_END`, crate-private): a trim needs
-        // some end rather than none, and 3600 s sits far past this fixture's tape, so the answer comes from the
-        // clip and its neighbours alone.
+        // `window_trim_strip::TRACK_REC_END`: far past this tape, so the answer comes from the clip and neighbours.
         3600.0,
     );
     println!(
@@ -161,10 +135,7 @@ fn drag_border(window: &adw::ApplicationWindow, index: usize, border: Border, to
     while (here - to_seconds).abs() > STEP.abs() {
         here += direction;
         wait_past_scrub_gate();
-        // The strip reads an update's number as an absolute second (`x / strip_pps()`), so the value handed to
-        // the signal is that second times pps — NOT the offset from the press. That is how its own throttled
-        // ticks are built, and it is what the release below does too; passing an offset here made every tick ask
-        // for `from + to` seconds, which the clamp then stopped at the neighbour's start + 1 s.
+        // The strip reads an update's number as an absolute second (`x / strip_pps()`), not the offset from the press.
         trimmer.emit_by_name::<()>("drag-update", &[&(here * pps), &0.0f64]);
         settle();
     }
@@ -188,20 +159,14 @@ fn drag_border(window: &adw::ApplicationWindow, index: usize, border: Border, to
     );
 }
 
-/// How far one simulated mouse-move tick takes the border — a whole second, so a short drag stays a handful of
-/// events while each tick still asks for a second the strip is painted at.
+/// One tick per simulated mouse-move: a short drag stays a handful of events.
 const STEP: f64 = 1.0;
 
-/// The snapshot recipe stages its trim by calling the same door with these numbers; a test that fires the real
-/// gesture must aim at the same clip and the same second or it proves a different edit than the picture shows.
+/// The clip the snapshot recipe stages, so the real gesture proves the edit the picture shows.
 const SHOT_CLIP: usize = 1;
 const SHOT_TO: f64 = 46.0;
 
-/// The strip's pixels-per-second, read AFTER the toolbar's own + door has been walked: `cut_view::strip_pps`
-/// is `live_pps` over the declared strip width, so it answers whatever zoom the page is really painted at —
-/// which is the only number that makes a pixel target mean what the test aimed at. At the fit-only floor (a
-/// 120 s take in a 480 px strip is ~3.8 px/s) one update's offset can ask for seconds the clamp then refuses,
-/// and the drag proves nothing about where it was pointed.
+/// Read after the toolbar's + door: at the fit-only floor one update could ask for seconds the clamp refuses.
 fn deepened_pps(window: &adw::ApplicationWindow) -> f64 {
     for _ in 0..6 {
         ui::press_zoom(window, true);
@@ -212,8 +177,7 @@ fn deepened_pps(window: &adw::ApplicationWindow) -> f64 {
     pps
 }
 
-/// The tape every check films: 120 s, long enough that the strip's floor leaves real room to drag (a 50 s take
-/// fits the 480 px strip at ~9.6 px/s and clamps any pull past the fit).
+/// 120 s, long enough that the strip's floor leaves room to drag.
 fn tape() -> Vec<naivepost::timeline::Recording> {
     vec![naivepost::timeline::Recording {
         base: "session-tape".to_string(),
@@ -222,11 +186,7 @@ fn tape() -> Vec<naivepost::timeline::Recording> {
     }]
 }
 
-/// Wait until wall-clock time has passed §S1's scrub throttle again, so the next emitted tick is one the strip
-/// will actually write rather than swallow. The gate is `cut_trim::scrubs` on real milliseconds (90 ms), so the
-/// condition asked for is "at least SCRUB_MS since this drag last wrote" — checked, waited for briefly, failed
-/// with a deadline rather than guessed at. A test never waits a fixed number of turns here because the thing it
-/// waits on is a clock, not a queue.
+/// Wait out §S1's scrub throttle (`cut_trim::scrubs`, 90 ms of wall clock), so the next tick is written.
 fn wait_past_scrub_gate() {
     let started = std::time::Instant::now();
     loop {
@@ -237,7 +197,6 @@ fn wait_past_scrub_gate() {
     }
 }
 
-/// The staged shot: the recipe's own sentence, the trimmed edge it claims, and the painted row agreeing.
 fn check_shot(app: &adw::Application) {
     let window = shot_window(app, "shot");
     let before = total(&ui::review_cut_segs());
@@ -284,7 +243,6 @@ fn check_shot(app: &adw::Application) {
     window.close();
 }
 
-/// The wire: the strip's own gesture, fired the way GTK does, trims the same edge and prints the same sentence.
 fn check_real_drag(app: &adw::Application) {
     let window = shot_window(app, "drag");
     drag_border(&window, SHOT_CLIP, Border::End, SHOT_TO);
@@ -306,10 +264,7 @@ fn check_real_drag(app: &adw::Application) {
     );
     let asked = naivepost::ui::cut_picture::preview_asked_for_test()
         .expect("the page asks for a frame of the session it watches");
-    // S1's "the picture lands on the edge": paused, the line goes with the edge and the panel asks for that second's
-    // still (`f2_8_a_paused_trim_moves_the_picture` measures it through a real drag); playing, the player is re-sought,
-    // which a headless snapshot cannot show. What this proves is the door the scrub aims at — the panel's own ask,
-    // converted to the file's seconds by `timeline::local_at`.
+    // Paused, the panel asks for the edge's still, converted to the file's seconds by `timeline::local_at`.
     assert_eq!(
         asked.0, "session-tape",
         "the panel is watching the session the trim trimmed"

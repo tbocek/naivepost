@@ -1,8 +1,5 @@
-//! §07-narrate#1-screen **2**, the preview: paused it shows the frame Prepare extracted for the second under the
-//! line, and while ▶ plays it shows the built-in player's own frames. The first rewrite looked the still up once,
-//! while the page's recordings were still the stand-ins the cut implies (they have no frames), held "nothing" as
-//! its answer and never looked again, so the preview was black at rest; and it spelled "nothing found" the same way
-//! as "the player's frames are up", so when ▶ started the player its frames were never put on the picture either.
+//! §07-narrate#1-screen **2**, the preview: paused it shows Prepare's extracted frame for the second under the
+//! line; while ▶ plays it shows the built-in player's own frames.
 
 use std::path::Path;
 use std::process::Command;

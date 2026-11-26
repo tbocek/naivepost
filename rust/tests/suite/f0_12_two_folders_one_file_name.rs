@@ -1,7 +1,5 @@
-// F0.12 S2: two recordings with one file name from different folders (two cameras' GX010001.MP4, two recorders'
-// ZOOM0001.WAV) are two copies in sources/, the second under a free name. First rewrite: the copy target was
-// `sources/<file name>` whatever folder the file came from, so the second overwrote the first or, at the same size,
-// was skipped as already in.
+// F0.12 S2: two recordings with one file name from different folders (two cameras' GX010001.MP4) are two copies in
+// sources/, the second under a free name.
 
 use naivepost::add_sources;
 use naivepost::project::Project;
@@ -42,7 +40,6 @@ fn f0_12_s2_the_same_name_from_two_folders_is_two_recordings() {
         add_sources::renamed_line(&b, &sources.join("GX010001-2.MP4")).as_deref(),
         Some(">>> GX010001.MP4 is copied as GX010001-2.MP4 -- sources/ already holds a different GX010001.MP4")
     );
-    // Adding B again is the same recording: no third row, no third copy.
     let again =
         crate::common::add_sources(&mut project, &root, &dir, std::slice::from_ref(&b), true)
             .expect("added again");
@@ -62,7 +59,6 @@ fn f0_12_s2_a_copy_from_before_the_origins_is_still_the_same_file() {
         add_sources::copy_target(&a, &dir.join("sources")),
         dir.join("sources/GX010001.MP4")
     );
-    // A different, longer file of that name gets its own.
     let b = root.join("CAM_B/GX010001.MP4");
     write(&b, b"camera B, a longer recording");
     assert_eq!(

@@ -1,15 +1,5 @@
-//! §05-cut#1-screen — the Cut page's own ORDER, measured off a real window rather than eyeballed.
-//!
-//! `spec/inventory/cut.md` §A: "Page = vertical paned (380): top = horizontal paned (660) of preview
-//! (… ) and the form column; bottom = toolbar, tracks, scrollbar." §1 counts the same top to bottom:
-//! **1** preview with the reading column beside it, **5**-**22** the toolbar, **23**-**30** the tracks,
-//! **31** the scrollbar. The widgets were built in the order the flows arrived, so before
-//! `ui::cut_page_layout::arrange` existed the shot showed the tape at the top, one small plate of
-//! preview under it, ~750 px of empty box, and the strip narrower than the band beside it.
-//!
-//! Every check reads NUMBERS out of the realized tree — child order from `first_child()`/
-//! `next_sibling()`, positions from `compute_bounds()`, widths from `width()` — because a layout that
-//! merely renders is not evidence: the broken page rendered fine and was wrong by 750 px.
+//! §05-cut §1 Screen, the Cut page's order (inventory/cut.md §A: a vertical paned of 380 over toolbar, tracks and
+//! scrollbar, its top a horizontal paned of 660), read as numbers off a realized window.
 
 use crate::common;
 use adw::prelude::*;
@@ -25,13 +15,10 @@ static RAN_VSPLIT: AtomicBool = AtomicBool::new(false);
 static RAN_HSPLIT: AtomicBool = AtomicBool::new(false);
 static RAN_BELOW: AtomicBool = AtomicBool::new(false);
 
-/// How far below the toolbar's bottom edge the tape may start. §A puts the tracks DIRECTLY under the
-/// toolbar; the arrangement bug left ~750 px of empty plate between them, so anything past this fails.
+/// How far below the toolbar the tape may start: §A puts the tracks directly under it.
 const MAX_TOOLBAR_TO_TAPE_PX: i32 = 260;
 
-/// The page's own vertical box: the ancestor whose DIRECT children include the toolbar, which is where
-/// every part of the Cut page was appended. Reading children here rather than walking the whole tree is
-/// what makes "which comes first" a question with one answer.
+/// The page's own vertical box: the toolbar's ancestor whose direct children are the page's parts.
 fn page_box_of(toolbar: &gtk::Widget) -> gtk::Box {
     let mut candidate = toolbar.parent().expect("the toolbar sits in a box");
     loop {
@@ -63,8 +50,7 @@ fn child_names(page_box: &gtk::Box) -> Vec<String> {
         .collect()
 }
 
-/// A widget's top and bottom edge in window coordinates. `translate_coordinates` answers with the point
-/// relative to the native surface, which is the one frame every widget on this page shares.
+/// A widget's top and bottom edge in window coordinates (the native surface every widget here shares).
 #[allow(deprecated)] // 4.12's replacement needs a surface node this tree does not hand out
 fn edges(widget: &gtk::Widget) -> (i32, i32) {
     let native = widget
@@ -77,8 +63,7 @@ fn edges(widget: &gtk::Widget) -> (i32, i32) {
     (top, top + widget.height())
 }
 
-/// How far below the tape's bottom edge §A's scrollbar (§1 badge **31**) may sit. The bar is the next thing
-/// in the same pane, so anything past a row spacing or two means something else was packed between them.
+/// How far below the tape §A's scrollbar (badge 31) may sit: it is the next thing in the same pane.
 const MAX_TAPE_TO_BAR_PX: i32 = 24;
 
 /// A widget's left edge in window coordinates, alongside its top edge.
@@ -93,13 +78,10 @@ fn left_edge(widget: &gtk::Widget) -> (i32, i32) {
     (x as i32, y as i32)
 }
 
-/// How far a divider may sit from the number §A opens it at. The paned takes what GTK gives it after the
-// two panes' own minimums are honoured, so this is slack for the layout engine, not for a wrong constant:
-// the arrangement bug was 750 px off and every tolerance here is tens of pixels.
+/// Slack for the layout engine around §A's divider positions, after GTK honours both panes' minimums.
 const SPLIT_SLACK_PX: i32 = 12;
 
-/// A window on the Cut page over a session with footage, sized the way a real window is: a Cut-page
-/// layout collapses to one column without an explicit size before `present()`.
+/// A Cut page over a session with footage, sized before `present()` or it collapses to one column.
 fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-layout-w-{}", std::process::id()));
@@ -122,9 +104,7 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
         .expect("the shell has a Cut tab")
         .emit_clicked();
     common::wait_for_stable_layout(&window);
-    // Recordings BEFORE the cut: `set_session_recordings` borrows the page's own slot and a
-    // `seed_review_cut` that follows re-reads it, so the order matters (the reverse panics `RefCell
-    // already borrowed` inside `cut_folds`). Same order `tests/suite/sec_05_cut_1_band_paints.rs` uses.
+    // Recordings before the cut: the reverse order panics "already borrowed" inside `cut_folds`.
     naivepost::ui::set_session_recordings(&[naivepost::timeline::Recording {
         base: "lecture".into(),
         start: 0.0,
@@ -144,9 +124,7 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §A's order as numbers, read where each part now sits: the TOP/BOTTOM divider (`cut-page-split`) comes
-/// before the toolbar and holds the left/right one (`cut-top`) in its upper pane; below the divider, the
-/// toolbar comes before the tape, the band's stack before the trim strip, and the scrollbar is LAST.
+/// §A's order: `cut-page-split` holds `cut-top` above the divider; below it toolbar, tape, strip, scrollbar last.
 fn check_the_page_children_are_in_spec_order(app: &adw::Application) {
     let window = cut_page(app);
     let toolbar = common::find_named(&window, "cut-toolbar").expect("§A's toolbar is on the page");
@@ -162,7 +140,6 @@ fn check_the_page_children_are_in_spec_order(app: &adw::Application) {
                 )
             })
     };
-    // `cut-top` is no longer beside the toolbar -- it is above the divider, in the box one level up.
     let vsplit = common::find_named(&window, "cut-page-split")
         .and_then(|w| w.downcast::<gtk::Paned>().ok())
         .expect("§A's vertical paned (380) is on the page");
@@ -175,11 +152,8 @@ fn check_the_page_children_are_in_spec_order(app: &adw::Application) {
         at("cut-toolbar") < at("track-layers"),
         "the toolbar comes before the tape: {names:?}"
     );
-    // §1's tracks are ONE stack — `track-layers` — so nothing else sits between the band and the row list:
-    // the old placeholder strip (with its own ruler + kept bar) is no longer part of the visible page.
     let bar = at("track-scrollbar");
-    // The effects lane is NOT in this list: §06-effects#2 packs it under the preview frame, so it
-    // travels inside `cut-top` with the picture rather than below the divider.
+    // The effects lane is not in this list: §06-effects §2 packs it under the preview frame.
     for name in ["cut-toolbar", "track-layers", "camera-rows"] {
         assert!(
             at(name) < bar,
@@ -189,7 +163,6 @@ fn check_the_page_children_are_in_spec_order(app: &adw::Application) {
     RAN_ORDER.store(true, Ordering::SeqCst);
 }
 
-/// No wall of empty plate between the toolbar and the tape: the gap is a number read off the tree.
 fn check_no_gap_between_toolbar_and_tape(app: &adw::Application) {
     let window = cut_page(app);
     let toolbar = common::find_named(&window, "cut-toolbar").expect("§A's toolbar is on the page");
@@ -206,8 +179,7 @@ fn check_no_gap_between_toolbar_and_tape(app: &adw::Application) {
     RAN_NO_GAP.store(true, Ordering::SeqCst);
 }
 
-/// §1's seat for badge 1: the preview got its pane (not the 240 px thumbnail of the broken shot), the
-/// reading column sits BESIDE it rather than stacked under it, and the eight rows keep their own width.
+/// §1 badge 1: the preview gets its pane, and the reading column sits beside it and keeps its width.
 fn check_the_preview_outranks_the_reading_column(app: &adw::Application) {
     let window = cut_page(app);
     let preview =
@@ -229,9 +201,7 @@ fn check_the_preview_outranks_the_reading_column(app: &adw::Application) {
         "the preview holds its pane, not its {} px minimum: {preview_w} px",
         naivepost::ui::window::PREVIEW_PANEL_W as i32
     );
-    // §A's picture is "contain-fit, min height 160", and `spec/img/05-cut.png` draws it filling the upper
-    // pane -- not the 135 px thumbnail shape the panel is built at. The arrangement hands the pane's own
-    // height to it (`cut_preview_panel::grow_to`), so here the panel must stand at least that floor tall.
+    // §A's picture is "contain-fit, min height 160": the arrangement hands it the pane's height (`grow_to`).
     assert!(
         preview.height() >= naivepost::ui::cut_page_layout::PREVIEW_FLOOR_H as i32,
         "the preview fills its pane to \u{a7}A's floor ({} px), not its {} px thumbnail shape: {} px tall \
@@ -251,8 +221,7 @@ fn check_the_preview_outranks_the_reading_column(app: &adw::Application) {
     RAN_WIDTHS.store(true, Ordering::SeqCst);
 }
 
-/// §06-effects#2, seen from this item's page (2026-11-20): nothing stands under the preview frame. The strip of effect
-/// bars that sat there is gone; the picture is its pane's whole start child, and every effect is on the band.
+/// §06-effects §2 from this page: nothing stands under the preview frame; every effect is on the band.
 fn check_the_lane_sits_under_the_frame(app: &adw::Application) {
     let window = cut_page(app);
     let panel = common::find_named(&window, "preview-panel")
@@ -273,10 +242,7 @@ fn check_the_lane_sits_under_the_frame(app: &adw::Application) {
     RAN_LANE.store(true, Ordering::SeqCst);
 }
 
-/// §A's `paned 660/380` pair, seen as two dividers on the realized page: `cut-page-split` splits the
-/// page top/bottom and opens with 380 px of upper part; its start child is `cut-top`, the left/right
-/// divider that opens with 660 px of preview. Before this the page had ONE paned and the bottom widgets
-/// were plain children of the page box, so there was no top/bottom divider to drag at all.
+/// §A's paned 660/380 as two dividers: `cut-page-split` opens 380 px above, `cut-top` 660 px of preview.
 fn check_the_page_has_both_dividers(app: &adw::Application) {
     let window = cut_page(app);
     let vsplit = common::find_named(&window, "cut-page-split")
@@ -285,7 +251,6 @@ fn check_the_page_has_both_dividers(app: &adw::Application) {
     let hsplit = common::find_named(&window, "cut-top")
         .and_then(|w| w.downcast::<gtk::Paned>().ok())
         .expect("§A's horizontal paned (660) is on the page");
-    // The horizontal one sits in the vertical one's START pane -- above the divider, as §1 says.
     let start = vsplit
         .start_child()
         .expect("the vertical paned has a start pane");
@@ -320,8 +285,7 @@ fn check_the_page_has_both_dividers(app: &adw::Application) {
     RAN_HSPLIT.store(true, Ordering::SeqCst);
 }
 
-/// Everything §A puts BELOW the divider is on the far side of it: the toolbar starts at or under the
-/// top half's bottom edge, and the scrollbar is still the last thing in the pane that holds it.
+/// The toolbar starts at or under the top half's bottom edge, and the scrollbar is last in its pane.
 fn check_the_bottom_half_is_below_the_divider(app: &adw::Application) {
     let window = cut_page(app);
     let vsplit = common::find_named(&window, "cut-page-split")
@@ -338,7 +302,6 @@ fn check_the_bottom_half_is_below_the_divider(app: &adw::Application) {
         toolbar_top >= top_bottom,
         "the toolbar is below the top/bottom divider, not inside the upper pane: toolbar top {toolbar_top} vs pane bottom {top_bottom}"
     );
-    // The pane below the divider keeps §A's order for itself: scrollbar LAST of what it holds.
     let holder = page_box_of(&toolbar);
     let names = child_names(&holder);
     let bar_at = names
@@ -364,11 +327,7 @@ fn check_the_bottom_half_is_below_the_divider(app: &adw::Application) {
     RAN_BELOW.store(true, Ordering::SeqCst);
 }
 
-/// §1's tracks are ONE stack. The page used to show TWO: `track-layers` (ruler, selection band, picture
-/// rows, lane rows) and, packed under it, the placeholder strip with its OWN ruler, its own green/grey
-/// blocks and its own lane plate — which is why the shot read as two ruler-headed groups. The strip is now
-/// an invisible press surface (§F2.8), so what a user sees is one ruler row and nothing below it but the
-/// rows and the scrollbar. Asserted off the realized tree: the band is painted, the strip is not shown.
+/// §1's tracks are one stack with one ruler: the placeholder strip is an invisible press surface (§F2.8).
 fn check_one_stack_has_one_ruler(app: &adw::Application) {
     let window = cut_page(app);
     let layers =
@@ -380,8 +339,6 @@ fn check_one_stack_has_one_ruler(app: &adw::Application) {
         layers.height(),
         layers.is_mapped()
     );
-    // The ruler lives in that stack (`track-band` paints it, `track-playhead` rides above it) — both are
-    // children of `track-layers`, so there is exactly one ruler row on the page.
     for name in ["track-band", "track-playhead"] {
         let part = common::find_named(&window, name)
             .unwrap_or_else(|| panic!("the band's layer {name} is missing"));
@@ -390,8 +347,7 @@ fn check_one_stack_has_one_ruler(app: &adw::Application) {
             "{name} is parentless, so it draws nothing"
         );
     }
-    // And the old second ruler is gone from what a person sees: still in the tree (F2.8's gestures live on
-    // it), never shown.
+    // The strip stays in the tree for F2.8's gestures, never shown.
     let strip =
         common::find_named(&window, "track-strip").expect("F2.8's press surface is still built");
     assert!(
@@ -436,12 +392,8 @@ static RAN_BAND_WHOLE: AtomicBool = AtomicBool::new(false);
 static RAN_READINGS: AtomicBool = AtomicBool::new(false);
 static RAN_NO_HEADING: AtomicBool = AtomicBool::new(false);
 
-/// §A's "bottom = toolbar, tracks, scrollbar" read as pixels, not as child order. Two things had to hold:
-/// the band got every row it asked for (a `DrawingArea` CLIPS its draw to its own allocation, so a pane that
-/// is short does not scroll — it eats the wave rows at the bottom of the tape), and the scrollbar sits
-/// directly under it rather than being pushed out of the pane. Measured before the fix: the band was given
-/// 132 px of ask against a bottom half 46 px short of what the pane held, and the bar landed at the
-/// toolbar's own y because an unmapped widget reports the box of whatever preceded it.
+/// §A's bottom half as pixels: the band gets every row it asked for (a `DrawingArea` clips to its allocation),
+/// and the scrollbar sits directly under it.
 fn check_the_band_is_whole_and_the_bar_follows(app: &adw::Application) {
     let window = cut_page(app);
     let vsplit = common::find_named(&window, "cut-page-split")
@@ -463,9 +415,7 @@ fn check_the_band_is_whole_and_the_bar_follows(app: &adw::Application) {
         asked,
         layers.height()
     );
-    // The bar shares the pane BELOW the tape. At the open zoom a short session fits the view and §A hides the
-    // bar (pinned by `sec05_cut_picture_scrollbar.rs`), and GTK gives a hidden widget no box at all — so the
-    // gap is only measured when the bar has one, which is exactly when it is on screen.
+    // §A hides the bar when the session fits the view, and a hidden widget has no box: measured only when shown.
     if let Some(bar) = common::find_named(&window, "track-scrollbar") {
         if bar.is_visible() {
             let (_, tape_bottom) = edges(&layers);
@@ -481,9 +431,7 @@ fn check_the_band_is_whole_and_the_bar_follows(app: &adw::Application) {
     window.close();
 }
 
-/// §1's readings are "label left and value right", so each row is a PAIR of painted labels — a key ending in
-/// `:` and a non-empty value — and none of them may be a blank plate. Read off the realized tree: the frame,
-/// the grid and three named rows must have pixels, and their text must say something.
+/// §1's readings as painted pairs: a key ending in `:` and a non-empty value, none a blank plate.
 fn check_the_readings_are_painted_pairs(app: &adw::Application) {
     let window = cut_page(app);
     for name in ["cut-form-frame", "cut-form"] {
@@ -497,7 +445,6 @@ fn check_the_readings_are_painted_pairs(app: &adw::Application) {
             widget.is_mapped()
         );
     }
-    // Two readings, the first two rows.
     for name in ["cut-readout-playhead", "cut-readout-aspect-ratio"] {
         let value = common::find_named(&window, name)
             .unwrap_or_else(|| panic!("the reading row `{name}` is missing"));
@@ -519,8 +466,7 @@ fn check_the_readings_are_painted_pairs(app: &adw::Application) {
             "`{key}` should read as a label, not {:?}",
             text
         );
-        // The value is either the label itself or, on the ladder, the number BETWEEN its two step buttons:
-        // the first label that is not one of the steps (a step reads as an icon, so it would pass for "text").
+        // The value is the label itself or, on the ladder, the first label that is not a step button.
         let shown = match value.downcast_ref::<gtk::Label>() {
             Some(l) => l.text().trim().to_string(),
             None => first_value_text(&value),
@@ -534,12 +480,7 @@ fn check_the_readings_are_painted_pairs(app: &adw::Application) {
     window.close();
 }
 
-/// §1 badge **2**: the thumbnail-size row is the FIRST thing the idle form column shows — "Thumbnails:" with
-/// its 🖼− / size / 🖼+ ladder, above "Aspect ratio:" — and it must be PAINTED, not merely in the tree. The
-/// §1's Form column: "a pinned heading (title left, ✕ at its right end, closes) shown only while a form is
-/// open (the idle column starts with the readings, no heading)". Read as state, not pixels: the heading is
-/// hidden on the idle page and `set_pinned` — the program's own door for opening and closing a form — shows
-/// it for a title and hides it again.
+/// §1's Form column: the pinned heading is hidden on the idle page; `set_pinned` shows it for a title and hides it.
 fn check_the_idle_column_shows_no_pinned_heading(app: &adw::Application) {
     let window = cut_page(app);
     let heading_visible = || {
@@ -568,9 +509,7 @@ fn check_the_idle_column_shows_no_pinned_heading(app: &adw::Application) {
     RAN_NO_HEADING.store(true, Ordering::SeqCst);
 }
 
-/// The reading a row's VALUE box shows: the first `gtk::Label` under `node` whose text is not a step button's
-/// glyph. The Thumbnails row's named widget is the ladder (`🖼− 64 🖼+`), and its own number is what §1 puts
-/// at the right end, so an icon-only label does not count as the value.
+/// The first label under `node` whose text is not a step button's glyph: the ladder's own number.
 fn first_value_text(node: &gtk::Widget) -> String {
     for child in node.observe_children().iter::<glib::Object>() {
         let Ok(child) = child else { continue };
@@ -594,12 +533,7 @@ fn first_value_text(node: &gtk::Widget) -> String {
 static RAN_TAPE_PAINTED: AtomicBool = AtomicBool::new(false);
 static RAN_ONE_RULER: AtomicBool = AtomicBool::new(false);
 
-/// §1's badges **24** (ruler) and **25** (the green bar of a kept scene) live in the pane UNDER the page's
-/// own top/bottom divider, so "below it, top to bottom" is only true if that pane got
-/// pixels. A `gtk::Paned` clamps `set_position` into `[start minimum, total − end minimum]`, and headless the
-/// ask is made while the paned is 1 px tall — measured: the upper pane landed on 29 px of §A's 380 and every
-/// widget below it was found by name with a 0-height box. So this reads each one's real box and its position
-/// against the toolbar's bottom edge; no number here but the ones §1 states as an order.
+/// §1 badges 24 and 25 have real boxes below the toolbar: a Paned asked while 1 px tall left them 0 px high.
 fn check_the_tape_is_painted_below_the_toolbar(app: &adw::Application) {
     let window = cut_page(app);
     let toolbar = common::find_named(&window, "cut-toolbar").expect("§1's toolbar is on the page");
@@ -625,10 +559,6 @@ fn check_the_tape_is_painted_below_the_toolbar(app: &adw::Application) {
                     top >= toolbar_bottom,
                     "`{name}` starts at {top}, above the toolbar's bottom edge {toolbar_bottom} — §1 puts the tracks BELOW the toolbar"
                 );
-    // Badge 31's own position is NOT pinned here: §A hides the bar when the tape fits the view, and which of
-    // the two states a laid-out page happens to open in is badge 31's rule — shown when it overflows with a
-    // geared thumb, hidden at the floor — already walked through the toolbar's zoom doors in
-    // `sec_05_cut_1_screen_toolbar_paints.rs`. Its ORDER (last in the lower pane) is check 6 of this file.
 }
 
 #[test]
@@ -721,8 +651,7 @@ fn sec_05_cut_1_screen_the_idle_readings_paint_a_label_and_a_value() {
     );
 }
 
-/// §1's Form column: the pinned heading belongs to an open form only — hidden on the idle page, shown by
-/// the program's own door `set_pinned` for a title, hidden again when nothing is open.
+/// §1's Form column: the pinned heading belongs to an open form only.
 #[test]
 fn sec_05_cut_1_screen_the_idle_column_shows_no_pinned_heading() {
     common::pin_private_cwd();
@@ -733,9 +662,7 @@ fn sec_05_cut_1_screen_the_idle_column_shows_no_pinned_heading() {
     );
 }
 
-/// §27 Tracks: "each row's first audio track as a strip below it" — the band RESERVES the strip for every
-/// camera, through `cut_tracks::bands_for`, which is what both the painter and every press reader use. No
-/// window needed: this is the arithmetic the layout charges the pane from, so a drift here names itself.
+/// §27 Tracks: "each row's first audio track as a strip below it": `cut_tracks::bands_for` reserves it per camera.
 #[test]
 fn sec_05_cut_1_screen_the_band_reserves_a_picture_row_and_its_wave_strip() {
     use naivepost::cut_screen::{EFFECT_ROW_PX, THUMB_AT_OPEN};
@@ -751,7 +678,6 @@ fn sec_05_cut_1_screen_the_band_reserves_a_picture_row_and_its_wave_strip() {
         "§27's picture band has no height: {:?}",
         bands
     );
-    // One camera: the row ends where the strip ends, and that bottom is the idle band's own ask.
     let one_row_bottom = bands.first_picture + bands.row_height + bands.wave_height;
     let asked = f64::from(cut_tracks::idle_band_height());
     println!(
@@ -763,9 +689,7 @@ fn sec_05_cut_1_screen_the_band_reserves_a_picture_row_and_its_wave_strip() {
         "§27's picture row plus its wave strip must fit inside the height the band asks for: row ends \
          {one_row_bottom}, band asks {asked}"
     );
-    // And the ask IS those parts, stated once through the modules that own them: the ruler (`cut_trim`),
-    // the selection band, one empty effects-lane row, and one row pitch (thumbnail + slack). If any of those
-    // moves, this names which.
+    // The ask is ruler, selection band, one empty effects row and one row pitch, from the modules that own them.
     let spelled = naivepost::cut_trim::RULER_H
         + naivepost::ui::cut_tracks::SELECTION_BAND_PX
         + EFFECT_ROW_PX

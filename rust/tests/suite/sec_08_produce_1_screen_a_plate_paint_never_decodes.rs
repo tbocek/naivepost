@@ -1,7 +1,5 @@
-//! §08-produce#1-screen's plates, painted without decoding (§03-shell §1): a plate's draw func paints the
-//! picture a worker decoded and kept, and a picture nobody decoded yet is asked for, not decoded there. The
-//! first rewrite decoded every full-size JPEG on every paint, the thumbnail and up to eight slots each time
-//! the page repainted, on the window thread.
+//! §08-produce#1-screen's plates, painted without decoding (§03-shell §1): a draw func paints the picture a worker
+//! decoded and kept, and a picture nobody decoded yet is asked for, not decoded there.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -30,7 +28,7 @@ fn sec_08_produce_1_screen_a_plate_paint_never_decodes() {
         let window = ui::build_window(app, &model, naivepost::shell::Page::Produce.label());
         window.present();
         common::settle();
-        // The slot names a picture that is not on disk yet: the page's own paint finds nothing to ask for.
+        // The slot names a picture not on disk yet: the paint finds nothing to ask for.
         let picture = root.join("frame-one.png");
         let mut page = ui::produce_page::read_state();
         page.frames = vec![picture.display().to_string()];
@@ -61,9 +59,7 @@ fn sec_08_produce_1_screen_a_plate_paint_never_decodes() {
             "and the next paint draws it from what is held"
         );
 
-        // A `frame:<seconds>` entry (what the spread and the model's pick write) shows the extracted frame
-        // nearest that second, out of the recording's own frames folder, named by its real instant. The first
-        // rewrite read the entry as a file name and painted the missing marker in every such slot.
+        // A `frame:<seconds>` entry shows the extracted frame nearest that second, named by its real instant.
         let tree = naivepost::layout::Tree::new(naivepost::startup::open_dir())
             .expect("the session folder");
         let zero = naivepost::clock::clock(&["2026-10-25 10-39-43.mkv"]).zero;
@@ -85,9 +81,7 @@ fn sec_08_produce_1_screen_a_plate_paint_never_decodes() {
         page.frames = vec!["frame:91.7".to_string()];
         ui::produce_page::set_state(page);
         ui::produce_page::refresh(&window);
-        // The window's own draws only: the folder is listed on a worker and its landing repaints the plate,
-        // whose decode lands and repaints it again. Waited for on the clock, since a busy machine draws late;
-        // the picture is the frame at 92 s, the nearest to 91.7.
+        // Listed on a worker, then decoded: two landings repaint the plate, so wait on the clock (92 s is nearest).
         let nearest = frames.join(format!("{}.jpg", naivepost::clock::frame_name(zero + 92.0)));
         common::wait_until(
             "a frame: slot painting the extracted frame nearest its second, not the missing marker",

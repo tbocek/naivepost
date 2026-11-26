@@ -1,19 +1,7 @@
-// F2.12 S4/S5 (2026-11-19): the Insert form is LIVE, through the one door every effect form writes through. The
-// user picked a PNG, saw no "Insert it" button (it sat in a box under the band) and nothing was placed. Proved here
-// on the real page, with real PNGs made by ffmpeg (one opaque, one see-through):
-//
-// - answering the real chooser that the real Insert button raised PLACES the file before any other press, says so
-//   on the status line, and opens the form on it under "edit Insert" — with no "Insert it" and no Cancel;
-// - a mode radio re-places THAT insert in place (one insert, in the shape the mode asks: the full frame, spliced, the
-//   corner box) — an opaque still fills the frame as an ▨ Image effect and cuts no scene (2026-11-19, second rewrite);
-// - Seconds lands after the forms' pause, not on the keystroke; a play press lands a pending answer at once;
-// - ONE ↶ takes the whole visit back, placement included — a pending answer joins it, nothing lands after;
-// - a refused answer (OVER where the cut keeps no footage, a length under the floor) writes nothing and says why
-//   inside the form in the error colour;
-// - ✕ and Esc (a real key) close the form and keep the insert; a right-click on its band item takes it out, the form
-//   standing on it closing first.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+// F2.12 S4/S5: the Insert form is live on the real page, with real PNGs: the chooser's answer places the file at once,
+// a mode radio re-places that insert, Seconds lands after the pause, one ↶ takes the visit back, a refusal writes
+// nothing, ✕ and Esc keep the insert.
+// One application, one `#[test]`: these checks mutate process-shared GTK state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -51,7 +39,6 @@ fn cut_now() -> Cut {
     ui::window_preview::newest_review_cut()
 }
 
-/// The ▨ Image record an insert laid on the picture, if one is.
 fn image(cut: &Cut) -> Option<naivepost::cut::Fx> {
     cut.fx.iter().find(|fx| fx.kind == "svg").cloned()
 }
@@ -93,7 +80,6 @@ fn radio(window: &adw::ApplicationWindow, name: &str) -> gtk::CheckButton {
         .unwrap_or_else(|_| panic!("{name} is a radio"))
 }
 
-/// A radio pressed the way GTK presses one: its activation.
 fn press_radio(window: &adw::ApplicationWindow, name: &str) {
     radio(window, name).emit_by_name::<()>("activate", &[]);
     settle();
@@ -135,19 +121,16 @@ fn form_buttons(window: &adw::ApplicationWindow) -> Vec<String> {
     out
 }
 
-/// Let the forms' typing pause run out, three times over, with the loop turning.
 fn outwait_the_pause() {
     let until = std::time::Instant::now()
         + std::time::Duration::from_millis(fx_band::DEBOUNCE_MS as u64 * 3);
     wait_until("the pause ran out", || std::time::Instant::now() >= until);
 }
 
-/// Answer the chooser the real Insert button raised, as the person does: the file, then Open.
 #[allow(deprecated)] // the GtkFileChooser API the app's chooser keeps
 fn answer_chooser(file: &std::path::Path) {
     let chooser = ui::chooser_hold::newest_for_test().expect("Insert raised a chooser");
-    // The pick lands once the chooser has read the folder; one still reading its opening folder drops a pick made
-    // before that, so the pick is made again until the chooser shows it, as a person would click it again.
+    // A chooser still reading its opening folder drops a pick, so the pick repeats until the chooser shows it.
     let mut picked_at = std::time::Instant::now() - std::time::Duration::from_secs(1);
     wait_until("the chooser holds the file", || {
         if chooser.file().and_then(|f| f.path()).as_deref() == Some(file) {
@@ -177,7 +160,7 @@ fn round(app: &adw::Application) {
     let clear = png(&dir, "logo.png", true);
     let clear_s = clear.display().to_string();
 
-    // --- an opaque PNG through the real Insert button and the real chooser ----------------------------------------
+    // An opaque PNG through the real Insert button and the real chooser.
     {
         let window = cut_page(app, &footage(0.0, 60.0));
         ui::note_place(true);
@@ -190,8 +173,7 @@ fn round(app: &adw::Application) {
         assert_eq!(cut_now(), before, "the press alone places nothing");
         answer_chooser(&opaque);
 
-        // Placed before any other press: the whole frame (an opaque still), 4 s from the line — an ▨ Image effect,
-        // black around the still; no scene is written.
+        // Placed before any other press: the whole frame, 4 s from the line, as an ▨ Image effect; no scene written.
         let (segs, overlays) = inserts(&cut_now());
         assert!(segs.is_empty(), "no scene laid over: {:?}", cut_now().segs);
         assert_eq!(overlays, 1, "{:?}", cut_now().fx);
@@ -247,14 +229,13 @@ fn round(app: &adw::Application) {
             fx_band::KEPT_AS_YOU_TYPE
         );
 
-        // A still offers two choices only (2026-11-20): over the footage (filling the frame) and the overlay box.
+        // A still offers two choices only: over the footage (filling the frame) and the overlay box.
         assert!(
             common::find_named(&window, "insert-mode-between").is_none(),
             "no BETWEEN for a still"
         );
         assert!(common::find_named(&window, "insert-mode-lane").is_none());
-        // A mode re-places THAT insert...
-        // ...in its corner box: no scene cut, one effect, see-through to the camera around it.
+        // A mode re-places that insert: in its corner box, one effect, no scene cut.
         press_radio(&window, "insert-mode-overlay");
         let now = cut_now();
         let (segs, overlays) = inserts(&now);
@@ -266,7 +247,6 @@ fn round(app: &adw::Application) {
             (boxed.t, boxed.dur, boxed.fill, boxed.wf),
             (20.0, 4.0, false, Some(0.2))
         );
-        // ...and back to the whole frame.
         press_radio(&window, "insert-mode-full");
         let (segs, overlays) = inserts(&cut_now());
         assert_eq!((segs.len(), overlays), (0, 1));
@@ -304,7 +284,7 @@ fn round(app: &adw::Application) {
         ui::publish_preview_transport(Default::default());
         settle();
 
-        // ONE ↶ takes the whole visit back — the placement with it — even with an answer still in its pause.
+        // One ↶ takes the whole visit back, placement included, even with an answer still in its pause.
         seconds_entry(&window).set_text("5");
         settle();
         click(&window, "undo-button");
@@ -316,7 +296,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- a see-through PNG: an overlay placed at once, rewritten in place -----------------------------------------
+    // A see-through PNG: an overlay placed at once, rewritten in place.
     {
         let window = cut_page(app, &footage(0.0, 60.0));
         ui::note_place(true);
@@ -348,8 +328,7 @@ fn round(app: &adw::Application) {
             (placed[0].cx, placed[0].cy, placed[0].wf, placed[0].hf),
             "its box kept"
         );
-        // A right-click on its bar on the band takes it out — the Insert form standing on it closes first, or its
-        // next answer would put it back.
+        // A right-click on its band bar takes it out; the form on it closes first, or its next answer puts it back.
         for _ in 0..8 {
             if ui::cut_view::band_scene_for().pps * 4.0 >= 60.0 {
                 break;
@@ -388,10 +367,9 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- refusals: inside the form, in red, nothing written ---------------------------------------------------------
+    // Refusals: inside the form, in red, nothing written.
     {
-        // Footage 0–10 only; the line at 30 has nothing under it, so an opaque still's full frame is refused: the frame
-        // it would fill is never shown.
+        // Footage 0–10 only: an opaque still's full frame at the line at 30 is refused.
         let window = cut_page(app, &footage(0.0, 10.0));
         ui::note_place(true);
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 30.0 });
@@ -415,7 +393,6 @@ fn round(app: &adw::Application) {
         assert_eq!(ui::cut_form_live::refusal_shown(&window, "insert"), None);
         assert_eq!(pinned_title(&window), "edit Insert");
         let spliced = cut_now();
-        // The full frame again: refused, the overlay stays as it was.
         press_radio(&window, "insert-mode-full");
         assert_eq!(cut_now(), spliced, "the refused mode wrote nothing");
         assert_eq!(
@@ -435,7 +412,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- ✕ and Esc close the form and keep the insert --------------------------------------------------------------
+    // ✕ and Esc close the form and keep the insert.
     {
         let window = cut_page(app, &footage(0.0, 60.0));
         ui::note_place(true);
@@ -453,7 +430,6 @@ fn round(app: &adw::Application) {
             status_text(&window),
             "insert kept \u{2014} \u{21b6} Undo takes the whole edit back"
         );
-        // Esc, a real key on the window: the same close.
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 40.0 });
         ui::insert_chosen_with_length(&window, &clear, 40.0, None);
         settle();
@@ -472,8 +448,7 @@ fn round(app: &adw::Application) {
             status_text(&window),
             "insert kept \u{2014} \u{21b6} Undo takes the whole edit back"
         );
-        // One form at a time: an effect's form opening (✚ Effect → 🔊 Volume) closes a standing insert form, which
-        // would otherwise stay on screen with nothing behind its answers; the insert stays as it was.
+        // An effect's form opening closes a standing insert form; the insert stays as it was.
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 50.0 });
         ui::insert_chosen_with_length(&window, &opaque, 50.0, None);
         settle();

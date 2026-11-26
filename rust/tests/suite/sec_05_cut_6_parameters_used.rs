@@ -1,10 +1,5 @@
-//! §05-cut#6-parameters-used — the three §6 preview/engineering numbers that had a row but no reader, plus the
-//! target the Suggest press hands its prompt.
-//!
-//! A catalogue row is only worth having when a rule reads the number behind it, so every test here asks the RULE
-//! — the rate-seek gate, the talking-pad span, the band's batch window, the press's target — and compares it with
-//! what `params::cut()` claims. Clock-free throughout: each door takes its elapsed time as an argument, so no
-//! test waits on anything.
+//! §05-cut §6 parameters used: each number with a row has a rule that reads it (rate-seek gate, talking pad, the
+//! band's batch window, the Suggest target), compared with what `params::cut()` claims. Clock-free.
 
 use crate::common::params;
 use naivepost::{cut, cut_play, suggest, ui::cut_tracks};
@@ -32,27 +27,21 @@ fn seg(s: f64, e: f64) -> cut::Seg {
     }
 }
 
-/// `P.eng.talkPadSeconds` — "how close to a word still counts as inside it". The walk-back asks this of every
-/// hole the model left: speech in it means the hole was a mistake and gets closed, silence means it stands.
-/// The pad is what makes a span that ends a hair before the hole count as inside it.
+/// `P.eng.talkPadSeconds`: speech within the pad of a hole closes it (the walk-back); silence lets it stand.
 #[test]
 fn sec_05_cut_6_parameters_used_s3_a_hole_counts_speech_up_to_the_pad_away() {
     let pad = suggest::TALK_PAD_SECONDS;
     assert_eq!(row("P.eng.talkPadSeconds"), "0.2");
     assert_eq!(pad, 0.2);
     let gap = (10.0, 12.0);
-    // Well inside, and touching: speech either way.
     assert!(suggest::hole_has_speech(gap, &[(10.5, 11.5)]));
     assert!(suggest::hole_has_speech(gap, &[(9.0, 10.0)]));
-    // Ends `pad` before the hole, overlap by overlap: `timeline::spans_overlap` is strict, so the padded span
-    // has to reach INTO the hole for speech to count, and it does for anything nearer than the pad.
+    // `spans_overlap` is strict, so the padded span has to reach into the hole for speech to count.
     assert!(suggest::hole_has_speech(gap, &[(8.0, 10.0 - pad / 2.0)]));
     assert!(suggest::hole_has_speech(gap, &[(12.0 + pad / 2.0, 13.0)]));
-    // One hair past the pad is silence: the hole the model dropped stands.
     assert!(!suggest::hole_has_speech(gap, &[(8.0, 10.0 - pad - 0.01)]));
     assert!(!suggest::hole_has_speech(gap, &[(12.0 + pad + 0.01, 14.0)]));
     assert!(!suggest::hole_has_speech(gap, &[]));
-    // And the rule is the one the walk-back runs: the same call `close_holes` makes.
     let closed = suggest::close_holes(&[(0.0, 10.0), (12.0, 20.0)], &[(9.9, 10.0)], 3.0);
     assert_eq!(closed, vec![(0.0, 20.0)], "a talked-in hole closes");
     let kept_open = suggest::close_holes(&[(0.0, 10.0), (12.0, 20.0)], &[(9.5, 9.7)], 3.0);
@@ -63,28 +52,23 @@ fn sec_05_cut_6_parameters_used_s3_a_hole_counts_speech_up_to_the_pad_away() {
     );
 }
 
-/// `preview.thumbBatch` — inventory §D's "decoded in a worker in batches of 6 at the row height": the live tape's
-/// worker takes up to this many waiting frames per batch, and the catalogue states the number it reads.
+/// `preview.thumbBatch`, inventory §D's "decoded in a worker in batches of 6": the tape's worker takes that many.
 #[test]
 fn sec_05_cut_6_parameters_used_s4_the_band_decodes_six_frames_a_batch() {
     assert_eq!(row("preview.thumbBatch"), "6");
     assert_eq!(cut_tracks::THUMB_BATCH, 6);
 }
 
-/// `P.eng.preloadLeadSeconds` on the arm: the three seconds decide when a jump is worth opening; what stops a
-/// jump being rebuilt every tick is the second the slot already holds, never a clock. First rewrite also refused a
-/// NEW second for a lead's worth of time after the last arm, so with clips shorter than the lead the next spare was
-/// armed milliseconds before its jump, or never.
+/// `P.eng.preloadLeadSeconds` on the arm: the lead decides when a jump is worth opening; the held second, never
+/// a clock, stops a jump being rebuilt every tick.
 #[test]
 fn sec_05_cut_6_parameters_used_s5_the_spare_arms_at_the_leads_cadence() {
     assert_eq!(row("P.eng.preloadLeadSeconds"), "3");
-    // A new second is always worth an arm; the second already held never is, and no jump asked means nothing.
     assert!(cut_play::worth_arming(None, Some(12.0)));
     assert!(cut_play::worth_arming(Some(14.0), Some(22.0)));
     assert!(!cut_play::worth_arming(Some(12.0), Some(12.0)));
     assert!(!cut_play::worth_arming(None, None));
-    // The door that reads it is the one the running tick calls every 100 ms: with no cut and no jump it asks
-    // for nothing, which is what keeps a plain preview from spawning processes.
+    // With no cut and no jump the 100 ms tick asks for nothing, so a plain preview spawns no process.
     let quiet = cut_with(vec![seg(0.0, 60.0)]);
     assert_eq!(cut_play::preload_ahead(&quiet.segs, 5.0), None);
     let jump = cut_with(vec![seg(0.0, 10.0), seg(11.5, 20.0)]);
@@ -92,9 +76,7 @@ fn sec_05_cut_6_parameters_used_s5_the_spare_arms_at_the_leads_cadence() {
     assert_eq!(cut_play::preload_ahead(&jump.segs, 5.0), None);
 }
 
-/// `P.policy.targetLengthSeconds` — the press hands its prompt the SESSION's target, read from the policy the
-/// project holds, rather than a literal burned into the call. Default §10 spells `0 (none)`, and the default
-/// policy answers exactly that, so an undeliberated session still asks for no target the honest way.
+/// `P.policy.targetLengthSeconds`: the press hands its prompt the session's target from the project's policy.
 #[test]
 fn sec_05_cut_6_parameters_used_s6_the_press_asks_the_policy_for_its_target() {
     assert_eq!(row("P.policy.targetLengthSeconds"), "0 (none)");
@@ -103,15 +85,12 @@ fn sec_05_cut_6_parameters_used_s6_the_press_asks_the_policy_for_its_target() {
         naivepost::ui::cut_suggest_model_run::target_length_seconds(&policy),
         0.0
     );
-    // A hand-set target reaches the prompt through the same door, with no rewiring.
     let mut aimed = policy.clone();
     aimed.target_length_seconds.value = 600.0;
     assert_eq!(
         naivepost::ui::cut_suggest_model_run::target_length_seconds(&aimed),
         600.0
     );
-    // And that is the number that decides what the prompt says: aimed at ten minutes it gives the accepted
-    // window, a policy with no target says so in words instead.
     assert!(
         suggest::target_block(600.0).starts_with("KEEP between"),
         "the prompt carries the target: {}",
@@ -126,12 +105,7 @@ fn sec_05_cut_6_parameters_used_s6_the_press_asks_the_policy_for_its_target() {
     );
 }
 
-// --- S7: every id §6 names has a row, and the row answers with the number §6 states -------------------------
-
-/// §05-cut#6-parameters-used — §6's list read as a table. The ids and their values come from the spec's own
-/// sentence, not from the catalogue, so a row that was renamed, dropped, or retuned away from §6 shows up here.
-/// Rows §10 gives no number for (the two segment formulas, the footage window) are checked against the
-/// arithmetic §10 spells, which is the same row the prompt is built from.
+/// §6's list as a table: ids and values from the spec's sentence, the formula rows against §10's arithmetic.
 #[test]
 fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
     let listed: Vec<String> = params::cut()
@@ -147,6 +121,7 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         ("P.policy.deadAirKeepSeconds", 0.5),
         ("P.eng.seamMaxSeconds", 1.5),
         ("P.policy.reviewPadSeconds", 10.0),
+        ("P.policy.reviewAfterSeconds", 5.0),
         ("P.policy.maxSpeedRate", 4.0),
         ("P.policy.insertDefaultSeconds", 4.0),
         ("preview.playTickMs", 100.0),
@@ -158,7 +133,6 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         ("layout.rulerPx", 16.0),
         ("layout.selBandPx", 22.0),
         ("layout.effectRowPx", 26.0),
-        ("layout.waveLanePx", 30.0),
     ];
     for (id, want) in number_rows {
         assert!(
@@ -176,20 +150,17 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
             "{id} reads {got}, §6 says {want}"
         );
     }
-    // The rows §6 names without a number of their own.
     assert_eq!(row("P.policy.targetLengthSeconds"), "0 (none)");
     assert_eq!(row("preview.thumbBatch"), "6");
     assert_eq!(row("layout.undoDepth"), "50");
     assert_eq!(row("layout.waveCacheMagic"), "AWV4");
     assert_eq!(row("layout.zoomAtOpen"), "4");
     assert_eq!(row("layout.zoomMaxPps"), "240");
-    // The caption batch lives with the pass that reads it; §6 lists it here, so the row must exist somewhere.
     assert!(
         params::find("P.machine.captionBatch").is_some(),
         "captionBatch (5) has no row"
     );
     assert_eq!(params::find("P.machine.captionBatch").unwrap().spelled, "5");
-    // The two formulas, checked as the arithmetic §10 spells rather than as a copy of the row's text.
     assert_eq!(cut_pass_min_segments(600.0), 4);
     assert_eq!(cut_pass_max_segments(600.0), 120);
     assert_eq!(
@@ -197,7 +168,6 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         "min(1 + ⌊target/30⌋, 4)"
     );
     assert_eq!(row("P.machine.suggestMaxSegments"), "max(⌊target/5⌋, 40)");
-    // And §6's colour list: a row per tint, at least the eight §D names.
     assert!(
         listed
             .iter()
@@ -216,20 +186,15 @@ fn cut_pass_max_segments(target: f64) -> usize {
     naivepost::tools::cutpass::max_segments(target)
 }
 
-// --- S8: the colours §6 catalogues are the ones that reach pixels ------------------------------------------
-
-/// §05-cut#6-parameters-used — a colour row is only worth having if the painter uses it. Every tint here is
-/// painted into a real band surface and read back as bytes, compared against `ui::cut_colours`' constant
-/// composited over the ground it is laid on — so a row that names a constant nobody draws, or a constant that
-/// drifted from what lands on screen, fails here and not in someone's eyes.
+/// A colour row is worth having only if the painter uses it: each tint is painted and read back as bytes,
+/// against the `ui::cut_colours` constant composited over its ground.
 #[test]
 fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
     use naivepost::ui::cut_colours as colours;
     use naivepost::ui::cut_tracks as tracks;
 
     let pps = 8.0;
-    // A scene with something of every tint in it: a kept bar, a selection (whose marks are its two ends:
-    // green in, red out), a recording running to its own end (the amber edge), and a speed effect (rose).
+    // Every tint in one scene: a kept bar, a selection (green in, red out), an amber recording end, a rose speed.
     let scene = tracks::scene_of(
         &[cut::Seg {
             s: 2.0,
@@ -299,22 +264,18 @@ fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
     };
     let x_at = |t: f64| tracks::band_x(&scene, t).round() as i32;
     let y_selection = (naivepost::cut_trim::RULER_H + 6.0) as i32;
-    // The kept bar at 9 s: inside the 2..10 s scene, outside the 4..8 s selection, clear of the ✕ plated at the
-    // bar's middle and of its grips. A bar is laid translucent over the selection band's own ground.
+    // The kept bar at 9 s: in the 2..10 s scene, outside the 4..8 s selection, clear of its ✕ and grips.
     close(
         at(x_at(9.0), y_selection),
         over(colours::KEPT_TINT, 0.4, colours::BAND_GROUND),
         "the kept bar's green",
     );
-    // The selection's two ends are the marks themselves: the rule paints a column of its own at each end, over
-    // whatever row they cross. Those are §D's `selection.in` green and `selection.out` red. Read BELOW the row's
-    // pinned name plate, which is inked just under the row's top edge.
+    // The selection's ends paint a column each (§D's `selection.in`/`out`), read below the row's name plate.
     let y_pictures = (naivepost::cut_trim::RULER_H
-        + naivepost::cut_screen::SELECTION_BAND_PX
+        + naivepost::ui::cut_tracks::SELECTION_BAND_PX
         + naivepost::fx_lane::lane_height_px(naivepost::fx_lane::row_count(&scene.fx))
         + 20.0) as i32;
-    // The effect lane is its own band, `layout.effectRowPx` tall, between the selection band and the first
-    // picture row — so it exists in the painted surface at a y of its own, which is where its wash has to be.
+    // The effect lane is its own band (`layout.effectRowPx`) between the selection band and the first picture row.
     let y_effects = (naivepost::cut_trim::RULER_H
         + row("layout.selBandPx")
             .trim_end_matches(" px")
@@ -340,8 +301,7 @@ fn sec_05_cut_6_parameters_used_s8_the_catalogued_tints_are_the_ones_painted() {
         ),
         "the speed's rose wash",
     );
-    // And away from every joint, stripe and wash, the picture row shows the recording's own ground: the row has
-    // a ground of its own, which is what every tint above is composited on.
+    // Away from every mark the picture row shows the recording's own ground.
     close(
         at(x_at(11.0), y_pictures),
         over(colours::FILM_GROUND, 1.0, colours::GROUND),

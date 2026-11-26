@@ -1,31 +1,28 @@
-//! F5.4 S3: the translation walk, batches in and one language's finished track out.
-//! Rules live in `produce_subtitles`; this orders them and talks to a model through an injected [`Ask`]. Text, spans and placement come from the ORIGINAL cue.
+//! F5.4 S3: the translation walk; rules live in `produce_subtitles`, the model is an injected [`Ask`].
+//! Text, spans and placement come from the original cue.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::produce_subtitles as subs;
 
-/// The model leg: message and numbers asked for, numbers answered. `Err` means no call happened; the track ships as the original text with a warning (§F5.4 S3).
+/// `Err` means no call happened; the track ships as the original text with a warning (§F5.4 S3).
 pub type Ask = dyn Fn(&str, &[usize]) -> Result<BTreeMap<usize, String>, String>;
 
-/// One language's finished track: translated cues on the original spans, the missing numbers, their warning, and whether it earned a cache slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tracked {
     pub language: String,
     pub cues: Vec<subs::Cue>,
     pub missing: Vec<usize>,
     pub warning: Option<String>,
-    /// S3 (`cached only when complete`).
     pub cached: bool,
 }
 
 thread_local! {
-    /// A scripted spawner so the press can reach S9 with no ffmpeg; see [`crate::ui::produce_page::page_spawn`].
     static SPAWN: RefCell<Option<SpawnSlot>> = const { RefCell::new(None) };
 }
 
-/// The scripted-spawner shape; `Arc` and `Send + Sync` because the run is walked on a worker (§03-shell §1).
+/// `Arc` and `Send + Sync` because the run is walked on a worker (§03-shell §1).
 pub type SpawnSlot =
     std::sync::Arc<dyn Fn(&crate::produce_exec::Command) -> Result<(), String> + Send + Sync>;
 
@@ -37,7 +34,6 @@ pub fn spawn_for_test() -> Option<SpawnSlot> {
     SPAWN.with(|cell| cell.borrow().clone())
 }
 
-/// S3: every ticked language's track, in [`subs::track_languages`] order; the session's own language is dropped there.
 pub fn track(
     cues: &[subs::Cue],
     session_language: &str,
@@ -53,12 +49,10 @@ pub fn track(
         .collect()
 }
 
-/// The one line for a translation no answer reached: the lines left keep their original text, asked on the next run.
 pub fn no_answer_log(language: &str, reason: &str) -> String {
     format!("!!! translate: {language}: {reason} -- the lines not yet translated keep their original text, asked on the next run")
 }
 
-/// §3.10's sentence PLUS the numbered lines: `subs::message` is only the heading.
 fn batch_request(part: &[(usize, String)], language: &str) -> String {
     format!(
         "{}\n{}",
@@ -67,8 +61,7 @@ fn batch_request(part: &[(usize, String)], language: &str) -> String {
     )
 }
 
-/// Every first ask of every language's track, as [`one_track`] will make it: batches share nothing, so
-/// [`crate::produce_translate_ask::warm`] can have them answered side by side before the walk reads them back.
+/// Every first ask [`one_track`] will make, so [`crate::produce_translate_ask::warm`] can answer them side by side.
 pub fn first_asks(
     cues: &[subs::Cue],
     session_language: &str,
@@ -90,7 +83,6 @@ pub fn first_asks(
     asks
 }
 
-/// One language: numbered originals, batches, one re-ask, then the merge onto the original cues. Everything said goes through `log`.
 fn one_track(
     cues: &[subs::Cue],
     language: &str,
@@ -99,7 +91,7 @@ fn one_track(
     gone: &mut bool,
 ) -> Tracked {
     let said = crate::roles::language_name(language);
-    // Numbers are 1-based; `sent_text` strips the placement tag so `{\an8}` never travels as a word (§3.10 first must-fix).
+    // 1-based; `sent_text` strips the placement tag so `{\an8}` never travels as a word (§3.10).
     let original: Vec<(usize, String)> = (1..=cues.len())
         .map(|number| (number, subs::sent_text(&cues[number - 1])))
         .collect();
@@ -111,7 +103,6 @@ fn one_track(
         let numbers: Vec<usize> = part.iter().map(|(number, _)| *number).collect();
         let mut batch = subs::Batch::new(range);
         if *gone {
-            // The server gave an earlier ask no answer: these lines keep their original text, asked on the next run.
             got.extend(batch.answers().clone());
             complete = false;
             continue;
@@ -120,13 +111,10 @@ fn one_track(
         match ask(&request, &numbers) {
             Ok(answers) => {
                 for (number, text) in answers {
-                    // A rejected line (unasked number, empty text) stays missing; `missing` decides the re-ask.
                     let _ = batch.translate_line(number, &text);
                 }
             }
-            // No answer reached it (server down, refusing after §3's patience, ⏹): said once, with its reason, and not
-            // asked again as "missing lines" (first rewrite: the reason was dropped, the batch re-asked as missing,
-            // and every later batch and language dialled the same dead server).
+            // No answer reached it: said once with its reason, not re-asked as "missing lines".
             Err(reason) => {
                 log(&no_answer_log(&said, &reason));
                 *gone = true;
@@ -149,7 +137,7 @@ fn one_track(
     }
 
     let merged = subs::merge(&said, &original, &got);
-    // §6 cache sentence: only a COMPLETE track is cached (`subs::cached`), and the walk cannot tell whether the reply came from `cache/llm`, so it is said for every complete track.
+    // §6: the walk cannot tell a reply from `cache/llm`, so every complete track says the cache sentence.
     if subs::cached(got.len() == original.len()) {
         log(&subs::from_cache_log(&said));
     }
@@ -158,7 +146,6 @@ fn one_track(
         .enumerate()
         .map(|(index, cue)| {
             let body = merged.lines.get(index).map(String::as_str).unwrap_or("");
-            // Placement comes from the ORIGINAL cue and the model's row breaks are kept (§3.10 must-fixes).
             let (text, _) = subs::keep_placement(cue, body);
             let text = subs::keep_breaks(&text).to_string();
             subs::Cue {

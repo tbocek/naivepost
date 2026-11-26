@@ -1,190 +1,18 @@
-//! F0.7 S2's live half over a socket: the harness the one-scenario-per-binary tests share.
-//!
-//! `tests/suite/policy_derive.rs` proves the rules with proposals handed in as text, and
-//! `tests/suite/f0_7_derive_doors.rs` proves the ▶ door with an injected sender. This proves the
-//! middle that neither covers: the derivation dials the address the settings hold, the policy prompt
-//! and both tools ride out over HTTP, and a `set_policy` call read back off the socket is what lands on
-//! the policy. The seam is `LLM_SERVER`, the same one a person types into the Settings box, so no canned
-//! reply stands where the program would telephone.
-//!
-//! One scenario per test binary, because `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory
-//! are process-wide: a second fixture in the same process would read the first one's settings file.
-//! The shape is `tests/suite/join_live_harness.rs`'s; the socket fixture is copied rather than imported
-//! because that harness seeds join words and runs the joins pass, neither of which belongs here.
-//!
-//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
-//! so the one-fixture guard holds one scenario per process.
+//! F0.7 S2's live half over a socket: the derivation dials the Settings address, the prompt and tools go out
+//! over HTTP, and a `set_policy` read back off the socket lands. One scenario per process (env and cwd are global).
 
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::common;
-pub use common::{serve, Seen};
 use naivepost::layout::Tree;
 use naivepost::policy::{self};
 use naivepost::project::Policy;
 use naivepost::settings::{self, Conf};
 use serde_json::json;
 
-/// A fake LLM on a free loopback port, answering each ask with the next scripted reply.
-pub struct FakeLlm {
-    port: u16,
-    /// Shared so `next_seen` can take one connection itself when the accept thread has not been
-    /// scheduled yet (see `next_seen`).
-    listener: Arc<Mutex<TcpListener>>,
-    script: Arc<Mutex<Vec<String>>>,
-    received: mpsc::Receiver<Seen>,
-}
+pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
-impl FakeLlm {
-    pub fn start(replies: Vec<String>) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        // Non-blocking so neither the accept thread nor a caller polling from its own thread can park:
-        // `accept()` answers WouldBlock and the loop moves on. That is what lets `next_seen` serve the
-        // request itself if the thread below never got a slice of CPU.
-        listener
-            .set_nonblocking(true)
-            .expect("a non-blocking listener");
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        let shared = Arc::new(Mutex::new(listener));
-        {
-            let shared = shared.clone();
-            let script = script.clone();
-            std::thread::spawn(move || loop {
-                // Take the listener only for the instant `accept` needs it: a caller polling in
-                // `next_seen` must be able to win the lock between connections.
-                let accepted = shared
-                    .lock()
-                    .map(|l| l.accept())
-                    .unwrap_or(Err(other_would_block()));
-                match accepted {
-                    Ok((stream, _)) => serve_and_report(stream, &sender, &script),
-                    // WouldBlock: nothing waiting; another poller may have taken this one. Spin briefly
-                    // rather than parking, so a request that arrives while nobody else is looking is
-                    // still answered within microseconds.
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::yield_now();
-                    }
-                    Err(_) => return,
-                }
-            });
-        }
-        FakeLlm {
-            port,
-            listener: shared,
-            script,
-            received,
-        }
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        // 120 s, not the 30 s this started at: alone the request lands in ~10 ms, but a full `just test`
-        // runs 332 binaries and this one's accept loop only gets a thread once the scheduler reaches it,
-        // so under load 30 s was measured expiring on a request that had not been accepted yet. The
-        // assertion is unchanged — the derivation must still really arrive.
-        //
-        // Under that load the accept THREAD could still starve, so the wait is on the CONDITION (a request
-        // has been read and answered), not on a thread being scheduled: the caller polls the same listener
-        // itself and serves the connection on its own thread when it wins. Same bytes on the wire, same
-        // deadline, no assertion weakened — only the identity of the thread that accepts becomes flexible.
-        let deadline = std::time::Instant::now() + Duration::from_secs(120);
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(5)) {
-                Ok(seen) => return seen,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    panic!("the fake server stopped before the derivation arrived")
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-            }
-            if let Some(seen) = self.poll_once() {
-                return seen;
-            }
-            if std::time::Instant::now() >= deadline {
-                panic!("the derivation reached the fake server: timed out after 120 s");
-            }
-        }
-    }
-
-    /// One non-blocking accept-and-serve from the calling thread. `None` when nothing is waiting or when
-    /// the accept thread already took this connection.
-    fn poll_once(&self) -> Option<Seen> {
-        let accepted = self.listener.lock().ok()?.accept().ok()?;
-        let reply = self
-            .script
-            .lock()
-            .map(|mut list| {
-                // The first reply is spent; the rest stay for later asks. With one left it answers
-                // every ask, which is what a single-round test wants.
-                if list.len() > 1 {
-                    list.remove(0)
-                } else {
-                    list.first().cloned().unwrap_or_default()
-                }
-            })
-            .unwrap_or_default();
-        let mut seen = serve(accepted.0, &reply)?;
-        seen.reply = reply;
-        Some(seen)
-    }
-
-    /// How many further requests arrive, waiting a moment for stragglers.
-    pub fn drained(&self) -> usize {
-        let mut got = 0usize;
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(700)) {
-                Ok(_) => got += 1,
-                Err(_) => return got,
-            }
-        }
-    }
-}
-
-/// The error the accept loops treat as "nothing waiting yet" when a poller holds the listener.
-fn other_would_block() -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::WouldBlock,
-        "another poller holds the listener",
-    )
-}
-
-/// Read one request, answer it with `reply`, and hand what was seen to the channel. Shared by the accept
-/// thread and by `FakeLlm::poll_once`, so both halves put identical bytes on the wire.
-fn serve_and_report(
-    stream: TcpStream,
-    sender: &mpsc::Sender<Seen>,
-    script: &Arc<Mutex<Vec<String>>>,
-) {
-    let reply = script
-        .lock()
-        .map(|mut list| {
-            // The first reply is spent; the rest stay for later asks. With one left it answers every
-            // ask, which is what a single-round test wants.
-            if list.len() > 1 {
-                list.remove(0)
-            } else {
-                list.first().cloned().unwrap_or_default()
-            }
-        })
-        .unwrap_or_default();
-    if let Some(mut seen) = serve(stream, &reply) {
-        seen.reply = reply;
-        let _ = sender.send(seen);
-    }
-}
-
-// ---- the replies a policy call can be answered with --------------------------------------
-
-/// A chat envelope whose message carries tool calls — the shape §F0.7 S2's answer takes. Each entry
-/// is `(name, args JSON)`, and the arguments are serialised by serde rather than hand-escaped.
+/// Each entry is `(name, args JSON)`; the arguments are serialised by serde, not hand-escaped.
 pub fn tool_calls(calls: &[(&str, serde_json::Value)]) -> String {
     json!({
         "choices": [{
@@ -205,7 +33,6 @@ pub fn tool_calls(calls: &[(&str, serde_json::Value)]) -> String {
     .to_string()
 }
 
-/// One `set_policy(field, value, because)` call, as the model spells its arguments.
 pub fn set_policy(field: &str, value: &str, because: &str) -> String {
     tool_calls(&[(
         "set_policy",
@@ -213,38 +40,28 @@ pub fn set_policy(field: &str, value: &str, because: &str) -> String {
     )])
 }
 
-/// A plain content answer with no tool calls at all: the whole answer S2's prompt allows ("a default is
-/// a whole answer"), used to prove the leg reads silence as silence rather than as a failure.
+/// No tool calls at all: proves the leg reads silence as silence, not as a failure.
 pub fn chat(content: &str) -> String {
     json!({ "choices": [{ "message": { "content": content } }] }).to_string()
 }
 
-// ---- the session folder ---------------------------------------------------------------
-
-/// The session folder one scenario runs in: settings, data, working copy, cwd all pointed at it.
+/// One scenario's session: settings, data, working copy and cwd all pointed at it.
 pub struct Fixture {
     pub tree: Tree,
     pub context: String,
-    /// Where the working copy lives -- the folder `policy_call` files its cache and its `requests.tsv`
-    /// row under, and the one a check reads back.
+    /// Where `policy_call` files its cache and its `requests.tsv` row.
     pub session: PathBuf,
 }
 
-/// Build the session under one temp root and point every path the leg could read at it. The LLM address
-/// is deliberately NOT written here — `point_at` sets it afterwards, because `settings::save` replaces
-/// the whole file and would wipe an address set before it.
+/// The LLM address is set afterwards by `point_at`, because `settings::save` replaces the whole file.
 pub fn fixture(tag: &str) -> Fixture {
     let depth = FIXTURES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    // The pid rides the name: `cargo test` runs binaries in parallel, two of them may ask for the same tag, and
-    // `depth` restarts at 0 in every process -- without it they share one folder and one `requests.tsv`. Same rule
-    // as `join_live_harness::fixture`.
+    // The pid rides the name: binaries run in parallel and `depth` restarts at 0 in each process.
     let root = std::env::temp_dir().join(format!(
         "naivepost-f07live-{tag}-{}-{depth}",
         std::process::id()
     ));
-    // Wipe everything, INCLUDING any answer cached under an earlier run of this tag: a cached reply
-    // would answer the ask without ever reaching the fake server, and the test would then assert about
-    // a request that never went out.
+    // Wipe any answer cached by an earlier run: it would answer without reaching the fake server.
     let _ = std::fs::remove_dir_all(&root);
     let config = root.join("config");
     let data = root.join("data");
@@ -267,29 +84,15 @@ pub fn fixture(tag: &str) -> Fixture {
 
 static FIXTURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Rewrite the settings' LLM address. This is the seam: the next derivation dials what is in the file
-/// now, through the same endpoint resolution a typed address goes through.
-pub fn point_at(url: &str) -> String {
-    let paths = settings::from_environment().expect("settings folder");
-    let mut conf = settings::read(&paths).expect("settings read back");
-    conf.server = url.to_string();
-    settings::save(&paths, &conf).expect("new address written");
-    url.to_string()
-}
-
-/// One derivation's outcome: what the rounds did, and the policy they wrote.
 #[derive(Debug, Clone)]
 pub struct Run {
     pub derived: policy::Derived,
     pub policy: Policy,
 }
 
-/// Run one derivation the way the window does: the live leg as the answer, `policy::derive` owning the
-/// rounds and the refusal loop. Nothing here injects a reply -- the leg dials the address the settings
-/// hold, which is the whole point of these files.
+/// The live leg as the answer and `policy::derive` owning the rounds; nothing injects a reply.
 pub fn derive_lively(fixture: &Fixture, context: &str) -> Run {
-    // Hand the leg the same starting policy the window would: this session's, read off disk if the
-    // scenario saved one, else the defaults the form would show.
+    // This session's policy off disk if the scenario saved one, else the defaults.
     let mut policy = naivepost::project::load(&fixture.session)
         .map(|project| project.policy.clone())
         .unwrap_or_default();
@@ -300,8 +103,7 @@ pub fn derive_lively(fixture: &Fixture, context: &str) -> Run {
     Run { derived, policy }
 }
 
-/// Serialise a policy and hand back the JSON for one field, so assertions read the STORED shape (the
-/// same trick `tests/suite/policy_derive.rs` uses: a reason dropped on the way to disk fails there too).
+/// One field's JSON as stored, so a reason dropped on the way to disk fails.
 pub fn stored(policy: &Policy, field: &str) -> serde_json::Value {
     let all = serde_json::to_value(policy).expect("a Policy serialises");
     all.get("policy")
@@ -326,8 +128,7 @@ pub fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// Pin the derivation's patience so a down-server scenario sits through §3's short retry in
-/// milliseconds instead of seconds. `llm_retry_leg`'s own seam, read from the environment per wait.
+/// Shrinks `llm_retry_leg`'s waits to milliseconds, so a down-server scenario sits through §3's retry fast.
 pub fn scale_the_patience() {
     std::env::set_var("NAIVEPOST_RETRY_SCALE", "1000");
 }

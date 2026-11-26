@@ -1,9 +1,5 @@
-// §05-cut#8-details-confirmed-against-the-code-verification-pass — bullet 1 (Refusals).
-//
-// Every sentence here is normative in spec/05-cut.md §8 and spec/inventory/cut.md §E, so each test compares a
-// whole string rather than a substring: a reworded refusal passes a `contains` check and still fails the spec.
-// The rules themselves belong to earlier items (F2.9 owns Copy/Paste/Lane); what this file pins is that the
-// refusals are the ones written down, and that two of them leave the copy in hand rather than swallowing it.
+//! §05-cut#8 bullet 1 (Refusals): each sentence of spec/05-cut.md §8 and inventory §E compared whole; two refusals
+//! leave the copy in hand.
 
 use naivepost::cut::Cut;
 use naivepost::cut_copy as cp;
@@ -35,9 +31,6 @@ fn sound(start: f64, end: f64) -> Selection {
     }
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Copy refuses with both of its sentences`:
-/// nothing marked at all, and a band under the one-second floor. The floor is `// P.policy.minSceneSeconds`,
-/// read from cut_select where §10's row is catalogued.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_copy_refuses_both_ways() {
     assert_eq!(
@@ -47,7 +40,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_copy_ref
         )
     );
 
-    // P.policy.minSceneSeconds — half a second, spelled to two decimals so it cannot read as "under 0.5 s".
     assert_eq!(
         cp::copy(Some(&footage(10.0, 10.5))),
         cp::Take::TooShort(
@@ -61,16 +53,13 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_copy_ref
             "the selection is 0.50 s \u{2014} under 1 s there is nothing worth copying".to_string()
         )
     );
-    // Exactly the floor is not under it.
     assert!(matches!(
         cp::copy(Some(&footage(10.0, 11.0))),
         cp::Take::Taken(_)
     ));
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `A sound copy names its lane in the status`:
-/// "copied X s of <lane> (a – b) — click where it goes, then ⧉ Paste". A lane's seconds are not "the footage at
-/// 4:10", so the recording has to be in the sentence.
+/// `A sound copy names its lane in the status`: a lane's seconds are not "the footage at 4:10".
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_sound_copy_names_its_lane()
 {
@@ -92,9 +81,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_sound_co
     );
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `Paste refuses a recording that left the
-/// session`, and leaves the copy in hand to be aimed again: "<base> is not in the session any more — the copied
-/// sound has nowhere to come from".
+/// `Paste refuses a recording that left the session`, and leaves the copy in hand to be aimed again.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_paste_refuses_a_gone_recording(
 ) {
@@ -112,7 +99,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_paste_re
         cp::paste(&mut cut, &mut hand, Some(5.0), FILE, 10.0, &[GONE.into()]).unwrap_err(),
         format!("{REC} is not in the session any more \u{2014} the copied sound has nowhere to come from")
     );
-    // Refused twice over: nothing was laid, and the hand still holds the seconds.
     assert_eq!(cut.segs, before, "a refused paste leaves the cut alone");
     assert!(
         hand.is_some(),
@@ -142,15 +128,12 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_paste_re
     );
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `A sound copy starting before its recording
-/// is read from the lane's first second`: the laid pieces carry file seconds, not session seconds, and nothing
-/// earlier than the recording's start exists on that lane to play.
+/// `A sound copy starting before its recording is read from the lane's first second`: pieces carry file seconds.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_a_copy_before_its_recording_starts(
 ) {
-    // The recording covers 20–60 of the session; the band was dragged from 10, five seconds too early.
     let rec_start = 20.0;
-    // The band was dragged from ten seconds before the recording began: it starts at the lane's first second.
+    // Dragged from ten seconds before the recording began.
     let cp::Take::Taken(hand) = cp::copy(Some(&sound(10.0, 30.0))) else {
         panic!("twenty seconds are copyable")
     };
@@ -177,8 +160,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_a_copy_b
         .iter()
         .find(|seg| !seg.ins.is_empty())
         .expect("the paste laid a piece");
-    // The paste starts at the clamped second, so the piece opens on the file's first second: nothing earlier
-    // than the recording's start was copied, and nothing earlier can be played.
     assert_eq!(laid.ss, 0.0, "the span opens at the lane's first second");
     assert_eq!(
         laid.lane, REC,
@@ -192,21 +173,17 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_a_copy_b
     assert_eq!((mid.from - rec_start).max(0.0), 15.0);
 }
 
-/// §05-cut#8-details-confirmed-against-the-code-verification-pass — `⌦ refuses with both of its sentences`: a
-/// selection drawn on a lane's sound, and a red line standing where the cut keeps nothing.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_delete_refusals() {
     // Asked of ⌦ itself (`cut_verbs::delete_verb`), the door the key and the button press.
     use naivepost::cut_verbs::{delete_verb, Outcome};
     let segs = [clip(0.0, 30.0)];
-    // A lane's seconds are not the pictures' seconds.
     assert_eq!(
         delete_verb(None, None, Some(&sound(5.0, 9.0)), Some(&segs[0]), &segs),
         Outcome::Refused(format!(
             "\u{2326} drops footage \u{2014} the selection is {REC}'s sound"
         ))
     );
-    // Nothing under the line — a removed stretch answers None through scene_at, so nothing is re-derived here.
     assert!(del::scene_under(&segs, 45.0).is_none());
     assert_eq!(
         delete_verb(None, None, None, del::scene_under(&segs, 45.0), &segs),
@@ -214,7 +191,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s1_delete_r
             "nothing selected \u{2014} click a kept scene, or drag a region on a track".to_string()
         )
     );
-    // Footage selected, or a scene under the line: ⌦ goes ahead.
     assert!(matches!(
         delete_verb(None, None, Some(&footage(5.0, 9.0)), None, &segs),
         Outcome::Applied { .. }

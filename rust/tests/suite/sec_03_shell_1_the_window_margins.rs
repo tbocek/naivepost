@@ -1,9 +1,5 @@
-// 03-shell §1's margins: "nothing on a page or in the bottom bar touches the window's edge or a divider. A page
-// keeps 12 px from the header bar above it (no more: a deeper band reads as an empty border) and at least 12 px
-// from the window's left and right edges and from each side of a column divider; the bottom bar keeps 12 px from
-// the window's left, right and bottom edges and 8 px under the divider above it, with 8 px between the controls
-// of its run bar row and 8 px between that row and the log header under it; a text box … keeps 8 px between its
-// frame and its text". Measured on the realized window, on every tab, at §1's minimum size.
+// §03-shell §1 margins: nothing on a page or in the bottom bar touches the window's edge or a divider.
+// Measured on the realized window, on every tab, at §1's minimum size.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -43,8 +39,7 @@ fn check_margins(app: &adw::Application) {
         "{ITEM}: the bottom bar keeps 12 px from both window edges: {at:?} in {width} px"
     );
     let height = window.height() as f32;
-    // The divider's 1 px handle comes out of the band (`rest_position` places it at `total − band`), so the
-    // margin reads 11 to 13 px.
+    // The divider's 1 px handle comes out of the band, so the margin reads 11 to 13 px.
     let bottom_gap = height - (at.y() + at.height());
     assert!(
         (11.0..=13.0).contains(&bottom_gap),
@@ -79,7 +74,6 @@ fn check_margins(app: &adw::Application) {
             .expect("the shell has the tab")
             .emit_clicked();
         common::wait_for_stable_layout(&window);
-        // The page's first drawn row sits 12 px under the header bar: no deeper empty band above it.
         let scroller = ui::find_source_widget(&window, &format!("page-scroll-{}", page.label()))
             .expect("the page has its scroller");
         let mut inside = Vec::new();
@@ -119,7 +113,6 @@ fn check_margins(app: &adw::Application) {
                 view.widget_name()
             );
         }
-        // Each column divider on the visible page: its two sides keep 12 px each off it.
         for paned in widgets
             .iter()
             .filter_map(|w| w.downcast_ref::<gtk::Paned>())

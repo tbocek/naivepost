@@ -1,32 +1,20 @@
-//! The diarization window ladder, walked (spec/02-services.md §2's diarization row: "speaker turns per window (90 → 45 → 25 s ladder)"); a walk is needed because of [`Scan::AnchorTooLong`] in [`crate::diarize`].
-//!
-//! Nothing here does arithmetic on seconds: window spans, the anchor and pass-2 spans are [`crate::diarize`]'s; this module picks rungs, asks about them, and says which one served,
-//! so a test can drive the walk with a fake that dials no socket (as [`crate::narrate_tts::speak_line`]).
-//!
-//! A rung is pass 1's windows *and* pass 2's: pass 2 asks about every span `plan` left to place, with the anchor in front, and names the answer's slots against the anchor here.
+//! F1.3 S5's diarization window ladder (§02-services §2: 90 → 45 → 25 s), walked because an anchor may not fit.
+//! The seconds arithmetic is [`crate::diarize`]'s; this picks rungs, asks about them and names pass 2's slots.
 
 use crate::diarize::{self, Anchor, Scan};
 use crate::requests::Turn;
 use crate::transcribe::SAMPLE_RATE;
 
-/// One rung's outcome, as the walk reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rung {
-    /// The window size this rung asked about, in seconds.
     pub window: f64,
-    /// Pass 1's windows at this size — the caller's cut list, returned so a log line can count them.
     pub scan: Vec<(f64, f64)>,
-    /// The turns the rung answered, flattened across its windows; pass 2's slots are renamed to the voice the anchor says they are.
+    /// Flattened across windows; pass 2's slots renamed to the anchor's voices.
     pub turns: Vec<Turn>,
 }
 
-/// Walk [`diarize::ladder()`] biggest-first and return the first rung that answers.
-///
-/// A rung whose plan is [`Scan::AnchorTooLong`] moves on to the next one down. Every other answer serves the run, [`Scan::NoVoice`] included: re-asking at a smaller window would only ask again for less.
-///
-/// Every rung refusing means the model is asked for more reference than any window can hold; the `Err` names the model and both numbers of the last refusal (§Failure-is-specific).
-///
-/// `log` receives §6's lines as they become true: pass 1's `finding voices i/n`, the anchor line, pass 2's `placing speakers i/n`, and `no voice long enough to anchor`. A refused rung costs no line.
+/// The first rung of [`diarize::ladder()`], biggest first, whose plan is not [`Scan::AnchorTooLong`] ([`Scan::NoVoice`]
+/// serves too); every rung refusing is an `Err` naming the model and the last refusal's numbers.
 pub fn run<F, G, L>(
     duration: f64,
     model: &str,
@@ -44,12 +32,11 @@ where
     for window in diarize::ladder() {
         let windows = diarize::scan_windows(duration, *window);
         if windows.is_empty() {
-            // Nothing to ask about at this size or smaller (a recording under a second has no window): saying so beats an empty turn list that reads as "nobody spoke".
+            // A recording under a second has no window: an error beats an empty list that reads as "nobody spoke".
             return Err(format!(
                 "{model}: {duration:.1} s of audio is too short for a diarization window"
             ));
         }
-        // Pass 1 says `finding voices i/n` once per window, so a stopped run can be read as far as it got.
         for (index, _) in windows.iter().enumerate() {
             log(&diarize::scan_log(base, index, windows.len()));
         }
@@ -66,9 +53,7 @@ where
                     *window,
                     diarize::anchor_per(*window),
                 ));
-                // The serving rung's answer: pass 1's windows named as one recording by the speech neighbours share
-                // (`diarize::link`). Only where a link was unsure is pass 2 asked, the anchor in front of every span,
-                // to say which run's voices are whose.
+                // Windows linked as one recording (`diarize::link`); only where a link was unsure is pass 2 asked.
                 let linked = diarize::link(&windows, &heard);
                 let turns = if linked.runs.len() <= 1 {
                     log(&diarize::linked_log(
@@ -90,14 +75,13 @@ where
             }
             Scan::NoVoice => {
                 log(&diarize::no_voice_log(base));
-                // An empty answer is an answer: §6 wants the line, and `turns.json` written as `[]`, the resume marker a later run reads as "nobody spoke".
+                // An empty answer is an answer: `turns.json` written as `[]` is the resume marker for "nobody spoke".
                 return Ok(Rung {
                     window: *window,
                     turns: diarize::link(&windows, &heard).turns,
                     scan: windows,
                 });
             }
-            // Too much anchor for this window: try the next rung down before believing it.
             Scan::AnchorTooLong {
                 anchor,
                 window: rung,
@@ -111,10 +95,8 @@ where
     ))
 }
 
-/// Pass 2, one request per span `plan` left to place, each answered with its slots named after the anchor's voices. Every span is asked: placed twice means ids to reconcile, never placed means a second that belongs to nobody.
-///
-/// Turn edges come back in *answer* seconds (`within` is how far into the audio after the anchor a sample falls). The id is the answer's slot number, so a slot the anchor reaches keeps that voice's
-/// slot and one it never heard earns `slot_base + slot`.
+/// Pass 2, one request per span `plan` left to place: a slot the anchor reaches keeps that voice's slot, one it
+/// never heard earns `slot_base + slot`. Turn edges come back in answer seconds.
 pub fn placed<F, L>(
     spans: &[(f64, f64)],
     anchor: &Anchor,
@@ -126,7 +108,7 @@ where
     F: FnMut((f64, f64), &Anchor) -> Result<Vec<Turn>, String>,
     L: FnMut(&str),
 {
-    // Pass 1 heard the anchor's window, so its slot numbers are the anchor's; fresh ids start above the highest to avoid collisions.
+    // Pass 1's slot numbers are the anchor's; fresh ids start above the highest.
     let slot_base = anchor
         .slots
         .iter()
@@ -137,7 +119,7 @@ where
     for (index, span) in spans.iter().enumerate() {
         log(&diarize::placement_log(base, index, spans.len()));
         let heard = ask(*span, anchor)?;
-        // One claim per slot, in anchor seconds, measured from the start of the anchor file; `match_slots` then decides one-to-one, strongest claim first.
+        // One claim per slot in anchor-file seconds; `match_slots` decides one-to-one, strongest first.
         let claims = slot_claims(&heard, anchor);
         let named: Vec<(u32, u32)> = diarize::match_slots(&claims, anchor)
             .into_iter()
@@ -168,8 +150,8 @@ where
     Ok(turns)
 }
 
-/// What pass 2's answer is measured against: the anchor file's own seconds (the caller put the anchor in front of `window − anchor − slack` of new audio), so a claim may not reach past the reference it was matched on
-/// (the bound `match_slots` compares at `MIN_ANCHOR_OVERLAP`). A slot heard in several stretches is one voice, so its claim spans all of them.
+/// In the anchor file's own seconds, so a claim cannot reach past the reference; a slot heard in several stretches
+/// is one voice, its claim spanning all of them.
 fn slot_claims(heard: &[Turn], anchor: &Anchor) -> Vec<(u32, f64, f64)> {
     let width = anchor.seconds();
     let mut claims: Vec<(u32, f64, f64)> = Vec::new();

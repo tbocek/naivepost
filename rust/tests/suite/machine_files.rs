@@ -1,23 +1,11 @@
-// §01-project-and-files#7-machine-files — 7. Machine files.
-//
-// Spec: spec/01-project-and-files.md §7, with the keys and precedence of
-// spec/03-shell.md §6 and the modes of spec/01-project-and-files.md §1.
-// Cited settings keys: LLM_SERVER, LLM_MODEL, LLM_API_KEY, AUDIOCPP_SERVER,
-//   AUDIOCPP_API_KEY, AUDIOCPP_VOICES, AUDIOCPP_ASR_MODEL, AUDIOCPP_DIAR_MODEL,
-//   AUDIOCPP_TTS_MODEL, AUDIOCPP_SEP_MODEL, AUDIOCPP_ALIGN_MODEL, FFMPEG, FIREFOX,
-//   SD_SERVER, SD_API_KEY, SUBTITLE_LANGUAGES, LLM_SLOTS, AUDIOCPP_ASR_SLOTS,
-//   AUDIOCPP_DIAR_SLOTS, AUDIOCPP_ALIGN_SLOTS, AUDIOCPP_TTS_SLOTS, AUDIOCPP_SEP_SLOTS,
-//   SD_SLOTS, PROJECT_<n>_ROOT, PROJECT_<n>_FILE.
-// Cited env: NAIVEPOST_TTS_URL, XDG_CONFIG_HOME, XDG_DATA_HOME, HOME.
-//
-// Every test is handed its own directories, so nothing here reads or writes the real $HOME.
+//! §01-project-and-files#7-machine-files, with the keys and precedence of §03-shell §6 and the modes of §1.
+//! Every test gets its own directories, so nothing here touches the real $HOME.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use naivepost::settings::{self, Conf, Paths};
 
-/// A throwaway config/data pair standing in for `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`.
 struct Dirs {
     root: PathBuf,
     paths: Paths,
@@ -46,8 +34,7 @@ fn walk(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        // A folder that was never created holds nothing — `write_prompt` correctly writes no
-        // file when the text is the shipped one, so `prompts/` may simply not exist.
+        // `prompts/` may not exist: `write_prompt` writes no file for the shipped text.
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
@@ -72,7 +59,6 @@ fn mode(path: &Path) -> u32 {
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_llm_conf_is_bash_sourceable_and_0600() {
-    // "…(0600): bash-sourceable `KEY="value"`; keys in 03-shell.md §6."
     let d = Dirs::new("conf");
     let mut conf = Conf::default();
     conf.server = "http://127.0.0.1:1234/v1".into();
@@ -107,7 +93,6 @@ fn sec_01_project_and_files_7_machine_files_s1_llm_conf_is_bash_sourceable_and_0
         assert!(written.contains(key), "{key} missing from:\n{written}");
     }
 
-    // Every value is one double-quoted word, so the file sources in bash.
     for line in written
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
@@ -121,7 +106,6 @@ fn sec_01_project_and_files_7_machine_files_s1_llm_conf_is_bash_sourceable_and_0
         );
     }
 
-    // Round trip, including the keys that need quoting.
     let back = settings::read(&d.paths).unwrap();
     assert_eq!(back.server, conf.server);
     assert_eq!(back.model, conf.model);
@@ -143,8 +127,7 @@ fn sec_01_project_and_files_7_machine_files_s1_llm_conf_is_bash_sourceable_and_0
         "old value still there:\n{written}"
     );
 
-    // No file at all is the empty config — a machine that never opened the dialog. The fresh
-    // root stands beside the one just written, so it exists but holds no conf.
+    // No file at all is the empty config (a machine that never opened the dialog).
     fs::create_dir_all(Dirs::new("conf-fresh").root).unwrap();
     let fresh = Paths {
         config_dir: d.root.join("nowhere/naivepost"),
@@ -157,8 +140,7 @@ fn sec_01_project_and_files_7_machine_files_s1_llm_conf_is_bash_sourceable_and_0
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_old_slot_counts_are_read_and_dropped() {
-    // Requests go one at a time per server (02 §1): the seven `*_SLOTS` keys an earlier build wrote are
-    // read and dropped, so a machine's file stops carrying them after its next save.
+    // One request at a time per server (02 §1): old `*_SLOTS` keys are read and dropped on the next save.
     let d = Dirs::new("slots");
     fs::create_dir_all(&d.paths.config_dir).unwrap();
     fs::write(
@@ -180,8 +162,6 @@ fn sec_01_project_and_files_7_machine_files_s1_old_slot_counts_are_read_and_drop
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_project_pairs_sorted_so_save_is_identical() {
-    // "Also holds state: `PROJECT_<n>_ROOT` / `PROJECT_<n>_FILE` pairs (last project per
-    // root), sorted so an unchanged save is byte-identical."
     let d = Dirs::new("pairs");
     let mut conf = Conf::default();
     // Inserted out of order on purpose: the numbering must not depend on insertion.
@@ -205,12 +185,10 @@ fn sec_01_project_and_files_7_machine_files_s1_project_pairs_sorted_so_save_is_i
         "{first}"
     );
 
-    // An unchanged save leaves the bytes alone.
     let again = settings::save(&d.paths, &conf).unwrap();
     assert!(!again, "nothing changed, so nothing to write");
     assert_eq!(fs::read_to_string(d.paths.conf_path()).unwrap(), first);
 
-    // Read back through the pairs: same list, same order.
     let back = settings::read(&d.paths).unwrap();
     assert_eq!(back.projects, conf.projects);
     assert_eq!(
@@ -232,8 +210,6 @@ fn sec_01_project_and_files_7_machine_files_s1_project_pairs_sorted_so_save_is_i
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_a_half_pair_is_no_project() {
-    // The pairs are read as pairs: a root with no file (or the reverse) is not a project, and
-    // it must not come back as one with an empty path.
     let d = Dirs::new("half");
     fs::create_dir_all(&d.paths.config_dir).unwrap();
     fs::write(
@@ -245,7 +221,7 @@ fn sec_01_project_and_files_7_machine_files_s1_a_half_pair_is_no_project() {
 
     let conf = settings::read(&d.paths).unwrap();
     assert_eq!(conf.model, "qwen3-6");
-    // The open at start asks the pair by its root (`startup::last_project`): half a pair opens nothing.
+    // The open at start asks the pair by its root (`startup::last_project`).
     assert_eq!(
         naivepost::startup::last_project(&conf, std::path::Path::new("/home/bocek/Videos")),
         None
@@ -260,8 +236,7 @@ fn sec_01_project_and_files_7_machine_files_s1_a_half_pair_is_no_project() {
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s1_unknown_keys_are_carried_through() {
-    // A key this build does not know belongs to a newer one. Writing the file whole must not
-    // erase a setting its reader still needs.
+    // An unknown key belongs to a newer build; writing the file whole must not erase it.
     let d = Dirs::new("unknown");
     fs::create_dir_all(&d.paths.config_dir).unwrap();
     fs::write(d.paths.conf_path(), "LLM_MODEL=qwen3-6\nWHATEVER_NEW=42\n").unwrap();
@@ -279,9 +254,6 @@ fn sec_01_project_and_files_7_machine_files_s1_unknown_keys_are_carried_through(
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_written() {
-    // "`~/.config/naivepost/settings.json`: legacy, read once (never written) on the launch
-    // after the merge into llm.conf, to recover remembered projects when the conf has no
-    // `PROJECT_*` keys."
     let d = Dirs::new("legacy");
     fs::create_dir_all(&d.paths.config_dir).unwrap();
     let legacy = r#"{"projects":{"/mnt/media/NP":"/mnt/media/NP/b.naivepost/project.json"}}"#;
@@ -292,8 +264,6 @@ fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_w
     assert!(settings::recover_projects(&mut conf, &d.paths).unwrap());
     assert_eq!(conf.projects.len(), 1);
 
-    // "Never written": saving leaves the legacy file byte-for-byte as it was, and the new
-    // file is plain KEY=value, not JSON.
     settings::save(&d.paths, &conf).unwrap();
     assert_eq!(fs::read_to_string(d.paths.settings_path()).unwrap(), legacy);
     let written = fs::read_to_string(d.paths.conf_path()).unwrap();
@@ -314,8 +284,7 @@ fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_w
         Some("/mnt/media/NP")
     );
 
-    // No legacy file is the normal case, not an error. The path stands beside the one just
-    // used, so the folder exists and only the file is missing.
+    // No legacy file is the normal case, not an error.
     let fresh = Paths {
         config_dir: d.root.join("nowhere/naivepost"),
         data_dir: d.root.join("nowhere-data/naivepost"),
@@ -327,9 +296,6 @@ fn sec_01_project_and_files_7_machine_files_s2_legacy_settings_read_once_never_w
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s3_voices_folder_default_and_override() {
-    // "The voices folder (`AUDIOCPP_VOICES`): the one folder read outside a project; no GUI
-    // box; default `/mnt/models/audiocpp/voices` (the dev box), inside Flatpak
-    // `$XDG_DATA_HOME/naivepost/voices`."
     let d = Dirs::new("voices");
     let data = d.paths.data_dir.clone();
 
@@ -359,7 +325,7 @@ fn sec_01_project_and_files_7_machine_files_s3_voices_folder_default_and_overrid
         "a relative setting would resolve against whatever the process was started from"
     );
 
-    // Creating it is idempotent and leaves it at 0700 — nothing else writes here.
+    // Creating it is idempotent and leaves it at 0700.
     let folder = settings::voices_folder("", "", true, &data);
     settings::ensure_voices_folder(&folder).unwrap();
     settings::ensure_voices_folder(&folder).unwrap();
@@ -371,12 +337,9 @@ fn sec_01_project_and_files_7_machine_files_s3_voices_folder_default_and_overrid
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs() {
-    // "`~/.config/naivepost/prompts/<key>.txt`: a prompt edited on this machine (only if it
-    // differs from the shipped text)."
     let d = Dirs::new("prompts");
     let shipped = "Rewrite these sentences for a reader who has not seen the video.";
 
-    // Nothing on disk: the shipped text runs.
     assert_eq!(
         settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
         None
@@ -390,8 +353,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
     assert!(!settings::write_prompt(&d.paths, "narrate.rephrase", shipped, shipped).unwrap());
     assert_eq!(walk(&d.root), Vec::<String>::new());
 
-    // An actual edit still lands in `<key>.txt`, but no longer steers a request: a profile's section for the
-    // step is the one place a prompt is configured (§03-shell §5b).
+    // An edit still lands in `<key>.txt` but steers no request; prompts are set in the profile (§03-shell §5b).
     assert!(
         settings::write_prompt(&d.paths, "narrate.rephrase", "terse, no preamble", shipped)
             .unwrap()
@@ -408,8 +370,7 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
     assert_eq!(mode(&d.paths.prompt_file("narrate.rephrase")), 0o600);
     assert_eq!(mode(&d.paths.prompts_dir()), 0o700);
 
-    // Reverting to the shipped wording drops the override rather than leaving a copy of it
-    // behind that would shadow a future change to the shipped text.
+    // Reverting drops the override, so no copy shadows a future change to the shipped text.
     assert!(settings::clear_prompt(&d.paths, "narrate.rephrase").unwrap());
     assert_eq!(
         settings::stored_prompt(&d.paths, "narrate.rephrase").unwrap(),
@@ -428,9 +389,6 @@ fn sec_01_project_and_files_7_machine_files_s4_prompt_saved_only_when_it_differs
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s5_hang_dump_names_the_stalled_component() {
-    // "`~/.config/naivepost/hang-*.txt`: watchdog dumps" — 0600 by §1's exception list. What
-    // has to be readable from one is which component stopped answering, its PID and how long
-    // it had been unresponsive.
     let d = Dirs::new("hang");
 
     let path = settings::write_hang_dump(
@@ -451,8 +409,7 @@ fn sec_01_project_and_files_7_machine_files_s5_hang_dump_names_the_stalled_compo
     assert!(text.contains("3.2s"), "how late:\n{text}");
     assert_eq!(mode(&path), 0o600);
 
-    // One dump per hang: a second stall at a different second is its own file, and the
-    // month-first stamp sorts them in the order they happened.
+    // One file per hang; the month-first stamp sorts them in the order they happened.
     let second = settings::write_hang_dump(
         &d.paths,
         "ffmpeg",
@@ -479,8 +436,7 @@ fn sec_01_project_and_files_7_machine_files_s5_hang_dump_names_the_stalled_compo
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s6_audio_url_honours_the_environment() {
-    // "The audio URL also honours `NAIVEPOST_TTS_URL` and `AUDIOCPP_SERVER` below the dialog": the box, then
-    // `NAIVEPOST_TTS_URL`, then `AUDIOCPP_SERVER`, then the loopback.
+    // Precedence: the box, then `NAIVEPOST_TTS_URL`, then `AUDIOCPP_SERVER`, then the loopback.
     let env = |tts: Option<&'static str>, server: Option<&'static str>| {
         move |name: &str| match name {
             "NAIVEPOST_TTS_URL" => tts.map(str::to_string),
@@ -505,10 +461,7 @@ fn sec_01_project_and_files_7_machine_files_s6_audio_url_honours_the_environment
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s6_the_two_folders_come_from_the_environment() {
-    // §7 puts everything under `~/.config/naivepost` and `$XDG_DATA_HOME`, where `~` is
-    // `$XDG_CONFIG_HOME` when set (the prototype uses Go's `os.UserConfigDir`). A relative
-    // value is not a location, so it is ignored rather than made absolute by the current
-    // directory.
+    // `~` is `$XDG_CONFIG_HOME` when set; a relative value is no location, so it is ignored, not made absolute.
     let p = settings::paths_from(
         Some("/home/bocek/.config"),
         Some("/home/bocek"),
@@ -530,16 +483,12 @@ fn sec_01_project_and_files_7_machine_files_s6_the_two_folders_come_from_the_env
     let p = settings::paths_from(None, Some("/app"), None, Some("/xdg/data")).unwrap();
     assert_eq!(p.data_dir, PathBuf::from("/xdg/data/naivepost"));
 
-    // Nothing usable: no paths at all, rather than a relative one. This is the case the
-    // prototype refuses to write under ("nowhere to write the settings").
+    // Nothing usable: no paths at all, rather than a relative one.
     assert!(settings::paths_from(Some("relative"), None, Some("relative-share"), None).is_none());
 }
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s7_desktop_entry_points_at_the_real_launcher() {
-    // "$XDG_DATA_HOME/applications/ch.bocek.naivepost.desktop … installed unless the app runs
-    // from a build cache or a Flatpak (Flatpak exports both from the manifest; a file written
-    // from inside would point into the sandbox)."
     let d = Dirs::new("desktop");
 
     // Inside a Flatpak, and out of a build cache: nothing is registered.
@@ -560,7 +509,6 @@ fn sec_01_project_and_files_7_machine_files_s7_desktop_entry_points_at_the_real_
         false
     ));
 
-    // An installed copy: yes.
     let exe = d.root.join("bin/naivepost");
     fs::create_dir_all(exe.parent().unwrap()).unwrap();
     fs::write(&exe, "#!/bin/sh\n").unwrap();
@@ -584,7 +532,6 @@ fn sec_01_project_and_files_7_machine_files_s7_desktop_entry_points_at_the_real_
         "{spaced}"
     );
 
-    // Installed under the data dir, at 0644 like every ordinary file.
     settings::install_desktop_file(&d.paths, &exe).unwrap();
     assert_eq!(mode(&d.paths.desktop_file()), 0o644);
     assert_eq!(fs::read_to_string(d.paths.desktop_file()).unwrap(), entry);
@@ -594,8 +541,6 @@ fn sec_01_project_and_files_7_machine_files_s7_desktop_entry_points_at_the_real_
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s7_mime_package_declares_the_project_type() {
-    // "$XDG_DATA_HOME/mime/packages/ch.bocek.naivepost.xml (type
-    // `application/x-naivepost-project`, glob `*.naivepost`)".
     let d = Dirs::new("mime");
 
     let xml = settings::mime_package();
@@ -613,9 +558,7 @@ fn sec_01_project_and_files_7_machine_files_s7_mime_package_declares_the_project
 
 #[test]
 fn sec_01_project_and_files_7_machine_files_s8_every_machine_file_is_under_the_two_folders() {
-    // §1: "Directories 0755, files 0644, except prompts, the settings file and the machine's
-    // watchdog dumps (0700 / 0600)." So exactly three kinds of file here are private, and no
-    // machine-wide file lands in a project folder.
+    // §1: only prompts, the settings file and watchdog dumps are private; no machine file lands in a project.
     let d = Dirs::new("modes");
     fs::create_dir_all(d.root.join("session.naivepost")).unwrap();
 

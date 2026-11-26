@@ -1,14 +1,7 @@
-//! F5.3 What "up to date" means — `spec/08-produce.md` §F5.3, checked against `naivepost::produce_stamp`.
-//! One test per node and branch of the flowchart: what goes into the hash (encoder settings without the
-//! output path, the segments, the lines with their wav size and mtime, the sources with path/size/mtime, the
-//! aspect, the voice, the narration flag), that the upload text does not, where `final.stamp` lives beside
-//! the video, and what ▶ does when the stored hash is or is not the current one.
-//!
-//! Ids cited: `P.policy.gameVolume` (0.22) — one of the hashed encoder settings.
+//! F5.3 What "up to date" means: one test per node and branch of the flowchart, against `produce_stamp`.
 
 use std::path::{Path, PathBuf};
 
-/// A named change to one value, applied to a copy of the base case.
 type Flip<T> = (&'static str, fn(&mut T));
 
 use crate::common;
@@ -20,8 +13,6 @@ use naivepost::produce_render;
 use naivepost::produce_stamp as stamp;
 use naivepost::project::{self, Codec, Container, Preset, Produce, Subtitles};
 
-const ITEM: &str = "F5.3";
-
 fn temp_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("np-f53-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -29,9 +20,7 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-/// A file system of the imagination: every path reads as `(size, mtime)` from a list, so a test can move a
-/// wav's size without owning a recording. Paths not listed are missing files — `(0, 0)`, the same answer
-/// `disk_facts` gives for a file that is not there.
+/// Every path reads as `(size, mtime)` from a list; an unlisted one is missing, `(0, 0)` as in `disk_facts`.
 struct Fake {
     facts: Vec<(String, u64, u64)>,
 }
@@ -51,8 +40,7 @@ impl Fake {
     }
 }
 
-/// Where a line's synthesis would live — one path per line, so a test can move one take's facts without
-/// touching another's or the recording's. A line with no words has never been spoken and has no wav.
+/// One wav path per line; a line with no words has never been spoken and has no wav.
 fn one_wav(line: &Entry) -> Option<PathBuf> {
     if line.text.is_empty() {
         return None;
@@ -60,8 +48,7 @@ fn one_wav(line: &Entry) -> Option<PathBuf> {
     Some(PathBuf::from(format!("narrate/tts/{}.wav", line.text)))
 }
 
-/// The take every spoken line has, at this size and mtime. Absent from a `Case`'s facts means the file is
-/// not there: `(0, 0)`, which is how "not spoken yet" reads.
+/// The take every spoken line has; absent from a `Case`'s facts it reads `(0, 0)`, not spoken yet.
 const FIRST_WAV: &str = "narrate/tts/the first line.wav";
 const SECOND_WAV: &str = "narrate/tts/the second.wav";
 
@@ -152,7 +139,6 @@ impl Case {
         (self.input()).parts_named(one_wav, fake.facts())
     }
 
-    /// The same state with one file's facts replaced — what a re-spoken take or a re-recorded source does.
     fn with_facts(mut self, path: &str, size: u64, mtime: u64) -> Self {
         match self.facts.iter_mut().find(|(name, _, _)| name == path) {
             Some(slot) => *slot = (path.to_string(), size, mtime),
@@ -161,23 +147,20 @@ impl Case {
         self
     }
 
-    /// The same state with the settings replaced — the shape every settings test needs.
     fn with_settings(self, change: impl FnOnce(&mut Produce)) -> Self {
         let mut next = self;
         change(&mut next.settings);
         next
     }
 
-    /// The same state with one effect added — the shape §F5.3's "the segments" must stretch to cover, since
-    /// the render is handed `cut.fx` beside them.
+    /// The render is handed `cut.fx` beside the segments, so §F5.3's "the segments" covers effects too.
     fn with_fx(mut self, effect: naivepost::cut::Fx) -> Self {
         self.fx.push(effect);
         self
     }
 }
 
-/// The groups whose part differs between two states, which is how a test says *which* group moved rather than
-/// only that something did.
+/// The groups whose part differs between two states.
 fn changed(before: &Case, after: &Case) -> Vec<&'static str> {
     before
         .parts()
@@ -188,13 +171,9 @@ fn changed(before: &Case, after: &Case) -> Vec<&'static str> {
         .collect()
 }
 
-// ---- the hash's ingredients ------------------------------------------------------
-
 #[test]
 fn f5_3_s1_every_encoder_setting_moves_the_hash() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
-    // P.policy.gameVolume (0.22) is one of the hashed settings, so it is flipped here like the rest.
     assert!((base.settings.game_volume - 0.22).abs() < 1e-9);
 
     let flips: Vec<Flip<Produce>> = vec![
@@ -221,7 +200,7 @@ fn f5_3_s1_every_encoder_setting_moves_the_hash() {
         assert_eq!(changed(&base, &moved), vec!["settings"], "{row}");
     }
 
-    // The same ticks in another order are the same render — the languages are hashed sorted.
+    // The languages are hashed sorted: the same ticks in another order are the same render.
     let one = base
         .clone()
         .with_settings(|s| s.translate = vec!["de".into(), "sv".into()]);
@@ -230,17 +209,14 @@ fn f5_3_s1_every_encoder_setting_moves_the_hash() {
         .with_settings(|s| s.translate = vec!["sv".into(), "de".into()]);
     assert_eq!(one.stamp(), other.stamp());
 
-    // Nothing changed at all: the same hash, twice in a row, so an autosave that rewrote the project costs
-    // no encode.
+    // An unchanged state hashes the same, so an autosave that rewrote the project costs no encode.
     assert_eq!(Case::new().stamp(), base.stamp());
 }
 
 #[test]
 fn f5_3_s2_the_output_path_is_not_in_it() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
-    // §A fixes the file as `produce/final.<container>`, so there is no path to hash: two runs of the same
-    // state agree however the result is later renamed or moved by hand.
+    // §A fixes the file as `produce/final.<container>`, so there is no path to hash.
     assert_eq!(base.stamp(), Case::new().stamp());
     let input = base.input();
     let fake = Fake::empty();
@@ -250,21 +226,18 @@ fn f5_3_s2_the_output_path_is_not_in_it() {
     assert_eq!(first.len(), 16, "a stamp is 16 hex characters: {first}");
     assert!(first.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
 
-    // The container *is* a setting, and it is the only thing that decides the name — so switching mp4→webm
-    // does make the render stale even though it also changes where the file goes.
+    // The container is a setting, so mp4→webm makes the render stale.
     let webm = base
         .clone()
         .with_settings(|s| s.container = Container::Webm);
     assert_ne!(webm.stamp(), base.stamp());
     assert_eq!(changed(&base, &webm), vec!["settings"]);
 
-    // And the stamp file is not named by any group: it lives beside the video, not inside its hash.
     assert!(!stamp::STAMP_FILE.contains("produce/"));
 }
 
 #[test]
 fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     let edits: Vec<Flip<Seg>> = vec![
         ("start", |s| s.s = 1.0),
@@ -283,8 +256,7 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
         assert_eq!(changed(&base, &moved), vec!["segments"], "{what}");
     }
 
-    // A segment shown from another camera is cut from another recording (the render's `footage_file`, 2026-11-20):
-    // a different video. Its preview hush is view state and encodes the same bytes.
+    // A segment from another camera is cut from another recording; its preview hush is view state.
     let mut moved = base.clone();
     moved.segs[0].cam = 2;
     assert_ne!(
@@ -308,14 +280,12 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
         base.stamp(),
         "a sync shift must move the hash"
     );
-    // One camera never moved says nothing of cameras: its stamp is what it was, and its video is not encoded again.
     assert!(
         !base.parts().iter().any(|(name, _)| *name == "cameras"),
         "{:?}",
         base.parts()
     );
 
-    // Dropping a segment is a change, and so is adding one back at the end.
     let mut fewer = base.clone();
     fewer.segs.pop();
     assert_ne!(fewer.stamp(), base.stamp());
@@ -324,28 +294,24 @@ fn f5_3_s3_a_moved_or_edited_segment_moves_the_hash() {
 
 #[test]
 fn f5_3_s4_lines_bounds_text_wav_size_and_mtime() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
-    // The wav grew: the line was re-spoken and said something longer.
     let bigger = base.clone().with_facts(FIRST_WAV, 41_000, 1_700_000_000);
     assert_ne!(bigger.stamp(), base.stamp());
     assert_eq!(changed(&base, &bigger), vec!["lines"]);
 
-    // Same size, later mtime: re-recorded with the same number of words. Size alone would miss it.
+    // Same size, later mtime: size alone would miss a re-recorded take.
     let touched = base.clone().with_facts(FIRST_WAV, 40_000, 1_700_000_600);
     assert_ne!(touched.stamp(), base.stamp());
     assert_eq!(changed(&base, &touched), vec!["lines"]);
 
-    // A line with no wav at all is not a line whose wav is empty: `no wav` is its own value, so a synthesis
-    // that never ran cannot leave the video looking up to date.
+    // `no wav` is its own value, so a synthesis that never ran cannot look up to date.
     let mut spoken = base.clone();
     spoken.lines[1].text.clear();
     assert_ne!(spoken.stamp(), base.stamp());
     let empty_wav = base.clone().with_facts(FIRST_WAV, 0, 0);
     assert_ne!(empty_wav.stamp(), spoken.stamp());
 
-    // Bounds and words.
     let mut moved = base.clone();
     moved.lines[0].at += 0.5;
     assert_eq!(
@@ -361,7 +327,6 @@ fn f5_3_s4_lines_bounds_text_wav_size_and_mtime() {
     assert_ne!(moved.stamp(), base.stamp());
     assert_eq!(changed(&base, &moved), vec!["lines"]);
 
-    // Order is meaning: the same two lines swapped are a different video.
     let mut swapped = base.clone();
     swapped.lines.reverse();
     assert_ne!(swapped.stamp(), base.stamp());
@@ -370,11 +335,9 @@ fn f5_3_s4_lines_bounds_text_wav_size_and_mtime() {
 
 #[test]
 fn f5_3_s5_sources_path_size_and_mtime() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
-    // A re-recorded or replaced recording moves the hash even though every segment still points at the same
-    // second of it — the file behind those seconds is a different file now.
+    // A re-recorded source moves the hash though every segment points at the same seconds.
     let longer = base
         .clone()
         .with_facts("media/talk.mkv", 2_000_000, 1_700_000_000);
@@ -392,8 +355,7 @@ fn f5_3_s5_sources_path_size_and_mtime() {
     assert_ne!(renamed.stamp(), base.stamp());
     assert_eq!(changed(&base, &renamed), vec!["sources"]);
 
-    // A source that is not footage — the recording the voice is cloned from — is read by the Narrate page's
-    // sample, not by the encoder. The voice that clones it is hashed under `voice` instead.
+    // A non-footage source (the voice's clone recording) is not read by the encoder; `voice` hashes it.
     let mut extra = base.clone();
     extra.sources.push(source("media/host.mkv", false));
     assert_eq!(extra.stamp(), base.stamp());
@@ -401,7 +363,6 @@ fn f5_3_s5_sources_path_size_and_mtime() {
 
 #[test]
 fn f5_3_s6_aspect_voice_and_the_narration_flag() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
 
     let mut wider = base.clone();
@@ -409,33 +370,25 @@ fn f5_3_s6_aspect_voice_and_the_narration_flag() {
     assert_ne!(wider.stamp(), base.stamp());
     assert_eq!(changed(&base, &wider), vec!["aspect"]);
 
-    // Switching voices keeps every line and every setting and changes only the sound.
     let mut other = base.clone();
     other.voice = "2".to_string();
     assert_ne!(other.stamp(), base.stamp());
     assert_eq!(changed(&base, &other), vec!["voice"]);
 
-    // A narration's lines are their own group: an edit that moves only the lines names only them. (There is
-    // no narration switch any more, §07 §1; its group stays a constant so old stamps still match.)
+    // The lines are their own group; the narration group stays a constant so older stamps match (§07 §1).
     let mut longer = base.clone();
     longer.lines[0].text = "longer than before".to_string();
     assert_eq!(changed(&base, &longer), vec!["lines"]);
 
-    // Stability: the same state hashed twice is the same 16 characters.
     assert_eq!(base.stamp(), base.stamp());
 }
 
-// ---- where it lives, and what ▶ does with it -------------------------------------
-
 #[test]
 fn f5_3_s7_the_stamp_lives_beside_the_video_named_after_its_stem() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s7");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
 
-    // `<stem>.stamp` beside the video: `produce/final.stamp`, next to `produce/final.<container>`. §A fixes
-    // both names, so one stamp file serves every container — switching mp4→webm is a settings change inside
-    // the hash, not a second stamp nobody would ever clear.
+    // §A fixes both names, so one stamp serves every container.
     assert_eq!(stamp::STAMP_FILE, "final.stamp");
     assert_eq!(
         tree.final_stamp(),
@@ -447,21 +400,19 @@ fn f5_3_s7_the_stamp_lives_beside_the_video_named_after_its_stem() {
         "the stamp sits beside the video it describes"
     );
 
-    // Not in the scratch folder, which every run clears before it encodes anything.
+    // Not in the scratch folder, which every run clears.
     assert!(!tree.final_stamp().starts_with(tree.clips_dir()));
     std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn f5_3_s8_the_same_hash_skips_the_encode() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s8");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
     let base = Case::new();
     let current = base.stamp();
 
-    // The flowchart's yes branch, and the sentence that skip is told in: `produce_flow::SKIP_LOG` is the
-    // one skip line the page says (§F5.1 S2 spells it), so this pins *that* string, not a second variant.
+    // `produce_flow::SKIP_LOG` is the one skip line (§F5.1 S2).
     assert!(stamp::skip_encode(Some(&current), &current));
     assert!(
         naivepost::produce_flow::SKIP_LOG.contains("already what this page describes"),
@@ -469,13 +420,11 @@ fn f5_3_s8_the_same_hash_skips_the_encode() {
         naivepost::produce_flow::SKIP_LOG
     );
 
-    // Each no branch means encode.
     let other = base.clone().with_facts(FIRST_WAV, 41_000, 1_700_000_000);
     assert!(!stamp::skip_encode(Some(&current), &other.stamp()));
     assert!(!stamp::skip_encode(None, &current), "never produced");
 
-    // No file, and an unreadable one, both read as None — the stamp may only ever let a run skip work it can
-    // prove was done, never hide that it cannot tell.
+    // The stamp may only let a run skip work it can prove was done: missing or unreadable is None.
     assert_eq!(stamp::read_stamp(&tree), None);
     stamp::write_stamp(&tree, &current).unwrap();
     assert_eq!(stamp::read_stamp(&tree).as_deref(), Some(current.as_str()));
@@ -492,21 +441,17 @@ fn f5_3_s8_the_same_hash_skips_the_encode() {
         &current
     ));
 
-    // The other branch has no line of its own: §F5.3 gives the skip a sentence and leaves the encode to
-    // F5.1's opening line, so what is asserted here is only that the answer was "encode" — which the two
-    // `!skip_encode` checks above already settled.
     std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn f5_3_s9_encode_then_write_the_new_stamp() {
-    assert_eq!(ITEM, "F5.3");
     let root = temp_root("s9");
     let tree = Tree::new(root.join("demo.naivepost")).unwrap();
     let base = Case::new();
     let current = base.stamp();
 
-    // A first run: nothing stored, so encode, then write. The folder does not exist yet and is created.
+    // The folder does not exist yet and is created.
     assert!(!tree.final_stamp().exists());
     assert!(
         stamp::stamp_written(true, false),
@@ -515,7 +460,7 @@ fn f5_3_s9_encode_then_write_the_new_stamp() {
     stamp::write_stamp(&tree, &current).unwrap();
     assert_eq!(stamp::read_stamp(&tree).as_deref(), Some(current.as_str()));
 
-    // The next ▶ over the same state skips, and — because a skipped run writes nothing — cannot rewrite it.
+    // A skipped run writes nothing.
     assert!(stamp::skip_encode(
         stamp::read_stamp(&tree).as_deref(),
         &current
@@ -529,7 +474,6 @@ fn f5_3_s9_encode_then_write_the_new_stamp() {
         "a failed run writes no promise"
     );
 
-    // A changed state means encode again and the stamp follows the file it describes.
     let moved = base.clone().with_facts(FIRST_WAV, 90_000, 1_700_000_900);
     let next = moved.stamp();
     assert!(!stamp::skip_encode(
@@ -543,23 +487,19 @@ fn f5_3_s9_encode_then_write_the_new_stamp() {
         &next
     ));
 
-    // The log names the hash, so a stamp somebody wants to delete is findable by eye.
     assert_eq!(stamp::wrote_stamp_log("0a0b"), ">>> final.stamp: 0a0b");
 
-    // F5.2's gate stays the only rule about when a write happens — this module stores, it does not decide.
+    // F5.2's gate decides when a write happens; this module only stores.
     assert!(!produce_render::stamp_written(false, false));
     std::fs::remove_dir_all(&root).ok();
 }
 
-// ---- what is deliberately not in it ----------------------------------------------
-
 #[test]
 fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     let parts = base.parts();
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
-    // The flowchart's seven in the diagram's order, then the three the render reads beside the segments.
+    // The flowchart's seven in order, then the three the render reads beside the segments.
     assert_eq!(
         names,
         vec![
@@ -576,15 +516,14 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
         ]
     );
     assert!(parts.iter().all(|(_, hash)| hash.len() == 16), "{parts:?}");
-    // The narration group is the constant every narrated project hashed while the first rewrite had its
-    // narration switch ("on"): kept, so a video rendered before the switch went still reads up to date.
+    // The narration group is a constant, so older stamps still read up to date.
     let narration = parts
         .iter()
         .find(|(name, _)| *name == "narration")
         .map(|(_, hash)| hash.clone());
     assert_eq!(narration, Some(stamp::hash_text("on")));
 
-    // One edit names exactly one group — the reason the groups are hashed apart.
+    // One edit names exactly one group: why the groups are hashed apart.
     let wider = base.clone().with_settings(|s| s.crf = 30);
     assert_eq!(changed(&base, &wider), vec!["settings"]);
     let mut moved = base.clone();
@@ -593,12 +532,10 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
     let touched = base.clone().with_facts("media/talk.mkv", 5, 5);
     assert_eq!(changed(&base, &touched), vec!["sources"]);
 
-    // Two edits name both.
     let mut both = base.clone().with_settings(|s| s.crf = 30);
     both.aspect = "9:16".to_string();
     assert_eq!(changed(&base, &both), vec!["settings", "aspect"]);
 
-    // Nothing changed names nothing, and the whole stamp is the hash of these lines joined.
     assert!(changed(&base, &Case::new()).is_empty());
     let fake = Fake {
         facts: base.facts.clone(),
@@ -624,14 +561,9 @@ fn f5_3_s11_the_stamp_is_ten_named_parts_not_one_blob() {
     assert_eq!((base.input()).stamp_of(one_wav, fake.facts()), base.stamp());
 }
 
-// ---- what the RENDER reads beside the segments -----------------------------------
-//
-// §F5.3's wording folds these into "the segments", but the encoder is handed them as their own lists: the
-// cut's effects (`Materials::fx_for`, answered from `cut.fx`) and the
-// footage frame every frame box is built on. A hash that counted only `segs` could call a video up to date
-// when an effect was added beside it, so each of the three gets its own named group and its own test.
+// The render is handed effects and the footage frame beside `segs`, so each gets its own group.
 
-/// One zoom, the shape the Cut page's ✩ button records: a kind, a time, a length and a box.
+/// One zoom, as the Cut page's ✩ button records it.
 fn zoom_at(t: f64) -> naivepost::cut::Fx {
     naivepost::cut::Fx {
         kind: "zoom".to_string(),
@@ -641,7 +573,6 @@ fn zoom_at(t: f64) -> naivepost::cut::Fx {
     }
 }
 
-/// A volume effect at gain 0.3 — the record whose gain two tests compare against each other.
 fn gain_fx() -> naivepost::cut::Fx {
     naivepost::cut::Fx {
         kind: "volume".to_string(),
@@ -654,9 +585,7 @@ fn gain_fx() -> naivepost::cut::Fx {
 
 #[test]
 fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
-    // Nothing on the lane is a change: the unchanged state still claims nothing about effects.
     assert!(base.fx.is_empty());
 
     let with_zoom = base.clone().with_fx(zoom_at(4.0));
@@ -667,7 +596,7 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
     );
     assert_ne!(base.stamp(), with_zoom.stamp());
 
-    // Moving the SAME zoom is the same group moving again — the time is in the line, not just the kind.
+    // The time is in the line, not just the kind.
     let moved = base.clone().with_fx(zoom_at(9.0));
     assert_eq!(changed(&base, &moved), vec!["effects"]);
     assert_ne!(
@@ -676,7 +605,7 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
         "a re-timed zoom is not the same render"
     );
 
-    // Every field the filter graph reads moves it too: a re-worded text and a re-gained volume are files.
+    // Every field the filter graph reads moves it.
     let words = base.clone().with_fx(naivepost::cut::Fx {
         kind: "text".to_string(),
         t: 2.0,
@@ -700,7 +629,6 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
         "the gain itself, not only its presence"
     );
 
-    // An effect plus a setting names both groups, in the parts' order.
     let both = base
         .clone()
         .with_settings(|s| s.crf = 30)
@@ -710,12 +638,10 @@ fn f5_3_s12_adding_a_zoom_moves_the_hash_and_names_effects() {
 
 #[test]
 fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
-    assert_eq!(ITEM, "F5.3");
     let base = Case::new();
     assert_eq!(base.shape, (1920, 1080));
 
-    // A portrait camera is a different picture even with the same aspect string: the frame box is built on
-    // this shape whenever the cut names no aspect, so the file differs.
+    // The frame box is built on the footage shape when the cut names no aspect.
     let portrait = Case {
         shape: (1080, 1920),
         ..base.clone()
@@ -723,7 +649,6 @@ fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
     assert_eq!(changed(&base, &portrait), vec!["frame"]);
     assert_ne!(base.stamp(), portrait.stamp());
 
-    // A smaller sensor at the same orientation moves it too — the hash spells both edges.
     let smaller = Case {
         shape: (1280, 720),
         ..base.clone()
@@ -731,7 +656,6 @@ fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
     assert_eq!(changed(&base, &smaller), vec!["frame"]);
     assert_ne!(portrait.stamp(), smaller.stamp());
 
-    // And the same shape measured twice claims nothing changed.
     assert!(changed(
         &base,
         &Case {
@@ -744,9 +668,7 @@ fn f5_3_s14_a_different_footage_shape_moves_the_hash_and_names_frame() {
 
 #[test]
 fn f5_3_s12_an_unchanged_state_still_skips_the_encode() {
-    assert_eq!(ITEM, "F5.3");
-    // The three new groups must not make every press look stale: two identical states hash alike, so the
-    // gate's skip path survives them.
+    // Identical states hash alike, so these groups do not make every press look stale.
     let before = Case::new();
     let after = Case::new();
     assert!(changed(&before, &after).is_empty());

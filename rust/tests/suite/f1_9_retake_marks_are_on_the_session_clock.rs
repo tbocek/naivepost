@@ -1,7 +1,5 @@
-//! Every mark in `retakes.tsv` is in SESSION seconds, because the merge and the words cut read it so. Two of its
-//! writers made theirs in each recording's own seconds: the retakes pass (its lines straight from each recording's
-//! `transcript.tsv`) and a hand-edited `final.txt` (its words straight from each `words.json`). With two or more
-//! recordings, a stumble in recording 2 at its own 10 s was marked at session 10 s, inside recording 1.
+//! Every mark in `retakes.tsv` is in session seconds, as the merge and the words cut read it — also the retakes
+//! pass's and a hand-edited `final.txt`'s, with two or more recordings.
 
 use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
@@ -38,7 +36,6 @@ fn project() -> Project {
     }
 }
 
-/// Where the second recording starts on the session clock, by the same rule the merge places it.
 fn second_start() -> f64 {
     let names = [format!("{FIRST}.mkv"), format!("{SECOND}.mkv")];
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -100,7 +97,7 @@ fn f1_12_a_hand_edit_reads_the_words_on_the_session_clock() {
     let at = second_start();
     assert!((times[1].0 - (at + 1.0)).abs() < 1e-3, "{times:?}");
 
-    // With the session word list Prepare wrote, that list: its words as written, on its (session) clock.
+    // With the session word list Prepare wrote, that list's words on its (session) clock.
     let list = serde_json::json!([
         {"source": FIRST, "match_word": "erste", "written": "Erste", "start": 0.5, "end": 0.9, "stray": false},
         {"source": SECOND, "match_word": "zweite", "written": "zweite,", "start": at + 1.0, "end": at + 1.5, "stray": false}

@@ -1,8 +1,5 @@
-//! §07-narrate#1-screen **10**: the take band of a narrator is everything that narrator says in the cut, end to
-//! end: the stretches of every recording tagged with that narrator that the cut keeps (the Cut page's green bars),
-//! in the cut's order. A take is stored in its own recording's seconds, under that recording's name, and shows on
-//! the band where that second lies. The first rewrite showed the first tagged recording alone, whole, so a session
-//! filmed in nineteen files offered half a minute of the narrator to pick from.
+//! §07-narrate#1-screen **10**: a narrator's take band is every stretch the cut keeps of the recordings tagged with
+//! that narrator, in the cut's order; a take is stored in its own recording's seconds and shows where it lies.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -72,7 +69,6 @@ fn sec_07_narrate_1_screen_the_band_lays_every_kept_stretch_of_the_narrator_end_
     );
     assert_eq!(tape.length(), 20.0);
     assert_eq!(tape.bases(), vec!["a".to_string(), "b".to_string()]);
-    // A band span over a seam is a piece of each recording.
     let pieces: Vec<(&str, f64, f64, f64)> = tape
         .pieces((3.0, 8.0))
         .into_iter()
@@ -111,13 +107,11 @@ fn sec_07_narrate_1_screen_a_take_is_stored_in_its_recordings_seconds_and_shown_
         None,
         "a recording the band does not show is not the band's to write"
     );
-    // And what was stored shows back as the one span that was dragged.
     let mut all = stored.clone();
     all.extend(next);
     assert_eq!(tape.takes_on(&all), vec![(3.0, 8.0)]);
 }
 
-/// A click on the band lands on the session second under it, across the cut's gaps, and nowhere past the tape.
 #[test]
 fn a_band_second_names_its_session_second() {
     let (cut, recordings, narrated) = session();

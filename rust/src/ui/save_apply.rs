@@ -9,22 +9,19 @@ use gtk4 as gtk;
 use crate::project::Project;
 use crate::save_as::{self, Saved};
 
-/// The folder to save into: the one this window took on, or the launch's working copy if no window
-/// ever answered. The door a caller uses, so the fallback is written once.
+/// The folder this window took on, or the launch's working copy if no window ever answered.
 pub(crate) fn save_target() -> PathBuf {
     crate::startup::open_dir_if_set().unwrap_or_else(crate::startup::open_dir)
 }
 
-/// S3 + S4: the save happened. Log what moved, move the memory to the new folder, say so.
+/// S3 + S4: log what moved, move the memory to the new folder, say so.
 fn apply(saved: &Saved, status: &gtk::Label) {
     for line in &saved.logs {
         crate::ui::window::log_line(line);
     }
     crate::startup::set_open_dir(&saved.path);
     crate::ui::window_line_step::rehome_window(&saved.path);
-    // A save that renamed the folder is the project's new home, as an Open is: the next launch opens it from this
-    // root, and the header names it now. First rewrite: neither, so the header kept the old path until a tab
-    // switch and the next launch found a remembered folder that was gone and opened a blank session.
+    // A renamed folder is the project's new home, as an Open is: the next launch opens it, the header names it now.
     let launch_root = std::env::current_dir().unwrap_or_default();
     let file = crate::open_project::project_file_in(&saved.path);
     if let Err(why) = crate::ui::window::remember_opened(&launch_root, &file) {

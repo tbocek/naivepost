@@ -1,5 +1,4 @@
-//! §08 §1 Inputs: with the voice on "No audio — captions only", no line is owed, so the row never says "N to
-//! speak". First rewrite: it counted every line with words that had no take, though the render never speaks one.
+//! §08 §1 Inputs: with the voice on "No audio — captions only", no line is owed, so the row never says "N to speak".
 
 use naivepost::narration::{Entry, Narration};
 use naivepost::ui;

@@ -1,62 +1,46 @@
-//! F3.13 Audio shift by hand — `spec/06-effects.md` F3.13: a camera's sound and picture brought into step.
-//!
-//! The rule half: which camera a press takes, which stretch of that camera one effect covers, which of several wins,
-//! what it moves (the picture by default, 2026-11-20, or the sound), and the record the form writes. The page half is
-//! [`crate::ui::cut_audio_shift_hand`]; the players read [`player_at`], the render [`steps_for_piece`],
-//! [`lead_for_piece`] and [`split_at_leads`].
+//! F3.13 Audio shift by hand (`spec/06-effects.md`): a camera's sound and picture brought into step. The page half
+//! is [`crate::ui::cut_audio_shift_hand`]; players read [`player_at`], the render [`steps_for_piece`] and its kin.
 
 use crate::cut::{Cut, Fx, Seg};
 use crate::cut_cam;
 use crate::ms_stepper;
 use crate::tools;
 
-/// The kind as `cut.json` spells it.
 pub const KIND: &str = "audioshift";
 
-/// F3.13 (`bounded to ±5 s`): `// effects.audioShiftMaxMs` — the furthest the stepper moves a sound either way,
-/// in milliseconds. A camera whose sound is seconds off is not lagging, it is out of sync: that is Prepare's
-/// sync job, not an effect's.
+/// `effects.audioShiftMaxMs`, ±5 s: a sound seconds off is out of sync, Prepare's sync job, not an effect's.
 pub const MAX_MS: i64 = 5000;
 
-/// F3.13: `// effects.audioShiftMarkSeconds` — an audio shift is a point in time; this is the record's length, kept
-/// short so the lane draws it as its kind's icon at that point.
+/// `effects.audioShiftMarkSeconds`: a shift is a point; short so the lane draws its icon there.
 pub const MARK_SECONDS: f64 = 1.0;
 
-/// F3.13 S1: no scene to take a camera from.
 pub const NO_SCENE: &str =
     "click a scene or put the line on one first \u{2014} an audio shift takes its \
                             camera from that scene";
 
-/// F3.13 S3: the stepper's tooltip.
 pub const SHIFT_HELP: &str =
     "how far this camera's sound is off its picture: + the sound later than the picture, \
                               \u{2212} earlier, 0 as filmed \u{2014} a shift placed after another one on this camera \
                               takes over from its start, so 0 ends the one before. Shown in ms under 0.1 s, else in \
                               seconds";
 
-/// F3.13 S3: the start field's tooltip.
 pub const START_HELP: &str =
     "where the effect starts (mm:ss.s on the session clock). For one scene: the scene \
                               this lies in, or the next one shown from this camera";
 
-/// F3.13 S3: the reach, one choice of three, as the record spells it and the form's buttons name it, left to right.
-/// Each starts at the marker `t`, on the effect's camera: from it to the end of the video, the whole scene of that
-/// camera it lies in (or the next one), or from it to that scene's end (2026-11-19: the person replaced the four
-/// counted-scene choices with these three).
+/// F3.13 S3, left to right, each from the marker `t` on the effect's camera: to the video's end, that camera's
+/// whole scene at `t` (or the next), or to that scene's end.
 pub const REACHES: [(&str, &str); 3] = [
     (REACH_ON, "From here on"),
     (REACH_SCENE, "This scene"),
     (REACH_REST, "Rest of this scene"),
 ];
-/// F3.13 S3 (2026-11-20): what a shift moves, as the record spells it (`Fx::moves`) and the form's buttons name it.
-/// The picture is the default: the camera's sound stays on the session clock, in step with every other camera's,
-/// so a cut to or from it does not make the sound jump (the person's report on the first build, which moved the
-/// sound: "the audio jumps by 1 sec").
+/// F3.13 S3: the picture is the default, so the camera's sound stays on the session clock and a cut does not jump it.
 pub const MOVES: [(&str, &str); 2] = [(MOVES_PICTURE, "The picture"), (MOVES_SOUND, "The sound")];
 pub const MOVES_PICTURE: &str = "";
 pub const MOVES_SOUND: &str = "sound";
 
-/// A `moves` as a record may spell it: `"sound"`, else the picture.
+/// `"sound"`, else the picture.
 pub fn moves_of(spelled: &str) -> &'static str {
     if spelled == MOVES_SOUND {
         MOVES_SOUND
@@ -65,7 +49,6 @@ pub fn moves_of(spelled: &str) -> &'static str {
     }
 }
 
-/// The widget-name word of a `moves` choice.
 pub fn moves_id(spelled: &str) -> &'static str {
     if moves_of(spelled) == MOVES_SOUND {
         "sound"
@@ -74,7 +57,6 @@ pub fn moves_id(spelled: &str) -> &'static str {
     }
 }
 
-/// F3.13 S3: the tooltip of a `moves` choice.
 pub fn moves_help(spelled: &str) -> &'static str {
     if moves_of(spelled) == MOVES_SOUND {
         "the camera's sound is moved against its picture: it jumps by the shift where the video cuts to or from \
@@ -89,8 +71,7 @@ pub const REACH_ON: &str = "on";
 pub const REACH_SCENE: &str = "scene";
 pub const REACH_REST: &str = "rest";
 
-/// A reach as a record may spell it, read as one of the three: the older `"all"`, `"start"` and `"end"` are From
-/// here on, the older one-scene `""` is This scene; anything else unknown is From here on.
+/// Older `"all"`, `"start"`, `"end"` and unknown read as From here on; the older one-scene `""` as This scene.
 pub fn reach_of(spelled: &str) -> &'static str {
     match spelled {
         "" | REACH_SCENE => REACH_SCENE,
@@ -99,14 +80,12 @@ pub fn reach_of(spelled: &str) -> &'static str {
     }
 }
 
-/// F3.13: an older record's reach rewritten in the new spelling, so only those are ever written (cut::Fx::migrate).
 pub fn migrate(fx: &mut Fx) {
     if is_shift(fx) {
         fx.reach = reach_of(&fx.reach).to_string();
     }
 }
 
-/// F3.13 S3: a reach button's tooltip.
 pub fn reach_help(reach: &str, cam: i32) -> String {
     let camera = camera_name(cam);
     match reach_of(reach) {
@@ -116,7 +95,6 @@ pub fn reach_help(reach: &str, cam: i32) -> String {
     }
 }
 
-/// The reach as the lane's caption and the badge's tooltip say it, after the signed shift.
 pub fn reach_words(reach: &str) -> &'static str {
     match reach_of(reach) {
         REACH_ON => "from here on",
@@ -125,17 +103,14 @@ pub fn reach_words(reach: &str) -> &'static str {
     }
 }
 
-/// The camera a row number names in a sentence, counting from one.
 pub fn camera_name(cam: i32) -> String {
     format!("camera {}", cam + 1)
 }
 
-/// F3.13 S3 (`Form "Audio shift, camera N"`).
 pub fn form_title(cam: i32) -> String {
     format!("Audio shift, {}", camera_name(cam))
 }
 
-/// The start as the form shows it: `mm:ss.s`.
 pub fn clock(t: f64) -> String {
     let tenths = (t.max(0.0) * 10.0).round() as u64;
     format!(
@@ -146,7 +121,6 @@ pub fn clock(t: f64) -> String {
     )
 }
 
-/// Is this record an audio shift?
 pub fn is_shift(fx: &Fx) -> bool {
     fx.kind == KIND
 }
@@ -155,10 +129,7 @@ fn footage(seg: &Seg) -> bool {
     seg.ins.is_empty()
 }
 
-// --- S1: the camera ------------------------------------------------------------------------------------------
-
-/// F3.13 S1: the scene a press takes its camera from — the held scene, else the one under the marked
-/// stretch's start, else the one under the line. `None` refuses.
+/// F3.13 S1: the held scene, else the one under the marked stretch's start, else under the line; `None` refuses.
 pub fn pressed_scene(
     cut: &Cut,
     held: Option<&Seg>,
@@ -175,12 +146,10 @@ pub fn pressed_scene(
         .or_else(|| line.and_then(|at| cut_cam::held_or_line_scene(cut, Some(at), None)))
 }
 
-/// F3.13 S1/S2: the record a press opens the form with — that scene's camera, at that scene's first second, From
-/// here on, no shift yet: a camera whose picture lags its sound lags it from there on.
+/// F3.13 S1/S2: that scene's camera at its first second, From here on, no shift yet.
 pub fn initial(cut: &Cut, scene: usize, at: Option<f64>) -> Option<Fx> {
     let seg = cut.segs.get(scene)?;
-    // The marker stands where the person is: the marked stretch's start or the line, when it lies in that scene;
-    // else the scene's first second (a held scene carries no moment of its own).
+    // The marker stands where the person is when that lies in the scene; a held scene carries no moment of its own.
     let t = at.filter(|at| seg.s <= *at && *at < seg.e).unwrap_or(seg.s);
     Some(Fx {
         kind: KIND.into(),
@@ -192,10 +161,7 @@ pub fn initial(cut: &Cut, scene: usize, at: Option<f64>) -> Option<Fx> {
     })
 }
 
-// --- what a shift covers ---------------------------------------------------------------------------------------
-
-/// F3.13 (`This scene`, `Rest of this scene`): the scene a shift at `t` belongs to on camera `cam` — the footage
-/// scene shown from that camera that `t` lies in, else the next one shown from it that starts after `t`.
+/// The footage scene from camera `cam` that `t` lies in, else the next one from it after `t`.
 pub fn target_scene(segs: &[Seg], cam: i32, t: f64) -> Option<usize> {
     let of_cam = || {
         segs.iter()
@@ -212,9 +178,8 @@ pub fn target_scene(segs: &[Seg], cam: i32, t: f64) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
-/// F3.13: the stretch of session seconds `[from, to)` a shift covers on its camera: From here on `[t, ∞)`, This
-/// scene the whole scene at `t` (or the next one of the camera), Rest of this scene `[t, that scene's end)`. `None`
-/// when it is not a shift, or a scene reach finds no scene.
+/// `[from, to)` on its camera: From here on `[t, ∞)`, This scene the scene at `t` (or the next), Rest of this
+/// scene `[t, its end)`; `None` for a non-shift or a scene reach finding no scene.
 pub fn stretch(fx: &Fx, segs: &[Seg]) -> Option<(f64, f64)> {
     if !is_shift(fx) {
         return None;
@@ -231,7 +196,7 @@ pub fn stretch(fx: &Fx, segs: &[Seg]) -> Option<(f64, f64)> {
     })
 }
 
-/// Is stretch `a` shorter than `b`? Two open-ended stretches: the one starting later.
+/// Of two open-ended stretches, the one starting later.
 fn shorter(a: (f64, f64), b: (f64, f64)) -> std::cmp::Ordering {
     match (a.1.is_finite(), b.1.is_finite()) {
         (true, true) => (a.1 - a.0).total_cmp(&(b.1 - b.0)),
@@ -241,9 +206,7 @@ fn shorter(a: (f64, f64), b: (f64, f64)) -> std::cmp::Ordering {
     }
 }
 
-/// F3.13 (`which one wins`): the shift heard at session second `at` on camera `cam` — of the shifts on that camera
-/// whose stretch covers `at`, the one with the SHORTEST stretch, and of equals the later record in the list (the last
-/// placed). `None` where none covers it.
+/// F3.13 (`which one wins`): of the shifts on `cam` covering `at`, the shortest stretch; of equals the last placed.
 pub fn winner_at<'a>(segs: &[Seg], fx: &'a [Fx], cam: i32, at: f64) -> Option<&'a Fx> {
     fx.iter()
         .enumerate()
@@ -254,31 +217,25 @@ pub fn winner_at<'a>(segs: &[Seg], fx: &'a [Fx], cam: i32, at: f64) -> Option<&'
         .map(|(_, one, _)| one)
 }
 
-/// F3.13 (preview and render): the delay of camera `cam`'s sound behind its picture at session second `at`; 0 where
-/// no shift covers it.
+/// The delay of `cam`'s sound behind its picture at `at`; 0 where no shift covers it.
 pub fn delay_at(segs: &[Seg], fx: &[Fx], cam: i32, at: f64) -> f64 {
     winner_at(segs, fx, cam, at).map_or(0.0, |fx| fx.delay)
 }
 
-/// F3.13 (2026-11-20): how far camera `cam`'s picture is read ahead of the session clock at `at` — the delay of a
-/// winning shift that moves the picture, else 0.
+/// How far `cam`'s picture is read ahead of the session clock: a winning picture shift's delay, else 0.
 pub fn lead_at(segs: &[Seg], fx: &[Fx], cam: i32, at: f64) -> f64 {
     winner_at(segs, fx, cam, at)
         .filter(|one| moves_of(&one.moves) == MOVES_PICTURE)
         .map_or(0.0, |one| one.delay)
 }
 
-/// F3.13: what the shift at session second `at` on camera `cam` asks of a player, `(lead, delay)`: the picture read
-/// `lead` seconds further into its file than the session clock says, its sound `delay` seconds behind the picture.
-/// A shift that moves the picture answers `(d, d)` — the sound lands back on the session clock; one that moves the
-/// sound `(0, d)`; none `(0, 0)`. Every player (Cut's, Narrate's) and the render read this one answer.
+/// `(lead, delay)`: a picture shift answers `(d, d)` (the sound lands back on the session clock), a sound shift
+/// `(0, d)`, none `(0, 0)`; every player and the render read this one answer.
 pub fn player_at(segs: &[Seg], fx: &[Fx], cam: i32, at: f64) -> (f64, f64) {
     (lead_at(segs, fx, cam, at), delay_at(segs, fx, cam, at))
 }
 
-/// F3.13 (render): where the delay of camera `cam` changes inside `[from, to)`, as `(second, delay)` steps: the first
-/// at `from`, each running to the next step or to `to`; neighbours of one delay are one step. Empty when no shift
-/// touches the stretch, so a clip without a shift is rendered as before.
+/// `(second, delay)` steps inside `[from, to)`, the first at `from`; empty when no shift touches it.
 pub fn steps(segs: &[Seg], fx: &[Fx], cam: i32, from: f64, to: f64) -> Vec<(f64, f64)> {
     let mut cuts: Vec<f64> = vec![from];
     for one in fx.iter().filter(|one| is_shift(one) && one.cam == cam) {
@@ -304,9 +261,7 @@ pub fn steps(segs: &[Seg], fx: &[Fx], cam: i32, from: f64, to: f64) -> Vec<(f64,
     out
 }
 
-/// F3.13 (render, 2026-11-20): the render's piece list cut where a shift that moves the picture starts or ends inside
-/// a piece, so one clip reads its picture at one lead ([`lead_for_piece`]): the picture skips or repeats the shift
-/// there, as a cut does. Pieces no picture shift touches are left whole.
+/// Pieces cut where a picture shift starts or ends, so each reads its picture at one lead ([`lead_for_piece`]).
 pub fn split_at_leads(segs: &[Seg], fx: &[Fx], pieces: Vec<Seg>) -> Vec<Seg> {
     let mut out = Vec::with_capacity(pieces.len());
     for piece in pieces {
@@ -347,8 +302,7 @@ pub fn split_at_leads(segs: &[Seg], fx: &[Fx], pieces: Vec<Seg>) -> Vec<Seg> {
     out
 }
 
-/// F3.13 (render, 2026-11-20): how far one clip of the render's list reads its picture ahead of the session clock —
-/// the lead at its first second ([`split_at_leads`] made it one lead throughout); 0 for an insert.
+/// The lead at the piece's first second ([`split_at_leads`] made it one throughout); 0 for an insert.
 pub fn lead_for_piece(segs: &[Seg], fx: &[Fx], piece: &Seg) -> f64 {
     if !footage(piece) {
         return 0.0;
@@ -356,9 +310,7 @@ pub fn lead_for_piece(segs: &[Seg], fx: &[Fx], piece: &Seg) -> f64 {
     lead_at(segs, fx, cut_cam::scene_row(piece), piece.s)
 }
 
-/// F3.13 (render): the steps of one clip of the render's list (a speed effect may have split it out of a scene), on
-/// the clip's own seconds counted from its first: the cut before the split (`segs`) decides which scene a shift
-/// belongs to. An insert has no camera sound to move.
+/// On the piece's own seconds; the cut before any speed split (`segs`) decides a shift's scene. None for an insert.
 pub fn steps_for_piece(segs: &[Seg], fx: &[Fx], piece: &Seg) -> Vec<(f64, f64)> {
     if !footage(piece) {
         return Vec::new();
@@ -370,17 +322,13 @@ pub fn steps_for_piece(segs: &[Seg], fx: &[Fx], piece: &Seg) -> Vec<(f64, f64)> 
         .collect()
 }
 
-// --- S3/S4: the form ---------------------------------------------------------------------------------------------
-
-/// F3.13 S3: what the form holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub t: f64,
     pub cam: i32,
-    /// The stepper's value, whole milliseconds.
+    /// Whole milliseconds.
     pub delay_ms: i64,
     pub reach: String,
-    /// What is moved: [`MOVES_PICTURE`] or [`MOVES_SOUND`].
     pub moves: String,
 }
 
@@ -396,12 +344,7 @@ impl Form {
     }
 }
 
-/// F3.13 S4: the record the form writes, or the refusal: a point at the form's start, on its camera, with its
-/// reach. Drawn on the lane as its kind's icon at that point, as every effect too short for a bar is.
-///
-/// A shift of nought is placed (2026-11-20, the person: "I want to set a new time, and cancel the other one, so 0 is
-/// valid here"): it takes over from its start as any later shift on the camera does ([`winner_at`]), so the camera
-/// plays as filmed from there; before, 0 was refused and the person typed +0.001 s to end a shift.
+/// F3.13 S4: a point at the form's start on its camera; a shift of nought is placed and plays the camera as filmed.
 pub fn apply(form: &Form, segs: &[Seg]) -> Result<Fx, String> {
     let delay_ms = ms_stepper::clamp(form.delay_ms, -MAX_MS, MAX_MS);
     let t = form.t.max(0.0);
@@ -445,13 +388,11 @@ pub fn shift_label(fx: &Fx) -> String {
     }
 }
 
-/// F3.13: the caption the badge's tooltip and the lane say — the signed shift and how far it reaches:
-/// "+5s from here on".
+/// The signed shift and its reach: "+5s from here on".
 pub fn caption(fx: &Fx) -> String {
     format!("{} {}", shift_label(fx), reach_words(&fx.reach))
 }
 
-/// F3.13 S4: what the page says when an answer lands.
 pub fn placed_status(fx: &Fx) -> String {
     let ms = (fx.delay * 1000.0).round() as i64;
     let how = if ms > 0 { "later" } else { "earlier" };

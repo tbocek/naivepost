@@ -1,7 +1,5 @@
-//! 05 F2.14 (2026-11-22, the person chose it): while the model's cut is out, the run's status line says how far it has
-//! got — how much it has thought, how much it has written, how long it has been — every few seconds, and the bar
-//! pulses. First rewrite: the bar moved only when a round of the answer was complete, so a model thinking for minutes
-//! looked the same as a stuck one.
+//! 05 F2.14: while the model's cut is out, the run's status line says how much it has thought and written and how
+//! long it has been, every few seconds, and the bar pulses.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

@@ -1,5 +1,4 @@
-//! §01-project-and-files#1-layout — the project folder's layout, its modes, and
-//! the one path rule.
+//! §01-project-and-files#1-layout — the project folder's layout, its modes, and the one path rule.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -86,7 +85,6 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
         t.describe_state("cam"),
         here("prepare/describe/cam/state.txt")
     );
-    // P.machine.describeFrameWidth scales what goes into .llmframes/
     assert_eq!(
         t.llm_frames_dir("cam"),
         here("prepare/describe/cam/.llmframes")
@@ -137,8 +135,7 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
     assert_eq!(t.final_jpg(), here("produce/final.jpg"));
     assert_eq!(t.final_html(), here("produce/final.html"));
 
-    // Nothing in the app makes produce/publish/, so a fresh project answers the legacy place, and a folder made
-    // by hand moves the answer there (§1's produce/publish row).
+    // Nothing makes produce/publish/, so a fresh project answers the legacy place (§1's produce/publish row).
     assert_eq!(t.publish_json(), here("publish/publish.json"));
     std::fs::create_dir_all(here("produce/publish")).unwrap();
     assert_eq!(t.publish_json(), here("produce/publish/publish.json"));
@@ -152,7 +149,6 @@ fn sec_01_project_and_files_1_layout_paths_match_the_spec_block() {
 
     assert_eq!(t.requests_tsv(), here("requests.tsv"));
 
-    // The cards belong to the root, shared by every project under it.
     let assets = layout::assets_dir(&root);
     assert_eq!(assets, root.join("assets"));
     assert!(!assets.starts_with(t.dir()));
@@ -187,7 +183,6 @@ fn sec_01_project_and_files_1_layout_publish_legacy_is_read_never_migrated() {
         r#"{"title":"old"}"#
     );
 
-    // Read there for ever: nothing moved, nothing copied, the new place untouched.
     assert!(legacy.exists());
     assert!(!root
         .join("demo.naivepost/produce/publish/publish.json")
@@ -206,7 +201,6 @@ fn sec_01_project_and_files_1_layout_path_rule_three_forms_round_trip() {
     let root = Path::new("/data/naivepost");
     let project = Path::new("/data/naivepost/lecture.naivepost");
 
-    // Read side: the three forms the rule names.
     assert_eq!(
         layout::resolve(root, project, "project:sources/a.mkv"),
         PathBuf::from("/data/naivepost/lecture.naivepost/sources/a.mkv")
@@ -220,7 +214,6 @@ fn sec_01_project_and_files_1_layout_path_rule_three_forms_round_trip() {
         PathBuf::from("/home/dev/talk.mkv")
     );
 
-    // Write side, and one reader for all three: what is written reads back the same.
     for path in [
         "/data/naivepost/lecture.naivepost/sources/a.mkv",
         "/data/naivepost/assets/tier.svg",
@@ -253,13 +246,10 @@ fn sec_01_project_and_files_1_layout_path_rule_three_forms_round_trip() {
 fn sec_01_project_and_files_1_layout_copy_part_and_scratch_are_in_the_project() {
     let (_root, t) = fixture("scratch");
 
-    // A copy in flight sits beside where the copy will land.
     let part = t.copy_part("cam.mkv");
     assert!(part.starts_with(t.dir()));
     assert_eq!(part.file_name().unwrap(), "cam.mkv.part");
 
-    // ASR and diarization scratch live under the source's input folder; when each
-    // is removed is a Prepare flow rule (F1.x), not a layout one.
     for scratch in [t.asr_scratch("mic"), t.diar_scratch("mic")] {
         assert!(scratch.starts_with(t.dir()));
         assert_eq!(scratch.parent().unwrap(), t.input_dir("mic"));

@@ -19,8 +19,6 @@ pub const MIN_WAV_BYTES: usize = 1000;
 
 pub const LANGUAGE_FALLBACK: &str = "en";
 
-pub const LANGUAGE_SOURCE: &str = "narrate_tts::LANGUAGE_FALLBACK";
-
 const PROBLEM_CHARS: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,7 +130,6 @@ const fn mix(lit: &[(usize, f64)]) -> [f64; 8] {
     v
 }
 
-/// S6: the recipe behind one name, if it names a blend.
 pub fn blend(name: &str) -> Option<&'static [f64; 8]> {
     let lower = name.to_lowercase();
     BLENDS
@@ -154,9 +151,7 @@ fn split_weight(part: &str) -> Option<(String, f64)> {
         Some((name, weight)) => (name.trim(), weight.trim().parse::<f64>().ok()?),
         None => (part, 1.0_f64),
     };
-    // Weights are 0..1; a tag that shouts is not louder than the loudest ask, and one that inverts is not
-    // the opposite emotion. Clamped rather than refused, because the clamp changes the reading while an
-    // unknown name changes the whole route.
+    // Clamped rather than refused: the clamp changes the reading, an unknown name changes the whole route.
     Some((name.to_lowercase(), weight.clamp(0.0, 1.0)))
 }
 
@@ -191,8 +186,7 @@ pub fn emotion_vector(tag: &str) -> Option<[f64; 8]> {
         }
         let recipe = blend(&name)?;
         for (axis, share) in recipe.iter().enumerate() {
-            // A blend spends its weight across several axes at once, scaled so "=0.5" is the same recipe read
-            // half as hard.
+            // Scaled so "=0.5" is the same blend read half as hard.
             v[axis] = v[axis].max(share * weight);
             sum += share * weight;
         }
@@ -380,16 +374,14 @@ where
     if let Some(problem) = reference_problem(tree) {
         return Outcome::Refused(problem);
     }
-    // S2 · audio.cpp healthy, serving a model able to clone.
     if let Some(problem) = server_problem(healthy, models) {
         return Outcome::Refused(problem);
     }
-    // S3 · up it goes again, for this line.
     let voice_ref = match upload_reference(tree) {
         Ok(path) => path,
         Err(problem) => return Outcome::Refused(problem),
     };
-    // S4 · one POST, the emotion riding inside `options`.
+    // S4 · one POST; the emotion rides inside `options`.
     let body = request(
         model,
         text,
@@ -402,7 +394,6 @@ where
         Ok(reply) => reply,
         Err(problem) => return Outcome::Refused(problem),
     };
-    // S5 · 200 and at least MIN_WAV_BYTES, or it is not a take.
     if let Some(problem) = reply_problem(status, &bytes) {
         return Outcome::Refused(problem);
     }

@@ -1,11 +1,5 @@
-//! F5.5 The `<video>` tag — `spec/08-produce.md` §F5.5 (wording in `spec/inventory/produce.md:35`), checked
-//! against `naivepost::produce_embed`: the four lines a page needs, which poster sits beside the video, which
-//! `.vtt` files become `<track>`s and in what order, and the two notes the log owes a person who just opened
-//! the folder in a browser.
-//!
-//! Tools cited: `tool:ffmpeg.encode` — the poster is ffmpeg's JPEG, not an encoder this app carries (§F5.5's
-//! "JPEG 90" becomes `-q:v 2`, ffmpeg's own ladder rung). §F5.5 cites no `P.*` row of §10, so none is asserted
-//! here; the only number in the item is the JPEG quality, and it lives in `produce_embed`.
+//! §08-produce F5.5 The `<video>` tag — the four lines a page needs, its poster, which `.vtt` files become
+//! `<track>`s in what order, and the two notes the log owes a person who opened the folder in a browser.
 
 use std::path::Path;
 
@@ -13,8 +7,6 @@ use crate::common;
 use naivepost::produce_embed as embed;
 use naivepost::project::{Codec, Container};
 use naivepost::roles::Language;
-
-const ITEM: &str = "F5.5";
 
 fn track(code: &str, name: &str, file: &str) -> embed::Track {
     embed::Track {
@@ -36,26 +28,19 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| name.to_string()).collect()
 }
 
-/// The sidecar that carries the video's own language: §A's fixed stem with no code between the dots, spelled
-/// from `produce_render::final_srt_name` rather than typed, so a test cannot drift from the name it checks.
+/// The own-language sidecar: §A's fixed stem with no code, spelled from `produce_render::final_srt_name`.
 fn own_vtt() -> String {
     naivepost::produce_render::final_srt_name().replace(".srt", ".vtt")
 }
 
-/// The same name as it appears in an assertion: `&str` rather than the owned `String` a listing holds.
 fn own_file() -> &'static str {
-    // §A fixes the video's name as `final`, and this is that name with the vtt extension; the assert below
-    // keeps it honest against the module that owns the name.
+    // §A's `final` with the vtt extension; an assert checks it against the module that owns the name.
     "final.vtt"
 }
 
-// ---- the file itself ---------------------------------------------------------------
-
 #[test]
 fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
-    assert_eq!(ITEM, "F5.5");
-    // §F5.5's body is the answer, character for character: a bare `<video poster controls src preload="none">`
-    // and one `<track>` per language, indented two spaces, the file ending on `</video>`.
+    // §F5.5's body, character for character: a bare video tag, one `<track>` per language indented two spaces.
     let tracks = [
         track("en", "English", "final.vtt"),
         track("de", "German", "final.de.vtt"),
@@ -67,7 +52,6 @@ fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
          <track src=\"final.de.vtt\" srclang=\"de\">\n</video>\n"
     );
 
-    // The four attributes the prose names, and nothing else on the video tag.
     let body = embed::tag("final.mp4", Some("final.jpg"), &tracks);
     for attribute in ["poster=", "controls", "src=", "preload=\"none\""] {
         assert!(
@@ -80,9 +64,7 @@ fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
         "a page's own choices: {body}"
     );
 
-    // *Bare* is the spec's word, and its example is the answer: a track carries src, srclang and default. The
-    // prototype also wrote label= and kind="subtitles" (recorded in spec/inventory/produce.md:35); a browser
-    // labels a track from srclang anyway, so those are left out here on purpose.
+    // *Bare*: a track carries src, srclang and default; a browser labels it from srclang, so no label= or kind=.
     assert!(!body.contains("label="), "{body}");
     assert!(!body.contains("kind="), "{body}");
     assert!(
@@ -93,15 +75,13 @@ fn f5_5_s1_the_tag_is_the_one_you_paste_in() {
 
 #[test]
 fn f5_5_s2_only_the_first_track_is_default() {
-    assert_eq!(ITEM, "F5.5");
     let three = [
         track("en", "English", "final.vtt"),
         track("de", "German", "final.de.vtt"),
         track("sv", "Swedish", "final.sv.vtt"),
     ];
     let body = embed::tag("final.mp4", Some("final.jpg"), &three);
-    // Two defaults is two sets of captions drawn over each other in some players, and nothing on the page says
-    // which won — so exactly one, and it is the video's own language because that track leads.
+    // Two defaults draw two caption sets over each other in some players: exactly one, the leading own language.
     assert_eq!(body.matches(" default>").count(), 1, "{body}");
     assert!(
         body.contains("<track src=\"final.vtt\" srclang=\"en\" default>"),
@@ -112,7 +92,6 @@ fn f5_5_s2_only_the_first_track_is_default() {
         "{body}"
     );
 
-    // One track: it is the default. Zero tracks: still a video, and no stray blank line where its track was.
     let one = embed::tag("final.mp4", None, &[track("en", "English", "final.vtt")]);
     assert_eq!(one.matches("<track").count(), 1);
     assert!(one.contains("default>"), "{one}");
@@ -126,9 +105,7 @@ fn f5_5_s2_only_the_first_track_is_default() {
 
 #[test]
 fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
-    assert_eq!(ITEM, "F5.5");
-    // No poster is a legal state — the thumbnail is drawn by the other half of ▶ and may not have been drawn
-    // yet — and it means no `poster=` attribute rather than a broken image request on the page.
+    // No poster is legal (the thumbnail may not be drawn yet): no `poster=` rather than a broken image request.
     let body = embed::tag("final.mp4", None, &[]);
     assert_eq!(
         body,
@@ -136,8 +113,7 @@ fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
     );
     assert!(!body.contains("poster"), "{body}");
 
-    // The tag lives beside the video, so every name in it is a base name: no folder, and nothing to fix when
-    // the person copies produce/ somewhere else. (The file names carry dots; only a `/` would be a path.)
+    // The tag lives beside the video, so every name in it is a base name.
     let tracks = [track("en", "English", "final.vtt")];
     let body = embed::tag("final.mp4", Some("final.jpg"), &tracks);
     let named: Vec<&str> = body
@@ -153,7 +129,6 @@ fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
         assert!(!line.contains('/'), "{line}");
     }
 
-    // The three files it names are the ones §A fixes, beside each other.
     let (root, tree) = common::tree_in("s3");
     let (video, poster, html) = embed::paths(&tree, Container::Mp4);
     assert_eq!(video, tree.final_video("mp4"));
@@ -168,19 +143,14 @@ fn f5_5_s3_the_poster_is_optional_and_named_by_base_name() {
     );
     assert_eq!(html.parent(), video.parent(), "and so does the tag");
 
-    // The container is the only thing that changes, because it is the only thing that differs.
     let (webm, _, _) = embed::paths(&tree, Container::Webm);
     assert_eq!(webm, tree.final_video("webm"));
     assert_eq!(webm.file_name().unwrap(), "final.webm");
     std::fs::remove_dir_all(&root).ok();
 }
 
-// ---- which tracks, from what is on disk ------------------------------------------
-
 #[test]
 fn f5_5_s4_tracks_come_from_the_files_on_disk() {
-    assert_eq!(ITEM, "F5.5");
-    // The session's own language arrives in `known` like any other: it is a code until something names it.
     let known = [
         language("en", "English"),
         language("de", "German"),
@@ -191,8 +161,7 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
             "final.de.vtt",
             "final.sv.vtt",
             own_file(),
-            // An .srt is the desktop player's file: a <track> would fetch it, fail to parse it and show
-            // nothing at all, so it never belongs in this tag.
+            // An .srt is the desktop player's file: a <track> would fetch it and fail to parse it.
             "final.srt",
             "final.de.srt",
             // Another video's sidecar, sitting in the same folder.
@@ -213,9 +182,7 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
         })
         .collect();
 
-    // The video's own language first and named by the session, the translations after it by name — not by
-    // code, because the menu shows the name. `final.vtt` carries no code in its name; that is what says "this
-    // video's own language".
+    // Own language first, named by the session; translations after, by name (the menu shows names).
     assert_eq!(
         codes,
         vec![
@@ -225,21 +192,17 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
         ]
     );
 
-    // A code nobody knows still gets a track, labelled with itself rather than with nothing — including the
-    // session's own language when the settings list carries no entry for it.
+    // An unknown code still gets a track, labelled with itself, including the session's own language.
     let bare = [language("de", "German"), language("sv", "Swedish")];
     let odd = embed::tracks(&names(&[own_file(), "final.pl.vtt"]), "en", &bare);
     assert_eq!(odd[1].code, "pl");
     assert_eq!(odd[1].name, "pl", "a code is better than an empty label");
 
-    // Nothing on disk is not an error: a video with no captions still gets its tag.
     assert!(embed::tracks(&[], "en", &known).is_empty());
     assert!(embed::tracks(&names(&["final.srt"]), "en", &known).is_empty());
-    // A sidecar named after a different video is not this one's track, even though it is a .vtt.
     assert!(embed::tracks(&names(&["other.vtt"]), "en", &known).is_empty());
 
-    // The listing IS the disk check, and an unreadable folder reads as empty — which is what lets a ▶ that
-    // skipped the encode still write its tag rather than failing on a missing folder.
+    // An unreadable folder lists empty, so a ▶ that skipped the encode still writes its tag.
     assert!(embed::list_vtt(Path::new("/no/such/produce")).is_empty());
 
     let (root, tree) = common::tree_in("s4");
@@ -255,25 +218,19 @@ fn f5_5_s4_tracks_come_from_the_files_on_disk() {
         std::fs::write(dir.join(name), "WEBVTT\n\n").unwrap();
     }
     let listed = embed::list_vtt(dir);
-    // The listing is alphabetical — it is `tracks` that decides which language a player is offered first.
+    // The listing is alphabetical; `tracks` decides which language comes first.
     assert_eq!(listed, names(&["final.de.vtt", "final.sv.vtt", own_file()]));
     let on_disk = embed::tracks(&listed, "en", &known);
     assert_eq!(on_disk[0].file, own_file());
     assert_eq!(on_disk[0].code, "en");
-    // A name in the folder that is not a file is not a track either.
     std::fs::create_dir(dir.join("final.fr.vtt")).unwrap();
     assert!(!embed::list_vtt(dir).contains(&"final.fr.vtt".to_string()));
     std::fs::remove_dir_all(&root).ok();
 }
 
-// ---- the poster -------------------------------------------------------------------
-
 #[test]
 fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
-    assert_eq!(ITEM, "F5.5");
-    // §F5.5's "JPEG 90" is the requirement; ffmpeg's ladder rung is how it is met, because this app carries no
-    // JPEG encoder of its own (tool:ffmpeg.encode).
-    assert_eq!(embed::POSTER_JPEG_QUALITY, 90);
+    // §F5.5's "JPEG 90" is met by ffmpeg's ladder rung; this app carries no JPEG encoder (tool:ffmpeg.encode).
     assert_eq!(embed::POSTER_QSCALE, "2");
 
     let argv = embed::poster_command(
@@ -284,8 +241,7 @@ fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
         argv[0], "ffmpeg",
         "the encoder is ffmpeg, invoked as an argv list"
     );
-    // Built as an argv list, never as one string for a shell to interpret: no flag carries a path the user
-    // typed into it, and no separator survives to be re-split.
+    // An argv list, never one string for a shell to re-split.
     assert!(
         argv.iter().all(|part| !part.contains(' ')),
         "one argument per part: {argv:?}"
@@ -296,7 +252,6 @@ fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
     assert_eq!(argv[at("-q:v") + 1], embed::POSTER_QSCALE);
     assert_eq!(*argv.last().unwrap(), "/p/produce/final.jpg".to_string());
 
-    // The poster is made from the thumbnail the project already has, and lands beside the video.
     let (root, tree) = common::tree_in("s5");
     let (video, poster, _) = embed::paths(&tree, Container::Mp4);
     let argv = embed::poster_command(&tree.thumbnail_png(), &poster);
@@ -306,13 +261,9 @@ fn f5_5_s5_the_poster_is_the_thumbnail_as_a_jpeg() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-// ---- the two notes, and what a failure means --------------------------------------
-
 #[test]
 fn f5_5_s6_the_notes_the_log_has_to_make() {
-    assert_eq!(ITEM, "F5.5");
-    // Container or codec no browser plays. mp4 + h264 and webm + vp9 are a page's own formats and say nothing
-    // — a note that fires on the good case stops being read.
+    // mp4 + h264 and webm + vp9 say nothing: a note that fires on the good case stops being read.
     assert!(embed::web_unplayable(Container::Mp4, Codec::H264).is_none());
     assert!(embed::web_unplayable(Container::Webm, Codec::Vp9).is_none());
 
@@ -327,10 +278,9 @@ fn f5_5_s6_the_notes_the_log_has_to_make() {
     let h265 =
         embed::web_unplayable(Container::Mp4, Codec::H265).expect("h265 is offered to a page");
     assert!(h265.contains("Firefox") && h265.contains("h264"), "{h265}");
-    // The codec is the problem whatever it was put in.
     assert!(embed::web_unplayable(Container::Webm, Codec::H265).is_some());
 
-    // Subtitles need http, not file:// — and only worth saying when there is a track to refuse.
+    // Subtitles need http, not file://; said only when there is a track.
     let none: [embed::Track; 0] = [];
     assert_eq!(embed::note_http(&none), None);
     let note =
@@ -338,7 +288,6 @@ fn f5_5_s6_the_notes_the_log_has_to_make() {
     assert!(note.contains("http") && note.contains("file://"), "{note}");
     assert_eq!(note, embed::needs_http_log());
 
-    // The line that says where the four lines are.
     assert_eq!(
         embed::wrote_tag_log("produce/final.html"),
         ">>> the <video> tag for it: produce/final.html"
@@ -349,10 +298,7 @@ fn f5_5_s6_the_notes_the_log_has_to_make() {
     );
     assert!(embed::unwritable_log("produce/final.html").contains("produce/final.html"));
 
-    // And the rule that keeps this a bonus: the render's verdict is the run's verdict. A tag that could not be
-    // written leaves a finished video and its subtitles on disk, so it never turns a good run bad — and never
-    // turns a failed one good either.
-    // `true` = the run failed.
+    // The render's verdict is the run's: a failed tag never turns a good run bad, nor a bad one good (`true` = failed).
     assert!(
         !embed::render_verdict(false, false),
         "a good render is not a failure"
@@ -371,13 +317,9 @@ fn f5_5_s6_the_notes_the_log_has_to_make() {
     );
 }
 
-// ---- escaping, and writing the file -----------------------------------------------
-
 #[test]
 fn f5_5_s7_escaping_and_paths() {
-    assert_eq!(ITEM, "F5.5");
-    // A name carrying markup characters must not end its own attribute: one raw quote in a filename would
-    // otherwise split the tag in two and silently break the page.
+    // A raw quote in a filename would otherwise end its attribute and split the tag.
     let tracks = [track("e&n", "English", "a\"b.vtt")];
     let body = embed::tag("tom & jerry<mkv>.mp4", Some("q\"q.jpg"), &tracks);
     assert!(
@@ -387,7 +329,6 @@ fn f5_5_s7_escaping_and_paths() {
     assert!(body.contains("poster=\"q&quot;q.jpg\""), "{body}");
     assert!(body.contains("src=\"a&quot;b.vtt\""), "{body}");
     assert!(body.contains("srclang=\"e&amp;n\""), "{body}");
-    // Escaped means the attribute still closes exactly once per value.
     let first = body.lines().next().unwrap();
     assert_eq!(
         first.matches('"').count() % 2,
@@ -396,20 +337,19 @@ fn f5_5_s7_escaping_and_paths() {
     );
     assert!(first.ends_with("preload=\"none\">"), "{first}");
 
-    // write_tag creates the produce/ folder (a first render has never had one) and writes the body verbatim.
+    // write_tag creates produce/ (a first render has none) and writes the body verbatim.
     let (root, tree) = common::tree_in("s7");
     assert!(!tree.final_html().exists());
     let body = embed::tag("final.mp4", None, &[track("en", "English", "final.vtt")]);
     embed::write_tag(&tree, &body).unwrap();
     assert_eq!(std::fs::read_to_string(tree.final_html()).unwrap(), body);
 
-    // Overwritten whole rather than appended to: the second ▶ describes a different video.
+    // Overwritten whole, not appended: the second ▶ describes a different video.
     let again = embed::tag("final.webm", None, &[]);
     embed::write_tag(&tree, &again).unwrap();
     assert_eq!(std::fs::read_to_string(tree.final_html()).unwrap(), again);
 
-    // A path that cannot be written is an Err naming the path — a directory where the file belongs is enough,
-    // and it must not panic.
+    // An unwritable path (a directory in the way) is an Err naming it, not a panic.
     std::fs::remove_file(tree.final_html()).unwrap();
     std::fs::create_dir(tree.final_html()).unwrap();
     let err = embed::write_tag(&tree, "x").expect_err("a folder cannot be overwritten by a file");

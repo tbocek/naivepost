@@ -1,9 +1,5 @@
-//! §05-cut#1-screen — the scrollbar. `spec/05-cut.md` §1: "scrollbar (hidden when everything fits,
-//! page-wide drag anywhere)" and §A's Tracks paragraph: "a horizontal bar under both bands". The rules
-//! live in `cut_screen` (whether a span needs a bar at all) and in `ui::cut_view` (this window's bar);
-//! this drives both through real widgets on a realized Cut page: a shallow zoom where the session fits
-//! shows no bar, deepening it past the fit puts one there, and scrolling moves what the page looks at
-//! without moving anything on the timeline.
+//! §05-cut#1-screen — the scrollbar under both bands: hidden while the session fits, shown past the fit, and
+//! scrolling moves the view without moving anything on the timeline.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -18,15 +14,10 @@ static RAN_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 static RAN_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The bar the page builds for its bands (`cut_tracks::build` names it this, and
-/// `cut_view::refresh_page_scrollbar` looks it up by it).
 const BAR: &str = "track-scrollbar";
 
-/// A window sitting on the Cut page whose tape is `tape` (what the session filmed) with `seeded` as the
-/// cut under test. cwd is pinned to its own temp root so nothing resolves the project through `rust/`
-/// (`startup::session_dir(current_dir())` is how the page finds its folder), and the previous check's
-/// window is released first — a closed GTK window survives with its bar still parented to it, and a name
-/// lookup from a new window then reaches the leftover. Shape of `tests/suite/fold_rows_widgets.rs`.
+/// A window on the Cut page with its own cwd root; the previous window is released first, since a closed GTK
+/// window keeps its bar and a name lookup would reach it.
 fn cut_page_taped(
     app: &adw::Application,
     tape: &[naivepost::timeline::Recording],
@@ -50,15 +41,13 @@ fn cut_page_taped(
         .expect("the shell has a Cut tab")
         .emit_clicked();
     assert_eq!(ui::state(&window).page, Page::Cut);
-    // The tape first, then the cut: the view's length comes from the tape, so the other order would size
-    // the first frame of this window against the previous check's session.
+    // The tape first: the view's length comes from it, so the other order sizes the frame against the last session.
     ui::set_session_recordings(tape);
     ui::seed_review_cut(seeded);
     settle();
     window
 }
 
-/// The three-scene cut every check here sits on.
 fn three_scenes() -> cut::Cut {
     cut::Cut {
         segs: vec![seg(0.0, 30.0), seg(30.0, 60.0), seg(70.0, 90.0)],
@@ -66,9 +55,7 @@ fn three_scenes() -> cut::Cut {
     }
 }
 
-/// One camera that filmed the whole session, which is what makes the zoom floor a number the checks can
-/// reason about: at the floor all of it is on screen. Short enough that even the placeholder band's 450 px
-/// view holds it at the opening 4 px a second (36 s → 174 px), long enough to be a session.
+/// 36 s: even the placeholder band's 450 px view holds it at the opening 4 px/s.
 fn short_tape() -> Vec<naivepost::timeline::Recording> {
     vec![naivepost::timeline::Recording {
         base: "session.mkv".into(),
@@ -77,8 +64,7 @@ fn short_tape() -> Vec<naivepost::timeline::Recording> {
     }]
 }
 
-/// The same camera over a three-hour session: no window this page is ever given fits 10800 s at any zoom
-/// down to its floor, so the bar has a reason to exist as soon as the tape outgrows the view.
+/// Three hours: no view fits 10800 s at any zoom down to the floor.
 fn long_tape() -> Vec<naivepost::timeline::Recording> {
     vec![naivepost::timeline::Recording {
         base: "marathon.mkv".into(),
@@ -93,15 +79,12 @@ fn bar(window: &adw::ApplicationWindow) -> gtk::Scrollbar {
         .expect("the Cut page builds its bands with a horizontal bar under them")
 }
 
-/// `(total, view)` the page's own bar is being painted against right now.
 fn extents(window: &adw::ApplicationWindow) -> (f64, f64) {
     let surface = ui::cut_view::surface_width(window);
     ui::cut_view::extents(surface)
 }
 
-/// S2 + §1 "hidden when everything fits": a session the view can hold shows no bar at all — `fits` is the
-/// same predicate `paint_scrollbar` hides it with, so the check cannot pass while the widget disagrees
-/// with the rule.
+/// `fits` is the same predicate `paint_scrollbar` hides the bar with.
 fn check_the_bar_is_hidden_while_everything_fits(app: &adw::Application) {
     let window = cut_page_taped(app, &short_tape(), &three_scenes());
     let (total, view) = extents(&window);
@@ -121,8 +104,6 @@ fn check_the_bar_is_hidden_while_everything_fits(app: &adw::Application) {
     RAN_HIDDEN.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// S3: a session that no view can hold puts the bar there by itself — the toolbar's own + ladder then only
-/// makes it longer, and "shown" stays the same bool the paint used.
 fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) {
     let window = cut_page_taped(app, &long_tape(), &three_scenes());
     let (total, view) = extents(&window);
@@ -134,7 +115,6 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         !naivepost::ui::cut_view::fits(total, view),
         "{total} px of tape in a {view} px view needs a bar"
     );
-    // And deepening the zoom with the toolbar's + keeps it shown: the tape only gets longer.
     let zoom_in = common::find_named(&window, "zoom-in-button")
         .expect("the transport row carries a zoom + button");
     for _ in 0..3 {
@@ -151,15 +131,12 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         bar.is_visible(),
         "the bar showed itself when the session outgrew the view"
     );
-    // The adjustment is what a drag on the bar reads, so it must have room left to move in — upper is the
-    // tape's length, page_size the part of it already on screen.
     let adj = bar.adjustment();
     assert!(
         adj.upper() > adj.page_size(),
         "{adj:?} should have room left to scroll"
     );
-    // Inventory §B: "upper=totalW, page=viewW, step viewW/8" -- the thumb is the view's share of the tape, at
-    // the zoom the + presses left.
+    // Inventory §B: "upper=totalW, page=viewW, step viewW/8".
     let (total, view) = extents(&window);
     assert!(
         (adj.page_size() - view).abs() < 1.0 && (adj.upper() - total.max(view)).abs() < 1.0,
@@ -167,9 +144,7 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         adj.page_size(),
         adj.upper()
     );
-    // The bar keeps the ONE adjustment its scroll handler listens on: a repaint re-states it, and moving it
-    // scrolls the band. A fresh adjustment per repaint left the handler on the first one, so the thumb moved
-    // nothing.
+    // A repaint must re-state the one adjustment the scroll handler listens on, not replace it.
     let held = bar.adjustment();
     ui::cut_view::refresh_page_scrollbar(&window);
     assert_eq!(
@@ -185,7 +160,6 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
         "moving the thumb scrolls the band: origin {before} -> {}",
         ui::cut_view::origin()
     );
-    // §A's gear is a DRAG rule on top of that, asked of the length the paint measured the bar at.
     let bar_px = ui::cut_view::gear_px_for_test();
     if let Some(per_px) = ui::cut_view::drag_gear(total, view, bar_px) {
         assert!(
@@ -198,8 +172,7 @@ fn check_the_bar_appears_when_the_session_stops_fitting(app: &adw::Application) 
     RAN_SHOWN.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// S4/S5: scrolling moves the view and nothing else. A selection made first stays where it was, and the
-/// red line keeps its own time — the bar changes what you are looking at, never what the cut is.
+/// S4/S5: the bar changes what you are looking at, never the selection or the red line.
 fn check_a_drag_scrolls_and_holds_the_selection(app: &adw::Application) {
     let window = cut_page_taped(app, &long_tape(), &three_scenes());
     let band = ui::draw_selection(
@@ -215,7 +188,7 @@ fn check_a_drag_scrolls_and_holds_the_selection(app: &adw::Application) {
 
     let (total, view) = extents(&window);
     let from = ui::cut_view::origin();
-    // What the bar's `value-changed` wire forwards to: the same door the wheel and a drag anywhere use.
+    // The same door the wheel and a drag anywhere use.
     let moved = ui::cut_view::scroll_by(total, view, 120.0);
     assert!(
         moved > from,
@@ -234,8 +207,7 @@ fn check_a_drag_scrolls_and_holds_the_selection(app: &adw::Application) {
         (before.start, before.end),
         "a scroll must not move the selection"
     );
-    // The red line keeps its own time: `follow_playhead` moves the VIEW to it, never the other way round,
-    // so a pixel scroll cannot change what second the line sits on.
+    // `follow_playhead` moves the view to the line, never the other way round.
     let before_line = ui::line_position();
     ui::cut_view::follow_playhead(&window, 20.0);
     settle();

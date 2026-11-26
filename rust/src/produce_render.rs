@@ -1,8 +1,5 @@
-//! F5.2 The render: the steps between ▶ on the Produce page and `produce/final.<container>` (`spec/08-produce.md`
-//! §F5.2, wording in `spec/inventory/produce.md` §B). Nothing is executed here: each step's decision, log line and
-//! ffmpeg argv come back as plain data (S1–S10), and the caller runs them in order ([`crate::produce_exec`]).
-//! Ids cited: `P.eng.minClipSeconds` ([`crate::tools::cutpass::MIN_CLIP_SECONDS`]), `P.policy.gameVolume`,
-//! `tool:ffmpeg.encode`.
+//! F5.2 The render (`spec/08-produce.md` §F5.2): each step's decision, log line and ffmpeg argv as plain data
+//! (S1–S10); the caller runs them in order ([`crate::produce_exec`]).
 
 use crate::cut::{Fx, Seg};
 use crate::narrate_preview;
@@ -13,11 +10,9 @@ use crate::render_fx;
 use crate::tools::cutpass::MIN_CLIP_SECONDS;
 use crate::tools::mm_ss;
 
-/// §F5.2 S1 / inventory §B step 0: where per-clip encodes, burned cues and `final.srt` live between a run's start and its join.
 pub const SCRATCH: &str = "produce/clips/";
 
-/// S1: empty the scratch folder's files, never the folder: a stale `c007_….mp4` would be concatenated by name, and the
-/// render writes into it seconds later. A missing folder is `Ok(0)`, none created.
+/// S1: empty the files, never the folder (a stale `c007_….mp4` would be joined by name); none there is `Ok(0)`.
 pub fn clear_scratch(dir: &std::path::Path) -> Result<usize, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -41,9 +36,7 @@ pub enum Speak {
     Missing(Vec<String>),
 }
 
-/// S2: speak every line with no wav, unless the voice is captions only (`spec/07-narrate.md` §5 short-circuits job 1/2).
-/// A blank line is a deliberate silence (`crate::narrate_off::lines_to_speak`). The list holds the **words**; which wav
-/// each lands in is [`crate::narration::tts_key`]'s answer.
+/// S2: every line with no wav, unless the voice is captions only; a blank line is a deliberate silence.
 pub fn speak_job(
     voice_is_captions: bool,
     entries: &[Entry],
@@ -64,12 +57,11 @@ pub fn speaking_job_line(done: usize, total: usize) -> String {
     format!("speaking {done}/{total}")
 }
 
-/// S2 (`"synthesis for Ns: …" on failure`): the seconds already spent tell a stalled server from a refusal.
+/// S2: the seconds already spent tell a stalled server from a refusal.
 pub fn synthesis_failure_log(seconds: f64, reason: &str) -> String {
     format!("synthesis for {seconds:.1}s: {reason}")
 }
 
-/// S2's branch: captions only with Subtitles "none in the video" leaves the words only in the .srt beside it, and the log says so.
 pub fn captions_only_warning(subtitles: Subtitles) -> Option<&'static str> {
     match subtitles {
         Subtitles::None => {
@@ -90,9 +82,8 @@ pub struct Clip {
     pub lines: Vec<Placed>,
     pub cues: usize,
     pub camera_depth: f64,
-    /// The effects this segment carries, read through the same `fx_for` door as the cues; every §4 filter is built from them.
     pub fx: Vec<Fx>,
-    /// §8 bullet 4: the planned 1× read head in the clip's own seconds, `None` when it does not open (no drift, a card, no tape).
+    /// §8 bullet 4: the planned 1× read head in clip seconds, `None` when it does not open.
     pub read_head: Option<(f64, f64)>,
     pub on_recording: bool,
     pub src: (i32, i32),
@@ -100,24 +91,17 @@ pub struct Clip {
     pub ss: f64,
     pub sound_input: usize,
     pub voice_files: Vec<String>,
-    /// Frame-exact clips (§5): how many frames this clip's picture holds, from the video's running clock ([`frame_grid`]);
-    /// 0 when no grid is known, and the clip is cut by its seconds as before.
+    /// §5: frames this clip's picture holds ([`frame_grid`]); 0 when no grid is known and the clip is cut by seconds.
     pub frames: usize,
-    /// The frame grid those frames are counted on, frames a second.
     pub fps: f64,
-    /// F3.13: where the clip's own camera sound is moved against its picture, as `(clip second, delay)` steps
-    /// ([`crate::fx_audio_shift::steps_for_piece`]: + later, − earlier, each running to the next step or the clip's
-    /// end); empty leaves the sound where it was filmed.
+    /// F3.13: `(clip second, delay)` steps moving the camera sound against the picture; empty leaves it as filmed.
     pub audio_shift: Vec<(f64, f64)>,
-    /// F3.13 (2026-11-20): how far the clip's picture is read ahead of the session clock in its file, by a shift that
-    /// moves the picture ([`crate::fx_audio_shift::lead_for_piece`]); its sound is brought back by [`Self::audio_shift`].
+    /// F3.13: seconds the picture is read ahead of the session clock; [`Self::audio_shift`] brings its sound back.
     pub picture_lead: f64,
-    /// F3.13: the seconds of that read falling before the file's first second, held on its first frame.
+    /// F3.13: the seconds of that read before the file's first second, held on its first frame.
     pub picture_head: f64,
-    /// F2.12 S5 (2026-11-19): a still laid OVER the footage replaces the picture only — the clip's sound is the
-    /// footage's under it (the camera's, sought to the clip's second), never the silence a picture brings.
+    /// F2.12 S5: a still laid over the footage replaces the picture only; the sound is the footage's under it.
     pub under_sound: bool,
-    /// The camera row the scene is shown from (`Seg::cam`): which recording a footage clip is cut from.
     pub cam: i32,
 }
 
@@ -131,7 +115,7 @@ pub struct Placed {
     pub speech: f64,
 }
 
-/// S3 (`overlap ≥ half the shorter span`): not "any overlap", which would move a two-second line grazing a long clip's last frame out of its clip.
+/// S3: overlap ≥ half the shorter span, so a line grazing a long clip's last frame stays out of it.
 pub fn matches(entry: &Entry, seg: &Seg) -> bool {
     let line = entry.e - entry.s;
     let clip = seg.e - seg.s;
@@ -155,13 +139,11 @@ fn holding_clip(entry: &Entry, segs: &[Seg]) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
-/// For a caller with no footage in hand: `0.0` lets [`fit_in`] keep §10's ceiling; not knowing is not having no tape left.
+/// `0.0` lets [`fit_in`] keep §10's ceiling: not knowing is not having no tape left.
 pub fn unknown_footage(_: &Seg) -> f64 {
     0.0
 }
 
-/// S3: one clip per segment, in order, over the list AFTER the speed splits ([`crate::cut_speed`]). `exists` says whether an
-/// insert's file is there ([`Seg::insert_asset`]); `entries` are matched by [matches](fn@matches) and fitted by [`fit`].
 #[allow(clippy::too_many_arguments)] // the plan reads the session through these doors by design
 pub fn plan_clips(
     segs: &[Seg],
@@ -173,8 +155,6 @@ pub fn plan_clips(
     on_recording: bool,
     footage_left: impl Fn(&Seg) -> f64,
 ) -> (Vec<Clip>, Vec<String>) {
-    // §9 (`both MUST use the first footage clip's frame`): `frame_box` returns `src_shape` unchanged under aspect "source"
-    // ([`crate::ui::cut_picture`] is the agreeing preview side).
     let frame = render_fx::frame_box(aspect, src_shape.0, src_shape.1);
     let mut clips: Vec<Clip> = Vec::new();
     let mut logs: Vec<String> = Vec::new();
@@ -208,10 +188,9 @@ pub fn plan_clips(
                 (entry_index, narration::output_seconds(into_clip, rate), 0.0)
             })
             .collect();
-        // F4.3: the CLIP number names the log, footage past the clip's end caps the grow, and what the ladder did is logged.
         let (lines, fit_logs) = fit_in(&mine, on_screen, no, footage_left(seg));
         logs.extend(fit_logs);
-        // §8 bullet 4: planned here. The debt is the footage's seconds less what the picture shows (as the Cut page's debt tail).
+        // §8 bullet 4: the debt is the footage's seconds less what the picture shows (as the Cut page's debt tail).
         let head = read_head_plan(seg, &fx).filter(|_| {
             crate::produce_read_head::opens(
                 seg.e - seg.s,
@@ -250,15 +229,13 @@ pub fn plan_clips(
     (clips, logs)
 }
 
-/// F2.12 S5 (2026-11-19): a still laid OVER the footage, its sound not silenced: the camera's sound plays on under it.
 pub fn picture_over_footage(seg: &Seg) -> bool {
     seg.is_overwrite_insert()
         && !seg.mute
         && crate::cut_insert::kind(&seg.ins) == crate::cut_insert::Kind::Still
 }
 
-/// The lines on a clip being dropped, counted for S3's "lost narration named". Every touching line counts, since a clip
-/// under [`MIN_CLIP_SECONDS`] has no room for any.
+/// Every touching line counts: a clip under [`MIN_CLIP_SECONDS`] has no room for any.
 fn lost_lines(entries: &[Entry], seg: &Seg) -> usize {
     entries
         .iter()
@@ -266,12 +243,10 @@ fn lost_lines(entries: &[Entry], seg: &Seg) -> usize {
         .count()
 }
 
-/// S3 (`clip N: <file> is not there any more — skipped`); also covers a sound insert with no picture.
 pub fn missing_insert_log(no: usize, file: &str) -> String {
     format!("clip {no}: {file} is not there any more \u{2014} skipped")
 }
 
-/// S3 (`clips under P.eng.minClipSeconds dropped, log line naming any narration lost`).
 pub fn too_short_log(no: usize, at: f64, length: f64, lost_lines: usize) -> String {
     let mut log = format!(
         "clip {no} at {} is {length:.1} s \u{2014} too short to render, dropped",
@@ -287,33 +262,27 @@ pub fn no_clip_log() -> &'static str {
     "no clip could be placed on a recording"
 }
 
-/// P.eng.narrationLeadSeconds (§10: 0.3). Deliberately **not** in [`crate::params`]: `tests/suite/narrate_parameters.rs`'s s6
-/// and `tests/suite/narrate_screen_widgets.rs` assert its absence until the row moves with the rule that reads it.
+/// P.eng.narrationLeadSeconds (§10: 0.3); deliberately not in [`crate::params`] yet.
 pub const LEAD_SECONDS: f64 = 0.3;
 
 /// P.eng.narrationGapSeconds (§10: 0.3): the shortest silence between two lines of one clip.
 pub const GAP_SECONDS: f64 = 0.3;
 
-/// P.eng.narrationTailSeconds (§10: 0.2): the breath after a line; one home, [`narrate_screen::SPEECH_TAIL_SECONDS`].
+/// P.eng.narrationTailSeconds (§10: 0.2): the breath after a line.
 pub const TAIL_SECONDS: f64 = narrate_screen::SPEECH_TAIL_SECONDS;
 
-/// P.eng.narrationMaxExtendSeconds (§10: 4): same value as the preview's hold bound, read from there.
 pub const MAX_EXTEND_SECONDS: f64 = narrate_preview::MAX_EXTEND_SECONDS;
 
-/// P.eng.narrationMaxTempo (§10: 1.25): past this a line is placed as it is and runs over. Not in [`crate::params`], as [`LEAD_SECONDS`].
+/// P.eng.narrationMaxTempo (§10: 1.25): past this a line is placed as it is and runs over.
 pub const MAX_TEMPO: f64 = 1.25;
 
-/// S3 / F4.3: place a clip's lines in its room, in order: pack from where each was placed (previous end plus
-/// [`GAP_SECONDS`] and the tail); still over, grow the clip by up to [`MAX_EXTEND_SECONDS`]; still over, slide the run earlier
-/// to the lead; still over, speed every line up to [`MAX_TEMPO`] and pack again. Only then is it logged.
-/// `lines` are `(entry_index, at, speech)`; a line with `speech` 0.0 takes no room, so a missing wav never moves later lines.
+/// S3 / F4.3: pack, else grow up to [`MAX_EXTEND_SECONDS`], else slide to the lead, else speed up to [`MAX_TEMPO`].
+/// `lines` are `(entry_index, at, speech)`; a `speech` of 0.0 takes no room, so a missing wav never moves later lines.
 pub fn fit(lines: &[(usize, f64, f64)], room: f64) -> (Vec<Placed>, Vec<String>) {
-    // The page's view: no footage in hand, so only §10's ceiling caps the grow, and the log names the entry.
     fit_in(lines, room, entry_no(lines), MAX_EXTEND_SECONDS)
 }
 
-/// The same ladder with the two facts only a caller knows: which clip, and the footage left past its end (§F4.3 step 1:
-/// "never past the footage"). The grow is capped by `min(MAX_EXTEND_SECONDS, footage_left)`; 0 means unknown.
+/// [`fit`] with the clip number and the footage left past its end (§F4.3: "never past the footage"); 0 is unknown.
 pub fn fit_in(
     lines: &[(usize, f64, f64)],
     room: f64,
@@ -383,8 +352,6 @@ fn pack(lines: &[(usize, f64, f64)], tempo: f64, shift: f64) -> Vec<Placed> {
     placed
 }
 
-/// The pack rung alone, for [`crate::narrate_screen::mirror_fit`], which tells a run tight against the clip's end from one
-/// pushed off its placement by the previous gap (§1 spells those warnings differently).
 pub fn packed(lines: &[(usize, f64, f64)]) -> Vec<Placed> {
     pack(lines, 1.0, 0.0)
 }
@@ -450,8 +417,7 @@ pub fn sped_up_log(no: usize, speech: f64, room: f64, tempo: f64) -> String {
     )
 }
 
-/// S3 (`sound plan for own-clock runs`): a speed effect whose sound stayed at 1× is read on its own clock while the picture
-/// runs ahead; [`render_fx`] puts the 0.15 s dips ([`crate::fx_lane::SOUND_DIP_SECONDS`]) at its ends. Pitched or muted sound has no run.
+/// S3: a speed effect whose sound stayed at 1× is read on its own clock; pitched or muted sound has no run.
 pub fn read_head_plan(seg: &Seg, fx: &[Fx]) -> Option<(f64, f64)> {
     let own = fx.iter().any(|effect| {
         effect.effect_kind() == Some(crate::cut::EffectKind::Speed)
@@ -460,8 +426,6 @@ pub fn read_head_plan(seg: &Seg, fx: &[Fx]) -> Option<(f64, f64)> {
     own.then_some((seg.s, seg.e))
 }
 
-/// S4 (`subtitles built on the produced clock`): where each clip begins in the finished file, and its on-screen length;
-/// [`narration::output_seconds`] converts, as the narration's own placement does.
 pub fn produced_clocks(clips: &[Clip]) -> Vec<(f64, f64)> {
     let mut at = 0.0;
     let mut clocks = Vec::with_capacity(clips.len());
@@ -472,10 +436,7 @@ pub fn produced_clocks(clips: &[Clip]) -> Vec<(f64, f64)> {
     clocks
 }
 
-/// Frame-exact clips (§5): each clip gets the frames between where the video's running clock stands at its start and at
-/// its end, each rounded to the grid, so a clip's half-frame of rounding is taken back by the next and the video is never
-/// more than half a frame off the cut, however many clips there are (first rewrite: each clip rounded on its own and
-/// its sound ran to its own length, about 11 ms a join, 1 s over 08-dex's 85 clips).
+/// §5: each clip gets the frames between the running clock's rounded start and end, so rounding never accumulates.
 pub fn frame_grid(clips: &mut [Clip], fps: f64) {
     if fps <= 0.0 {
         return;
@@ -489,18 +450,14 @@ pub fn frame_grid(clips: &mut [Clip], fps: f64) {
     }
 }
 
-/// The clip files' container (§5): Matroska, so the sound can stay uncompressed until the mux; an AAC track in every
-/// clip brought 21 ms of encoder priming to every join.
+/// §5: Matroska, so the sound stays uncompressed until the mux (an AAC track per clip primed every join).
 pub const CLIP_EXT: &str = "mkv";
 
-/// The clips' own sound: uncompressed, cut to the sample, compressed once by the mux (§7).
 pub const CLIP_AUDIO_CODEC: &str = "pcm_s16le";
 
-/// Seconds read past a frame-exact clip's end, so the picture has its last frame to give; `-frames:v` and the sound's
-/// trim set the length.
+/// Read past a frame-exact clip's end so the picture has its last frame; `-frames:v` sets the length.
 pub const FRAME_MARGIN: f64 = 0.1;
 
-/// The sample a frame-exact clip's sound ends on, at 48 kHz.
 pub fn clip_samples(clip: &Clip) -> u64 {
     (clip.frames as f64 / clip.fps * 48_000.0).round() as u64
 }
@@ -509,7 +466,7 @@ pub fn final_srt_name() -> &'static str {
     "final.srt"
 }
 
-/// S4 (`stale sidecars deleted by exact name first`): by name, never a glob, which would delete a translation of something else in the folder.
+/// S4: by exact name, never a glob, which would delete a translation of something else in the folder.
 pub fn stale_sidecars(stem: &str, languages: &[&str]) -> Vec<String> {
     let mut names = vec![format!("{stem}.srt"), format!("{stem}.vtt")];
     for code in languages {
@@ -519,31 +476,27 @@ pub fn stale_sidecars(stem: &str, languages: &[&str]) -> Vec<String> {
     names
 }
 
-/// S5's "limiter −1 dBFS" (`P.eng.clipLimiter`): the amplitude `alimiter` accepts; the catalogue reads it off this string.
+/// S5's "limiter −1 dBFS" (`P.eng.clipLimiter`); the catalogue reads it off this string.
 pub const LIMITER: &str = "alimiter=limit=0.891:level=disabled";
 
-/// §4's frame-edge blur: the backdrop's smear as a fraction of the frame's height (prototype `blurSigma`, go/produce.go:1310).
-/// §10 files the pair as `P.eng.blurSigma` ("0.02·height, min 4").
+/// §4's frame-edge blur as a fraction of the frame's height (`P.eng.blurSigma`, "0.02·height, min 4").
 pub const BLUR_SIGMA_FRACTION: f64 = 0.02;
 
-/// The floor on the derived sigma: below 200 px of frame height the smear stops hiding the edge seam.
+/// Below 200 px of frame height the smear stops hiding the edge seam.
 pub const BLUR_SIGMA_MIN: f64 = 4.0;
 
-/// The sigma `gblur` is asked for: [`BLUR_SIGMA_FRACTION`] of the height, floored at [`BLUR_SIGMA_MIN`], ceiled to a whole pixel.
 pub fn blur_sigma(frame_height: i32) -> i32 {
     (f64::from(frame_height) * BLUR_SIGMA_FRACTION)
         .max(BLUR_SIGMA_MIN)
         .ceil() as i32
 }
 
-/// S5 / inventory §B (`stems c%03d_<stamp>`): the stamp is in the name because the concat list is rebuilt from the
-/// scratch folder and a leftover `c000.mp4` of an older cut would join in by name.
+/// S5: the stamp is in the name, since the concat list is rebuilt from the folder and an old clip would join.
 pub fn clip_stem(no: usize, stamp: &str) -> String {
     format!("c{:03}_{}", no, stamp)
 }
 
-/// S5's `-fps_mode` piece. `source` adds nothing; any other rate is set by the `fps` filter in the graph, so the output is
-/// constant (§A "Frame rate"; the peak-rate VFR tick is gone, 08 §1).
+/// S5: `source` adds nothing; any other rate is the graph's `fps` filter, so the output is constant.
 pub fn frame_rate_args(frame_rate: &str) -> Vec<String> {
     if frame_rate == "source" {
         return Vec::new();
@@ -563,7 +516,6 @@ pub fn preset_name(preset: project::Preset) -> &'static str {
     }
 }
 
-/// The Frame rate row's spelling: `source` for the recording's own rate. Separate from the enum's serde names, which are file bytes.
 pub fn frame_rate_name(frame_rate: project::FrameRate) -> &'static str {
     use crate::project::FrameRate::*;
     match frame_rate {
@@ -574,11 +526,8 @@ pub fn frame_rate_name(frame_rate: project::FrameRate) -> &'static str {
     }
 }
 
-/// S5's video chain in inventory §B's order, which **is** the behaviour: speed first so later filters work in on-screen
-/// seconds, stop freezes, frame rate, edges, camera, then things printed on top. Burned subtitles go before the text
-/// overlays (§4) so a title sits above a caption.
+/// S5's video chain in inventory §B's order: speed first so later filters work in on-screen seconds.
 pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec<String> {
-    // §4: the camera, then the burned cues, then the printed things (`video_graph` lays them on this chain's output).
     let built = crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch);
     let mut chain = Vec::new();
     if let Some(pad) = lead_pad(clip) {
@@ -589,7 +538,6 @@ pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec
             chain.push(filter);
         }
     }
-    // "source" on a frame grid keeps the footage's own rate, as a grid (§5).
     if settings.frame_rate == project::FrameRate::Source && clip.fps > 0.0 {
         chain.push(format!("fps=fps={}", clip.fps));
     } else {
@@ -618,10 +566,7 @@ pub fn video_chain(clip: &Clip, settings: &Produce, burned: Option<&str>) -> Vec
     }
     chain
 }
-/// F3.13 (2026-11-20): a picture read ahead of (or behind) the session clock can reach past its file's last (or before
-/// its first) second: the frame there is held, and the padded picture is cut back to the seconds the clip reads
-/// ([`file_seconds`]), so the clip keeps its length whatever caps its output (first build: a 2 s clip came out 3 s
-/// long, the held frame's second added to a picture that never ran out). `None` for a clip whose picture is not moved.
+/// F3.13: a moved picture holds its file's edge frame and is cut back to [`file_seconds`]; `None` when not moved.
 pub fn lead_pad(clip: &Clip) -> Option<String> {
     let mut pads = Vec::new();
     if clip.picture_head > 1e-6 {
@@ -645,28 +590,11 @@ pub fn lead_pad(clip: &Clip) -> Option<String> {
     })
 }
 
-/// The frame rate as a filter, the in-graph half of [`frame_rate_args`]: nothing for `source`; a moving camera brings its
-/// own grid (`zoompan`'s `fps`).
 fn frame_rate_filter(frame_rate: &str) -> Vec<String> {
     if frame_rate == "source" {
         return Vec::new();
     }
     vec![format!("fps=fps={frame_rate}")]
-}
-
-/// S5's audio chain in §B/S5's order: speed → gain cues → seam dips → narration at `P.policy.gameVolume` →
-/// limiter → format. The `amix` is the narration's mix point and exists only when a line joins; [`audio_graph`] wires the
-/// same steps with labels, and [`voice_chain`] covers what happens before a line joins.
-pub fn audio_chain(clip: &Clip, settings: &Produce) -> Vec<String> {
-    let parts = audio_parts(clip, settings, spoken_lines(clip).len());
-    let mut chain = parts.head;
-    chain.extend(parts.middle);
-    if let Some((volume, mix)) = parts.voice_mix {
-        chain.push(volume);
-        chain.push(mix);
-    }
-    chain.extend(parts.tail);
-    chain
 }
 
 fn spoken_lines(clip: &Clip) -> Vec<&Placed> {
@@ -689,11 +617,9 @@ fn audio_parts(clip: &Clip, settings: &Produce, voices: usize) -> AudioParts {
     if (clip.rate - 1.0).abs() > f64::EPSILON && clip.read_head.is_none() {
         head.push(render_fx::atempo_chain(clip.rate));
     }
-    // §4's volume cues: one `volume=<expr>:eval=frame` per cue, chained so overlapping ones multiply, before the narration.
-    // A clip with no seam has no dip: `afade=t=out:st=0` on such clips silenced them after 0.15 s.
     let built = crate::produce_fx_chain::for_clip(clip, &clip.fx, clip.src, &clip.scratch);
     let middle: Vec<String> = built.audio.to_vec();
-    // P.policy.gameVolume is the bed's level, not the voice's: the narration rides at full level over a bed turned down to it.
+    // P.policy.gameVolume is the bed's level: the narration rides at full level over it.
     let voice_mix = (voices > 0).then(|| {
         (
             format!("volume={:.2}", settings.game_volume),
@@ -705,7 +631,6 @@ fn audio_parts(clip: &Clip, settings: &Produce, voices: usize) -> AudioParts {
         LIMITER.to_string(),
         format!("aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts={layout}"),
     ];
-    // Frame-exact clips (§5): the sound runs to the sample the picture's last frame ends on, padded or trimmed.
     if clip.frames > 0 && clip.fps > 0.0 {
         tail.push(format!("apad,atrim=end_sample={}", clip_samples(clip)));
     }
@@ -717,17 +642,13 @@ fn audio_parts(clip: &Clip, settings: &Produce, voices: usize) -> AudioParts {
     }
 }
 
-/// How many seconds of its file the clip's picture reads (the input's `-t`): what its own sound is cut back to
-/// after an audio shift.
+/// The input's `-t`: what the clip's own sound is cut back to after an audio shift.
 pub fn file_seconds(clip: &Clip) -> f64 {
     let margin = if clip.frames > 0 { FRAME_MARGIN } else { 0.0 };
     (clip.on_screen + margin) * clip.rate.max(0.0)
 }
 
-/// F3.13 (§4 `Audio shift`): one stretch of a clip's camera sound read from where the shift moves it. The sound
-/// heard at the clip's file second x is the file's x − d: `read_from` the file second the input is seeked to,
-/// `head` the silence before the file's first second (only when x − d < 0), `length` the stretch's exact seconds;
-/// past the file's end the input runs out and silence fills the rest.
+/// F3.13: one stretch of camera sound, heard at file second x from the file's x − d; silence past the file's ends.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShiftPiece {
     pub read_from: f64,
@@ -735,16 +656,13 @@ pub struct ShiftPiece {
     pub length: f64,
 }
 
-/// F3.13: the clip's camera sound as moved pieces, one per [`Clip::audio_shift`] step, on its file's clock (`seek`
-/// is the file second the clip's picture starts at), covering the seconds its picture reads ([`file_seconds`]).
-/// Empty when there is no shift, or the sound is not the clip's own footage.
+/// F3.13: one piece per [`Clip::audio_shift`] step on the file's clock; empty with no shift or not own footage.
 pub fn shift_pieces(clip: &Clip, seek: f64) -> Vec<ShiftPiece> {
     let footage = clip.source.is_empty() || clip.source.starts_with("copy:");
     if clip.audio_shift.is_empty() || clip.sound_input != 0 || !footage {
         return Vec::new();
     }
     let total = file_seconds(clip);
-    // The picture's read as asked, before a read before the file's first second was clamped to it (`picture_head`).
     let seek = seek - clip.picture_head;
     let mut out = Vec::new();
     for (k, (at, delay)) in clip.audio_shift.iter().enumerate() {
@@ -766,8 +684,6 @@ pub fn shift_pieces(clip: &Clip, seek: f64) -> Vec<ShiftPiece> {
     out
 }
 
-/// F3.13: the input arguments of the moved pieces, appended after every other input: the clip's own file seeked to
-/// each piece's `read_from`, read for what of the piece the file can give.
 fn shift_inputs(pieces: &[ShiftPiece], file: &str) -> Vec<String> {
     let mut argv = Vec::new();
     for piece in pieces {
@@ -784,8 +700,6 @@ fn shift_inputs(pieces: &[ShiftPiece], file: &str) -> Vec<String> {
     argv
 }
 
-/// F3.13: the graph that joins the moved pieces (inputs from `base` on) into `[cam]`, the clip's camera sound: each
-/// piece silent only before the file's first second, padded past its end, held to its exact length.
 pub fn shift_graph(pieces: &[ShiftPiece], base: usize) -> String {
     let mut graph = String::new();
     let mut joined = String::new();
@@ -812,8 +726,7 @@ fn mix(inputs: usize) -> String {
     format!("amix=inputs={inputs}:duration=first:normalize=0")
 }
 
-/// What a spoken line's take goes through before joining the bed: tempo (atempo takes no less than 0.5), 48 kHz, panned across
-/// the output layout, and its delay in whole milliseconds once per channel.
+/// Tempo (atempo takes no less than 0.5), 48 kHz, panned across the layout, delayed in whole milliseconds.
 pub fn voice_chain(line: &Placed, settings: &Produce) -> Vec<String> {
     let ms = (line.at * 1000.0).round() as i64;
     vec![
@@ -828,9 +741,6 @@ pub fn voice_chain(line: &Placed, settings: &Produce) -> Vec<String> {
     ]
 }
 
-/// The clip's sound as `-filter_complex` wires it, ending in `[a]`: spoken lines join the narration mix at inputs
-/// `voice_base + k`, and the clip's camera sound is taken from the moved pieces (F3.13, [`shift_graph`]) at inputs from
-/// `shift_base` on instead of the clip's own input, when there are any.
 fn audio_graph(
     clip: &Clip,
     settings: &Produce,
@@ -878,8 +788,7 @@ fn audio_graph(
     graph
 }
 
-/// S5's codec arguments (`tool:ffmpeg.encode`, ffmpeg's own names and flags). h264 carries `-refs 4` as the prototype shipped;
-/// vp9 takes `-b:v 0` and `-cpu-used` from the same preset row.
+/// S5's codec arguments (`tool:ffmpeg.encode`); vp9 takes `-b:v 0` and `-cpu-used` from the preset row.
 pub fn codec_args(settings: &Produce) -> Vec<String> {
     let preset = preset_name(settings.preset).to_string();
     match settings.codec {
@@ -941,14 +850,13 @@ pub fn audio_codec(container: project::Container) -> &'static str {
     }
 }
 
-/// §5 (`-t` on the output for inserts, sounds and rated clips): how long this clip's file runs when its input's own clock
-/// does not answer that. Plain footage at 1× is `None`: a `-t` from session seconds would trim a frame.
+/// §5: the output's `-t` for inserts, sounds and rated clips; plain 1× footage is `None` (it would trim a frame).
 pub fn output_limit(clip: &Clip) -> Option<String> {
     let rated = (clip.rate - 1.0).abs() > f64::EPSILON;
     (!clip.source.is_empty() || rated).then(|| format!("{:.3}", clip.on_screen))
 }
 
-/// One clip's encode: whether the clip reads a baked card with no own length; its frames loop (`-stream_loop -1`) and `-t` trims to the cut's seconds.
+/// `loops_card`: a baked card with no own length loops (`-stream_loop -1`) and `-t` trims it.
 pub fn encode_command_with(
     clip: &Clip,
     settings: &Produce,
@@ -960,7 +868,7 @@ pub fn encode_command_with(
 ) -> Vec<String> {
     #![allow(clippy::too_many_arguments)]
     let mut argv = vec!["ffmpeg".into()];
-    // The picture's own seek is always before its -i (inventory §B); `seek` is the second inside the FILE, i.e. the session second less where its recording starts.
+    // The picture's seek precedes its -i (inventory §B); `seek` is the second inside the file.
     if seek > 0.0 {
         argv.push(SEEK_FLAG.into());
         argv.push(format!("{seek:.3}"));
@@ -1004,8 +912,7 @@ pub fn encode_command_with(
                 if *kind == "soundfile" && clip.ss > 0.0 {
                     argv.extend([SEEK_FLAG.into(), format!("{:.3}", clip.ss)]);
                 }
-                // A raster read as a still (an `image` insert, an ▨ Image of a png): the image2 reader, which loops
-                // any of them; a `.gif` would otherwise open in the gif reader, which has no `-loop`.
+                // A raster still goes through image2, which loops any of them; the gif reader has no `-loop`.
                 if matches!(*kind, "svg" | "image") && crate::still_image::is_raster(path) {
                     argv.extend(["-f".into(), "image2".into()]);
                 }
@@ -1017,7 +924,6 @@ pub fn encode_command_with(
                         render_fx::OVERLAY_FPS.to_string(),
                     ]);
                 }
-                // §5: a baked card is an image2 sequence at the bake's frame rate, which `produce_cards` owns and spells as an integer.
                 if *kind == "card" {
                     argv.extend(["-framerate".into(), crate::produce_cards::bake_fps_arg()]);
                 }
@@ -1033,7 +939,6 @@ pub fn encode_command_with(
     for take in &clip.voice_files {
         argv.extend(["-i".into(), take.clone()]);
     }
-    // F3.13: the moved camera sound reads the clip's own file again, once per piece, after everything else.
     let shift_base = voice_base + clip.voice_files.len();
     let own_file = inputs
         .first()
@@ -1058,14 +963,12 @@ pub fn encode_command_with(
     ]);
     argv.extend(codec_args(settings));
     if clip.frames > 0 {
-        // A frame grid is a constant rate, "source" included (its grid is the footage's own rate).
         argv.extend(["-fps_mode".into(), "cfr".into()]);
         argv.extend([
             "-c:a".into(),
             CLIP_AUDIO_CODEC.into(),
             "-ac".into(),
             if settings.mono { "1" } else { "2" }.into(),
-            // §5: the clip's length is its frames; its sound is trimmed to the same sample in the graph.
             "-frames:v".into(),
             clip.frames.to_string(),
         ]);
@@ -1082,7 +985,7 @@ pub fn encode_command_with(
         "-ac".into(),
         if settings.mono { "1" } else { "2" }.into(),
     ]);
-    // §5: the length goes on the output after every input and filter argument; before `-i` it would trim what the filters were built from.
+    // §5: the length goes on the output; before `-i` it would trim what the filters were built from.
     if let Some(limit) = output_limit(clip) {
         argv.extend(["-t".into(), limit]);
     }
@@ -1122,12 +1025,10 @@ fn video_graph(
     graph
 }
 
-/// The sentence [`join_mismatch`] says, spelled once for the walk and the rule test (§B).
 pub const JOIN_MISMATCH: &str =
     "!!! the join is a stream copy and cannot mix sizes, so the video breaks \
 at this clip";
 
-/// S6 (`join by stream copy`): the concat demuxer's list, one `file '…'` per clip in play order.
 pub fn concat_list(stems: &[String]) -> String {
     stems
         .iter()
@@ -1154,20 +1055,17 @@ pub fn join_command(list: &std::path::Path, out: &std::path::Path) -> Vec<String
 
 pub const JOINING: &str = "joining";
 
-/// S7 (`translate the cues after the encodes`): late so the encoder never idles behind the LLM gate. Languages are the page's ticks minus the session's own (§1, [`crate::produce_screen`]).
+/// S7: late, so the encoder never idles behind the LLM gate.
 pub fn translate_log(lines: usize, language: &str) -> String {
     format!(">>> subtitles: translating {lines} lines into {language}")
 }
 
-/// S8's audio filter, verbatim from §B step 7: resample first so `loudnorm`'s two passes see a constant rate.
+/// S8: resample first so `loudnorm`'s two passes see a constant rate.
 pub const LOUDNORM: &str = "aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11";
 
-/// The AAC encoder's priming, in samples at 48 kHz: what an MP4 without an edit list plays before the sound.
 pub const AAC_PRIMING_SAMPLES: u32 = 1024;
 
-/// S8's audio filter for this container. An MP4 is written without an edit list ([`MP4_START_FLAGS`]), so the AAC
-/// priming would play and the sound start 21 ms late: that many samples are trimmed first and the priming takes their
-/// place. Matroska and WebM record the delay themselves; trimming there made the sound 21 ms early (measured).
+/// S8: an MP4 has no edit list ([`MP4_START_FLAGS`]), so its AAC priming is trimmed; Matroska and WebM record it.
 pub fn mux_audio_filter(container: project::Container) -> String {
     match container {
         project::Container::Mp4 => format!(
@@ -1177,18 +1075,13 @@ pub fn mux_audio_filter(container: project::Container) -> String {
     }
 }
 
-/// S8's mp4 stream flags. The mux is `-c:v copy`; subtitle tracks go in only for "track in file", never for webm
-/// ([`crate::produce_screen::apply_container_rules`] decides).
 pub const MP4_STREAM_FLAGS: [&str; 2] = ["-movflags", "+faststart+negative_cts_offsets"];
 
-// No edit list, so there is no start offset to read two ways (browsers and VLC disagree; the picture ran two frames behind the sound).
+// No edit list, so players cannot read the start offset two ways (browsers and VLC disagree).
 pub const MP4_START_FLAGS: [&str; 2] = ["-use_editlist", "0"];
 
-/// The picture's seek flag, which must precede [`INPUT_FLAG`] (inventory §B "0 picture (-ss before -i)").
 pub const SEEK_FLAG: &str = "-ss";
-pub const INPUT_FLAG: &str = "-i";
 
-/// `languages` is the app's `SUBTITLE_LANGUAGES`, read by the caller to keep this a pure argv builder; tracks are tagged via [`crate::produce_details::language_tag`].
 pub fn mux_command(
     video: &std::path::Path,
     audio: &std::path::Path,
@@ -1257,8 +1150,7 @@ pub fn mux_command(
     argv
 }
 
-/// 08 F5.3 S2b (2026-11-20): the finished video with its subtitle tracks set again — picture and sound copied as they
-/// are (nothing encoded, so nothing is lost and it takes seconds), each track tagged as [`mux_command`] tags it.
+/// 08 F5.3 S2b: the finished video with its subtitle tracks set again; picture and sound copied, nothing encoded.
 pub fn retrack_command(
     video: &std::path::Path,
     tracks: &[(&str, &std::path::Path)],
@@ -1307,7 +1199,6 @@ pub fn subtitle_codec(container: project::Container) -> &'static str {
     }
 }
 
-/// S8 (`"!!! nothing to put in a subtitle"`): the page asked for cues and there are none. A warning: the video itself is finished and correct.
 pub fn no_subtitle_cue_log() -> &'static str {
     "!!! nothing to put in a subtitle: no narration, and no speech in the clips"
 }
@@ -1321,20 +1212,18 @@ pub fn sidecar_names(stem: &str, language: Option<&str>) -> [String; 2] {
     [format!("{stem}.srt"), format!("{stem}.vtt")]
 }
 
-/// S9 (`each logged`): one line per language naming both files; the .vtt is the one a browser needs.
 pub fn sidecar_log(stem: &str, language: Option<&str>) -> String {
     let [srt, _] = sidecar_names(stem, language);
     format!(">>> subtitles: {srt} and .vtt")
 }
 
-/// S10: the stamp may only be written by the run that made the file; a ▶ that encoded nothing would hide a stale render.
+/// S10: only the run that made the file writes the stamp; a ▶ that encoded nothing would hide a stale render.
 pub fn stamp_written(encoded: bool, failed: bool) -> bool {
     encoded && !failed
 }
 
 pub const STAGE_DONE: &str = "done";
 
-/// S10 / §B (`">>> <file>  (X s, size)"`): two spaces before the parenthesis, as the prototype writes it.
 pub fn finished_log(file: &str, seconds: f64, size: &str) -> String {
     format!(">>> {file}  ({size}, took {seconds:.1} s)")
 }

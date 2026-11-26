@@ -1,29 +1,12 @@
-//! F6.2 §3's last bullet — "Content repair in degraded (JSON) mode: `noAnswer`, `thinkAgain`, `retryTurn`. With tools
-//! these become tool results." (`cutOff` became chunking where a list is long, 05 F2.14 S2b.)
-//!
-//! The patience half of §3 already had a wire test (`tests/suite/llm_retry_f6_2_wire.rs`): a call that died in
-//! transit walks the ladder. What nothing proved was the OTHER branch — an answer that arrived whole and was
-//! unusable. Until this round such a reply was resent UNCHANGED, which cannot help: same messages, same
-//! thinking switch, same answer back. These checks pin the four repairs as decisions and then drive them over
-//! a loopback fake, so what is asserted is the second request's bytes.
-//!
-//! One scenario per binary again (`XDG_CONFIG_HOME` and cwd are process-wide), hence the harness include and
-//! the single live check; the pure decisions need no fixture.
+//! F6.2 §3 content repair in JSON mode (`noAnswer`, `thinkAgain`, `retryTurn`): the decisions and the repair door,
+//! driven against closures, no socket.
 
-// §3's short retry is a real 2 s wait and this file's live checks sit through it. The scale seam
-// (`llm_retry_leg::nap_duration`) divides every wait; the log still names the seconds §3 spells.
-
-// The harness is NOT included here: this target pins §3's decisions and the repair door against closures, never a
-// socket, so it sets no process-wide environment (unlike the live scenarios, which are one fixture per binary).
 use naivepost::exchanges::{Message, Part};
 use naivepost::llm_repair_leg;
 use naivepost::llm_request;
 use naivepost::llm_retry;
 
-// ---- S3: which repair applies -------------------------------------------------------------------
-
-/// `noAnswer`: empty and reasoning-only are the same failure, there is nothing to parse, and the model is told to write
-/// the answer. (A list cut off at the output limit is asked for in chunks where it arises, 05 F2.14 S2b.)
+/// `noAnswer`: empty and reasoning-only are the same failure; the model is told to write the answer.
 #[test]
 fn f6_2_s3_a_an_answer_with_nothing_after_the_reasoning_is_no_answer() {
     assert_eq!(llm_retry::no_answer(""), Some(llm_retry::NO_ANSWER));
@@ -38,9 +21,8 @@ fn f6_2_s3_a_an_answer_with_nothing_after_the_reasoning_is_no_answer() {
     );
 }
 
-/// `thinkAgain`: an EMPTY answer means the thinking budget was spent with no words, and the same question
-/// asked the same way answers it the same way, so the retry goes WITHOUT thinking. A model that wrote bad
-/// JSON is writing and getting it wrong — switching its reasoning off makes the next answer worse.
+/// `thinkAgain`: an empty answer means the thinking budget was spent, so the retry goes without thinking; bad JSON
+/// keeps it on (switching reasoning off would make the next answer worse).
 #[test]
 fn f6_2_s3_b_an_empty_answer_turns_thinking_off_for_the_retry_and_bad_json_keeps_it_on() {
     assert!(
@@ -61,10 +43,8 @@ fn f6_2_s3_b_an_empty_answer_turns_thinking_off_for_the_retry_and_bad_json_keeps
     );
 }
 
-/// `retryTurn`: the rejected answer goes back into the conversation so the model can see what it got wrong,
-/// followed by the correction in §3's words. An EMPTY answer is NOT echoed — some servers refuse a history
-/// holding a blank assistant turn — and with tools the correction arrives as a tool result, because a model
-/// mid-round expects its calls answered rather than a new instruction from the user.
+/// `retryTurn`: the rejected answer goes back, then §3's correction (a tool result with tools); an empty answer is
+/// not echoed, since some servers refuse a blank assistant turn.
 #[test]
 fn f6_2_s3_c_the_correction_goes_back_into_the_conversation_as_a_turn_or_a_tool_result() {
     let start = vec![Message {
@@ -122,9 +102,7 @@ fn f6_2_s3_c_the_correction_goes_back_into_the_conversation_as_a_turn_or_a_tool_
     );
 }
 
-/// The repair door's own contract, without a socket: one extra ask when the caller says the answer is
-/// unusable, none when it is fine, and never a third. The first request is dialled HERE because that is how the
-/// live flow works — `captions_ask` sends its own first round and hands the reply to [`ask_repair_after`].
+/// The repair door: one extra ask when the caller calls the answer unusable, none when it is fine, never a third.
 #[test]
 fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
     let log = std::cell::RefCell::new(Vec::new());
@@ -153,8 +131,7 @@ fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
             parts: vec![Part::Text("caption it".into())],
         }]
     };
-    // The flow's own first round, read exactly as a chat ask reads it. Its body is built the way the flow builds
-    // one — this door spends no request of its own before the answer reaches it.
+    // The flow's own first round: the door spends no request before the answer reaches it.
     let first_body = build(&messages(), true).expect("the first body");
     assert_eq!(dials.borrow()[0], (1, true), "the first ask thinks");
     let (first_type, first_raw) = dial(&first_body).expect("the first ask answered");
@@ -199,8 +176,7 @@ fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
         said[0]
     );
 
-    // A usable answer costs no extra request: the door refuses to spend one on a question already answered, and
-    // dials nothing further.
+    // A usable answer costs no extra request.
     let dials = std::cell::Cell::new(0usize);
     let good = llm_request::parse_reply(
         &serde_json::from_str::<serde_json::Value>(
@@ -234,5 +210,3 @@ fn f6_2_s3_c_the_repair_door_asks_once_more_and_never_a_third_time() {
         dials.get()
     );
 }
-
-// ---- S3 over the wire -------------------------------------------------------------------------

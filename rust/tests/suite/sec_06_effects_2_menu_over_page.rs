@@ -1,14 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview S2 — the Effect-menu SHOT is the page with the menu open over it.
-//
-// `spec/QUESTIONS.md`, §06 answer 3(b): "06-effect-menu is the Cut page with the '+ Effect' menu open under its
-// button, the toolbar and the tracks around it: the render shows the menu alone, stretched over the whole window.
-// The menu is a surface of its own, so the snapshot draws the window first and the open menu on top of it, where
-// it opens and at its own size; that is a fix in the snapshot." These checks pin each half of that sentence as a
-// NUMBER off the artifact or off the doors that place it:
-//   * the asked file is the WINDOW's shape, not the menu box's (a subject-stretched shot cannot be this);
-//   * the panel's painted size is its OWN measured size — compact, a fraction of the frame;
-//   * its top-left sits below the app's own ✚ Effect button's rect, clamped inside the window.
-// Nothing here re-derives a colour or a row list: the rows are proven by `sec_06_effects_2_staging.rs`.
+// §06-effects §2 S2 (§06 answer 3(b)): the Effect-menu shot is the Cut page with the menu open over it, in the
+// window's shape, the panel at its own compact size and placed under the ✚ Effect button.
 
 use std::path::PathBuf;
 
@@ -25,13 +16,10 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-/// One application, one activation: `gio` refuses a second `run_with_args` in a process, so every window-building
-/// check here is a step of ONE run (the same shape `sec_06_effects_2_staging.rs` uses).
+/// `gio` refuses a second `run_with_args` in a process, so every window-building check is a step of one run.
 static RAN_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Where the spec's picture puts the menu: a COMPACT popup, a fraction of the frame. `spec/img/06-effect-menu.png`
-/// is 1098 px wide at its scaled height and its panel covers ~175 px of that, i.e. under a fifth of the width;
-/// anything wider than this third of the window is the sheet the answer rejects.
+/// The spec's picture gives the panel under a fifth of the width; wider than a third is the rejected sheet.
 const MAX_PANEL_SHARE_OF_WIDTH: f64 = 1.0 / 3.0;
 const MAX_PANEL_SHARE_OF_HEIGHT: f64 = 2.0 / 3.0;
 
@@ -54,8 +42,6 @@ fn pixel_at(path: &std::path::Path, x: i32, y: i32) -> (u32, u32, u32) {
 fn paint_the_shot(app: &adw::Application) {
     let root = temp_root("shot");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
-    // The Cut page WITH material, as the spec's picture draws it (bands and thumbnail rows behind the menu),
-    // built through the same door `06-effect-menu` stages on.
     let seeded = naivepost::cut::Cut {
         segs: vec![naivepost::cut::Seg {
             s: 10.0,
@@ -66,17 +52,13 @@ fn paint_the_shot(app: &adw::Application) {
         ..Default::default()
     };
     let window = common::cut_page(app, &seeded);
-    // §1 sizes the window the way the snapshot does, so the ask the painter reads is a real one.
     window.set_default_size(
         naivepost::shell::WINDOW_MIN_W,
         naivepost::shell::WINDOW_MIN_H,
     );
     window.present();
-    // The page material the spec's picture shows AROUND the menu, staged through the same doors the snapshot
-    // bench's `06-effect-menu` arm uses: a session recording for the band, and one real extracted frame where the
-    // page lists them. Without these the assert below would be checking an empty plate that no screen ships.
-    // The frames must sit in the folder the preview lists them from — `set_snapshot_dir` names a PROJECT folder,
-    // so this is the temp root's own `session.naivepost`, exactly as `sec_05_cut_1_screen_screen.rs` plants one.
+    // The material around the menu, staged as the snapshot bench does: a session recording and one extracted
+    // frame in the folder `set_snapshot_dir` lists from.
     let session = naivepost::startup::session_dir(&root);
     std::fs::create_dir_all(&session).expect("the session folder exists");
     ui::set_session_recordings(&[naivepost::timeline::Recording {
@@ -89,20 +71,14 @@ fn paint_the_shot(app: &adw::Application) {
     ui::cut_picture::set_preview_camera_base("session-tape");
     ui::cut_picture::set_snapshot_dir(&session);
     let _ = ui::cut_picture::refresh(&window);
-    // Drive the frame clock until the layout has actually been PAINTED. A widget only gains a render node once GTK
-    // has drawn it, and under X with no compositor nothing paints unless something asks for frames — which is what
-    // `snapshot::run` gets from its own drain and what a bare `present()` + `settle()` does not. Without this the
-    // window answers "widget produced no render node" and the shot cannot be taken at all.
+    // Under X with no compositor nothing paints unless frames are asked for; without this there is no render node.
     common::wait_for_stable_layout(&window);
     settle();
-    // The staging door first: it pops the dropdown through the widget's own toggle, which is what gives the
-    // painter the app's popover to copy. Skipping it would paint a menu no press produced.
+    // Staging pops the dropdown through its own toggle, which gives the painter the app's popover to copy.
     let rows = snapshot_effect_menu::stage(&window);
     let out = root.join("06-effect-menu.png");
-    // The snapshot asks for the PNG at the window's size before taking it (`snapshot::run` → `set_shot_size`).
     snapshot_face::set_shot_size(window.width().max(1), window.height().max(1));
-    // The menu goes into a holder of its own, as the shot stages it, and is painted once GTK has drawn that
-    // holder: until then it has no render node to paint from.
+    // The menu has no render node to paint from until GTK has drawn its holder.
     let staged = snapshot_effect_menu::stage_open_over_window(&window)
         .expect("the menu stages in its holder");
     common::wait_for_stable_layout(&window);
@@ -131,10 +107,7 @@ fn paint_the_shot(app: &adw::Application) {
         },
     );
     let (entries, panel, at) = painted.expect("the menu paints over the page");
-    // (d) THE PAGE IS PAINTED BEHIND THE MENU, not blank: the preview shows a real frame. Measured off the
-    // ARTIFACT — inside the picture's own box the pixels are the staged frame's bands, not an empty white plate.
-    // `spec/QUESTIONS.md` answer 3(b) asks for "the toolbar and the tracks around it", and an earlier shot of this
-    // screen had a white preview and an empty lane behind a perfectly placed menu.
+    // (d) The page is painted behind the menu: inside the picture's box the pixels are the staged frame's bands.
     let picture = ui::find_source_widget(&window, "preview-picture")
         .expect("the Cut page drew the preview picture");
     let pbounds = picture
@@ -142,14 +115,11 @@ fn paint_the_shot(app: &adw::Application) {
         .expect("the picture has a box");
     let (px, py) = (
         (pbounds.x() + pbounds.width() / 2.0).round() as i32,
-        // The staged frame's MIDDLE band: the picture is fitted into the plate and letterboxed, so a sample at
-        // the box's own centre can land in the letterbox rather than on the frame.
+        // The middle band: the fitted picture is letterboxed, so the box's centre can be letterbox.
         (pbounds.y() + pbounds.height() / 2.0).round() as i32,
     );
     let centre = pixel_at(&out, px, py);
-    // Any of the staged frame's three bands counts as "a frame is on the panel": which one lands where depends on
-    // how the plate letterboxes it, and none of them is the empty plate's near-white. Asked of the doors that wrote
-    // the frame (`snapshot_face`'s band constants), not typed here.
+    // Any of the three staged bands counts; none is the empty plate's near-white.
     let off = |got: u32, want: f64| (got as f64 - want).abs() <= 12.0;
     let bands = [
         snapshot_face::BAND_SKY,
@@ -171,14 +141,13 @@ fn paint_the_shot(app: &adw::Application) {
     );
     let (file_w, file_h) = snapshot_face::png_size(&out);
     eprintln!("MENU shot file {file_w}x{file_h}, panel {panel:?} at {at:?}");
-    // (a) THE FILE IS THE PAGE: the asked PNG carries the window's shape, so the toolbar, ruler, bands and
-    // thumbnail rows the spec draws around the menu are in it. A menu-alone shot could not be this size.
+    // (a) The file is the page: the PNG has the window's shape.
     assert_eq!(
         (file_w, file_h),
         (window.width().max(1), window.height().max(1)),
         "the asked file must be the window shot with the menu over it, not the menu box on its own"
     );
-    // (b) AT ITS OWN SIZE: compact, never stretched over the frame.
+    // (b) At its own size: compact, never stretched over the frame.
     assert!(
         panel.0 as f64 <= file_w as f64 * MAX_PANEL_SHARE_OF_WIDTH,
         "the menu panel is {} px of a {file_w} px frame — the spec draws a compact popup, not a sheet",
@@ -189,7 +158,7 @@ fn paint_the_shot(app: &adw::Application) {
         "the menu panel is {} px of a {file_h} px frame",
         panel.1
     );
-    // (c) WHERE IT OPENS: below the app's own ✚ Effect button, inside the window.
+    // (c) Where it opens: below the ✚ Effect button, inside the window.
     let button =
         ui::find_source_widget(&window, "effect-button").expect("the Cut page drew effect-button");
     let bounds = button
@@ -238,9 +207,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_menu_shot_is_the_page_with_t
 
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s2_the_panel_is_placed_under_its_button() {
-    // The placement rule itself, as arithmetic a person can check against the picture: GTK points a menu's left
-    // edge at the button's CENTRE, and the panel's top sits one gap below the button — both clamped inside the
-    // window so a menu near an edge still lands wholly on screen.
+    // GTK points a menu's left edge at the button's centre, its top one gap below, both clamped inside the window.
     let (x, y) = (600.0_f32, 400.0_f32);
     let (bw, bh) = (120.0_f32, 34.0_f32);
     let (pw, ph) = (180_i32, 160_i32);
@@ -256,7 +223,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s2_the_panel_is_placed_under_its_bu
         "the menu hangs BELOW its button: y={placed_y}, button bottom {}",
         y + bh
     );
-    // Clamped: a button at the right edge cannot push the panel off the frame.
     assert!(
         snapshot_effect_menu::panel_x(1270.0, 40.0, pw, 1280) + pw as f32 <= 1280.0,
         "a menu by the right edge must stay inside the window"

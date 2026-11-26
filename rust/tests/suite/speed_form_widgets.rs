@@ -1,15 +1,5 @@
-// F3.3 Speed and stop by hand — the wire: a click on ⏩ Speed reaches `cut_speed`'s S1–S4 through real widgets,
-// the "Speed a – b" form draws its six fields in the spec's order, and its answers put ONE record on the cut that one
-// ↶ takes back.
-//
-// `naivepost::cut_speed` holds the rules (proven by tests/suite/cut_speed_stop.rs, which this file does not touch);
-// this proves the Cut page can actually reach them. Before F3.3's redo there was no `speed-form-*`, no
-// `press_speed_item` and no Apply button at all — the dropdown row fell through `press_effect_item` into the
-// generic `fx_record::record_into` path, so every rule in the module was unreachable from the UI. Every check
-// here fires a widget the way GTK does (`emit_by_name("clicked")`, `set_selected` → `notify::selected`) and
-// compares against the module rather than a retyped string, so a paraphrase or a dropped wire fails loudly.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+// F3.3 Speed and stop by hand — the wire: ⏩ Speed reaches `cut_speed`'s S1–S4 through real widgets, the form
+// draws its six fields in the spec's order, and its answers put one record on the cut that one ↶ takes back.
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -42,8 +32,7 @@ fn dropdown(window: &adw::ApplicationWindow, name: &str) -> gtk::DropDown {
         .unwrap_or_else(|_| panic!("`{name}` is a DropDown"))
 }
 
-/// The strings a dropdown offers, in order. `DropDown::model()` is an `Option<ListModel>`, so it is unwrapped
-/// here rather than at every call site.
+/// `DropDown::model()` is an `Option<ListModel>`, unwrapped here once.
 fn strings_of(drop: &gtk::DropDown) -> Vec<String> {
     let model = drop.model().expect("the dropdown has a model");
     let list = model
@@ -52,7 +41,6 @@ fn strings_of(drop: &gtk::DropDown) -> Vec<String> {
     strings(list.as_ref())
 }
 
-/// The strings a `StringList` holds, in order.
 fn strings(model: &glib::Object) -> Vec<String> {
     let list = model
         .downcast_ref::<gtk::StringList>()
@@ -68,7 +56,6 @@ fn strings(model: &glib::Object) -> Vec<String> {
         .collect()
 }
 
-/// This window's speed-form holder, and whether it is showing.
 fn form_holder(window: &adw::ApplicationWindow) -> gtk::Box {
     widget(window, &format!("speed-form-{}", Page::Cut.label()))
         .downcast::<gtk::Box>()
@@ -79,29 +66,27 @@ fn form_visible(window: &adw::ApplicationWindow) -> bool {
     form_holder(window).get_visible()
 }
 
-/// Mark a stretch on the ruler/selection ground — the same seam a drag leaves behind — so S1 has a band.
+/// The seam a drag on the ruler leaves behind, so S1 has a band.
 fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(window, Surface::SelectionBand, None, from, to);
     assert!(band.is_some(), "the band was drawn");
     settle();
 }
 
-/// Choose a dropdown row the way the toolkit delivers a popover pick: `set_selected` emits `notify::selected`,
-/// the signal a click inside the popover raises. Nothing here calls a rule directly.
+/// `set_selected` emits `notify::selected`, the signal a pick inside the popover raises.
 fn choose(window: &adw::ApplicationWindow, name: &str, index: usize) {
     dropdown(window, name).set_selected(index as u32);
     settle();
 }
 
 fn round(app: &adw::Application) {
-    // --- S1: a marked band opens the form AT ITS OWN SECONDS ----------------------------------
+    // S1: a marked band opens the form at its own seconds.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 10.0, 25.0);
         click(&window, "effect-item-speed");
         assert!(form_visible(&window), "a marked stretch opens the form");
-        // (t, dur) -- the module prints the END as t + dur, so the band's own pair goes in and the heading
-        // comes out reading 00:10 - 00:25 for a band from 10 s to 25 s.
+        // (t, dur): the module prints the end as t + dur, so 10 s to 25 s reads 00:10 - 00:25.
         assert_eq!(
             label_text(&window, "speed-heading"),
             speed::form_title(10.0, 15.0),
@@ -131,10 +116,9 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S1: only a line → a stop at the line, 2 s, 0.5 s fades -------------------------------
+    // S1: only a line gives a stop at the line, 2 s, 0.5 s fades.
     {
         let window = cut_page(app, &Cut::default());
-        // No band at all; just the red line somewhere that is not midnight.
         ui::note_place(true);
         ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 42.0 });
         click(&window, "effect-item-speed");
@@ -168,7 +152,7 @@ fn round(app: &adw::Application) {
             trim(speed::STOP_FADE_SECONDS),
             "...and faded OFF"
         );
-        // At the line, as a volume or a label at the line is (first rewrite: the form opened at 0:00).
+        // At the line, as a volume or a label at the line is.
         assert_eq!(
             ui::speed_form_open().map(|form| form.t),
             Some(42.0),
@@ -178,12 +162,10 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S1: neither band nor line → refusal, and NO form drawn --------------------------------
+    // S1: neither band nor line is refused, and no form drawn.
     {
         let window = cut_page(app, &Cut::default());
-        // A band under the floor is NOT a band -- it falls through to the line. With no line placed either,
-        // S1's refusal is the whole answer, and it must be answered BEFORE any form opens so a cancelled
-        // dialog can never cost the user a refusal.
+        // A band under the floor falls through to the line; with none, the refusal comes before any form opens.
         mark_band(&window, 10.0, 10.0 + MIN_MARKED_SECONDS / 4.0);
         ui::note_place(false);
         click(&window, "effect-item-speed");
@@ -202,7 +184,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S2: the six fields, in the order the spec reads them ---------------------------------
+    // S2: the six fields, in the order the spec reads them.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 4.0, 12.0);
@@ -214,7 +196,6 @@ fn round(app: &adw::Application) {
             .flatten()
             .filter_map(|c| c.downcast::<gtk::Widget>().ok())
             .collect();
-        // Which child holds each field, in tree order.
         let mut seen: Vec<String> = Vec::new();
         for row in &rows {
             for field in [
@@ -264,14 +245,14 @@ fn round(app: &adw::Application) {
                 .collect::<Vec<_>>(),
             "Sound offers §A.3's five answers in order"
         );
-        // The cost note is the arithmetic done for them, compared against the module for the SHOWN values.
+        // The cost note compared against the module for the shown values.
         let shown_snd = speed::sound_stored(speed::SOUND_CHOICES[0]);
         assert_eq!(
             label_text(&window, "speed-cost-note"),
             speed::cost_note(shown_snd, speed::DEFAULT_RATE, 8.0),
             "`speed-cost-note` equals `cost_note` for the rate and length actually on screen"
         );
-        // And a 1× answer really does produce the sentence, proving the note is live rather than blank CSS.
+        // A 1× answer produces the sentence, so the note is live rather than blank.
         choose(&window, "speed-field-sound", 2); // "1× to the effect's end"
         let live_snd = speed::sound_stored(speed::SOUND_CHOICES[2]);
         assert_eq!(live_snd, "own", "that row stores the own-clock answer");
@@ -279,7 +260,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S3: rate 0 applies a STOP, taking the length floor directly, never a rate -------------
+    // S3: rate 0 applies a stop, taking the length floor directly.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 30.0, 40.0);
@@ -310,7 +291,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S3: a thin stretch makes the RATE give way, never the marked seconds -------------------
+    // S3: a thin stretch makes the rate give way, never the marked seconds.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 3.0, 4.0);
@@ -343,7 +324,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- S4: the status names what it did, and one ↶ takes it back ------------------------------
+    // S4: the status names what it did, and one ↶ takes it back.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 60.0, 70.0);
@@ -367,7 +348,6 @@ fn round(app: &adw::Application) {
             "one ↶ took the speed back -- it went in through `record_edit`, not `seed_review_cut`"
         );
 
-        // The stop variant of the same sentence, through the same answer door.
         let window2 = cut_page(app, &Cut::default());
         ui::note_place(true);
         ui::set_line_position(&window2, naivepost::cut_line::LinePos { t: 12.0 });
@@ -385,9 +365,7 @@ fn round(app: &adw::Application) {
             speed::placed_status(&placed),
             "and its status is the stop's own line -- the '...stands still while the clock runs...' half"
         );
-        // The two branches really do say different things: a clock talks about the cut changing length, a
-        // still about the picture standing while the clock runs. Asserted between the two LIVE strings rather
-        // than against a hand-built record, which would prove nothing about what the page said.
+        // A clock talks about the cut changing length, a still about the picture standing; both live strings.
         let clock_line = speed::placed_status(&stored);
         let stop_line = status_text(&window2);
         assert!(
@@ -406,8 +384,7 @@ fn round(app: &adw::Application) {
         window2.close();
     }
 
-    // --- Esc closes a form nobody answered: nothing placed, the form gone, said -----------------
-    // (F3.8 S5, 2026-11-19: no Cancel button; an answered form keeps what it wrote and ↶ takes it back.)
+    // Esc closes a form nobody answered (F3.8 S5): nothing placed, the form gone, said.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 30.0, 40.0);
@@ -433,7 +410,6 @@ fn round(app: &adw::Application) {
     }
 }
 
-/// Trim a whole-number second the way the form prints it ("2", not "2.0").
 fn trim(seconds: f64) -> String {
     if (seconds - seconds.round()).abs() < 1e-9 {
         format!("{}", seconds.round() as i64)
@@ -444,9 +420,7 @@ fn trim(seconds: f64) -> String {
 
 #[test]
 fn f3_3_the_speed_form_is_wired_through_the_real_widgets() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds, or the press writes a stray `rust/session.naivepost/` into the repo.
     let root = std::env::temp_dir().join(format!("np-speed-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

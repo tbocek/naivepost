@@ -1,8 +1,5 @@
-//! F1.10's second look over a socket, one scenario per binary (the harness re-points process-wide env).
-//!
-//! The first answer takes the later saying out of AFTER ("the network goes", said already as "the network is" inside
-//! BEFORE); the join is asked once more with the reason, the second answer lands, and it is filed marked as a second
-//! look, so the next run applies it without asking anything.
+//! F1.10 second look over a socket: the join is asked once more with the reason, the second answer lands and is
+//! filed marked as a second look, so the next run applies it without asking.
 
 use crate::suite::join_live_harness as harness;
 
@@ -50,7 +47,6 @@ fn f1_10_s3_a_second_look_lands_and_is_filed() {
         "nothing refused: {lines:?}"
     );
 
-    // Filed marked: the next run applies it from the cache and asks nothing.
     let filed: Vec<String> = std::fs::read_dir(fixture.tree.dir().join("cache/llm/textedit"))
         .expect("the join's answer is filed")
         .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path()).ok())

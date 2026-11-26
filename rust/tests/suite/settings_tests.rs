@@ -1,13 +1,5 @@
-//! **F0.13 Tests** (spec/03-shell.md §5) — what the Settings dialog's Test buttons and "Test All"
-//! decide: a press reads what is TYPED, spins, then marks ✓/✗ with the verdict as its tooltip and
-//! mirrors the line into the main log as "settings: …", and each of the six kinds of test (LLM, LLM
-//! vision, ffmpeg, firefox, audio.cpp, sd.cpp) has its own pass rule.
-//!
-//! Nothing here talks to a server or runs a binary — [`naivepost::checks`] is handed what one
-//! answered and returns the verdict, which is what lets every rule be checked in a container with no
-//! servers on it.
-//!
-//! This item cites no `P.*` parameter and no `tool:*`.
+//! F0.13 Tests (03-shell §5): what the Settings dialog's Test buttons decide, for each of the six kinds of test.
+//! [`naivepost::checks`] is handed what a server answered, so nothing here talks to one.
 
 use naivepost::checks::{self, AUDIO_ROWS};
 use naivepost::services::{self, AudioModel};
@@ -20,8 +12,6 @@ fn model(id: &str, family: &str, task: &str) -> AudioModel {
     }
 }
 
-/// S1: the press reads the box, not the file — §5's "reads what is TYPED" — and spins before it has
-/// an answer to show.
 #[test]
 fn f0_13_s1_a_test_reads_what_is_typed_and_spins_before_it_answers() {
     let mut row = checks::TestRow::new("LLM");
@@ -39,11 +29,9 @@ fn f0_13_s1_a_test_reads_what_is_typed_and_spins_before_it_answers() {
 
     row.finish(Ok("qwen answered in 1.5 s: \"ok\"".to_string()));
     assert!(!matches!(row.phase, checks::Phase::Running));
-    // The badge the dialog paints from the phase is read off the widgets in `settings_widgets.rs`.
 }
 
-/// S1's other half: a failure is marked and its reason is both the tooltip and the log line, since ✗
-/// alone never says which of the reasons it is.
+/// ✗ alone never says which reason it is, so the reason is both the tooltip and the log line.
 #[test]
 fn f0_13_s2_a_failure_is_marked_and_its_verdict_is_the_tooltip() {
     let mut row = checks::TestRow::new("ffmpeg");
@@ -65,8 +53,7 @@ fn f0_13_s2_a_failure_is_marked_and_its_verdict_is_the_tooltip() {
     );
 }
 
-/// S2: the LLM test is one completion of sixteen tokens with thinking off, and its verdict is the
-/// answer plus the wait.
+/// S2: sixteen tokens with thinking off; the verdict is the answer plus the wait.
 #[test]
 fn f0_13_s3_the_llm_test_asks_for_one_completion_and_says_so() {
     assert_eq!(checks::LLM_TEST_SECONDS, 60);
@@ -87,14 +74,13 @@ fn f0_13_s3_the_llm_test_asks_for_one_completion_and_says_so() {
     );
 }
 
-/// S2: the vision test shows a generated 48×48 red square and passes only if the model saw red — a
-/// text-only model passes the text test and fails minutes into a run.
+/// A text-only model passes the text test and fails minutes into a run.
 #[test]
 fn f0_13_s4_the_vision_test_shows_a_red_square_and_only_passes_on_red() {
     assert_eq!(checks::VISION_TEST_SECONDS, 120);
 
     let png = checks::red_square_png();
-    // The size is in the IHDR body: bytes 16..20 of a PNG are the width, big-endian.
+    // Bytes 16..20 of a PNG are the width, big-endian.
     assert_eq!(
         &png[..8],
         b"\x89PNG\r\n\x1a\n",
@@ -107,14 +93,13 @@ fn f0_13_s4_the_vision_test_shows_a_red_square_and_only_passes_on_red() {
     assert!(checks::vision_verdict("Red.").is_ok());
     assert!(checks::vision_verdict("It is red").is_ok());
     let reason = checks::vision_verdict("blue").unwrap_err();
-    // §5's sentence: the model needs a vision model served with its mmproj/vision file.
     assert!(
         reason.contains("not seeing the image") && reason.contains("mmproj"),
         "{reason}"
     );
 }
 
-/// The ffmpeg listing §5's scan reads: one component per line, name in the second field.
+/// The listing §5's scan reads: one component per line, name in the second field.
 fn listing(with_rubberband: bool) -> String {
     let mut lines = "Filters:\n".to_string();
     for (name, present) in [
@@ -133,8 +118,7 @@ fn listing(with_rubberband: bool) -> String {
     lines
 }
 
-/// S2: ffmpeg is checked as one build that has what the steps ask for — the seven filters and four
-/// encoders §5 names, with a missing binary reported before a missing component.
+/// The seven filters and four encoders §5 names; a missing binary is reported before a missing component.
 #[test]
 fn f0_13_s6_ffmpeg_is_checked_as_one_build_that_has_what_the_steps_ask() {
     let encoders = "Encoders:\n V....D libx264\n V....D libx265\n A....D aac\n A....D libopus\n";
@@ -151,7 +135,6 @@ fn f0_13_s6_ffmpeg_is_checked_as_one_build_that_has_what_the_steps_ask() {
         "{full}"
     );
 
-    // A build missing two components names exactly those two and nothing else.
     let lacking = checks::ffmpeg_verdict(
         Some("/usr/bin/ffmpeg"),
         true,
@@ -169,8 +152,7 @@ fn f0_13_s6_ffmpeg_is_checked_as_one_build_that_has_what_the_steps_ask() {
         "{lacking}"
     );
 
-    // The diagnosis order: a missing binary and a missing ffprobe are both fixed outside this app, so
-    // neither is reported as a build option.
+    // A missing binary or ffprobe is fixed outside this app, so neither is reported as a build option.
     let absent = checks::ffmpeg_verdict(None, false, "", None, None).unwrap_err();
     assert!(absent.contains("PATH"), "{absent}");
     let no_probe =
@@ -180,20 +162,17 @@ fn f0_13_s6_ffmpeg_is_checked_as_one_build_that_has_what_the_steps_ask() {
         "{no_probe}"
     );
 
-    // A listing that was never read counts as nothing having been checked.
     assert_eq!(
         checks::ffmpeg_missing("", &["rubberband"]),
         vec!["rubberband"]
     );
 }
 
-/// S2: firefox "off" is a success — it is the box saying the model gets no search — while a live
-/// firefox has to be driven, not merely asked its version.
+/// "off" is the box saying the model gets no search.
 #[test]
 fn f0_13_s7_firefox_off_is_a_pass_and_a_live_firefox_has_to_be_driven() {
     let off = checks::firefox_verdict("off", None, None).expect("off is a choice, not a failure");
     assert!(off.contains("no web search"), "{off}");
-    // The box is read trimmed and case-insensitively: "Off " typed by hand means the same thing.
     assert!(checks::firefox_verdict("Off  ", None, None).is_ok());
 
     let driven = checks::firefox_verdict("/usr/bin/firefox", Some("Firefox 141.0\n"), Some(3))
@@ -212,8 +191,6 @@ fn f0_13_s7_firefox_off_is_a_pass_and_a_live_firefox_has_to_be_driven() {
     assert!(checks::firefox_verdict("/usr/bin/firefox", None, Some(1)).is_err());
 }
 
-/// S2: audio.cpp answers with its health and its catalogue, each model box checks its id against its
-/// task, and the aligner row passes when there is no aligner at all.
 #[test]
 fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
     let healthy = checks::audio_health_verdict(12, &[model("indextts2", "index_tts2", "clon")])
@@ -228,7 +205,6 @@ fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
         "healthy, but serving no models"
     );
 
-    // The four model boxes, one task each — the labels are what the dialog lists.
     assert_eq!(
         AUDIO_ROWS,
         [
@@ -251,7 +227,7 @@ fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
         }
     )
     .is_ok());
-    // A wrong task is the interesting failure: a catalogue entry copied from another model.
+    // A wrong task: a catalogue entry copied from another model.
     let wrong = checks::model_verdict(
         &catalogue,
         "whisper",
@@ -262,7 +238,7 @@ fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
     )
     .unwrap_err();
     assert!(wrong.contains("asr") && wrong.contains("clon"), "{wrong}");
-    // A blank declared task passes: many servers list an id with no task at all.
+    // Many servers list an id with no task at all.
     assert!(checks::model_verdict(
         &catalogue,
         "punc",
@@ -273,20 +249,18 @@ fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
     )
     .is_ok());
 
-    // No aligner is a working setup, not a failure: the joins fall back to the waveform.
+    // No aligner is a working setup: the joins fall back to the waveform.
     let none = checks::aligner_verdict("", &[]).expect("none is a success");
     assert!(
         none.contains("waveform") && none.contains("breath"),
         "{none}"
     );
 
-    // A configured id the server does not serve fails, naming what it does list.
     let missing = checks::aligner_verdict("qwen3-aligner", &[model("whisper", "whisper", "asr")])
         .unwrap_err();
     assert!(missing.contains("whisper"), "{missing}");
 
-    // Several aligners: the preferred one is named, and it is the same choice the run makes — a row
-    // that went green while the pipeline used something else would be worse than no row.
+    // The preferred one is named, the same choice the run makes.
     let several = [
         model("other-align", "x", "align"),
         model(services::ALIGN_PREFERENCE, "y", "align"),
@@ -299,8 +273,6 @@ fn f0_13_s8_audio_answers_with_its_health_its_catalogue_and_its_aligner() {
     );
 }
 
-/// S2: sd.cpp's capabilities say which weights are loaded, and a port that only answers `/v1/models`
-/// is called out as not sd-server.
 #[test]
 fn f0_13_s9_sd_cpp_is_called_out_when_the_port_is_only_openai_shaped() {
     let caps = checks::SdCaps {
@@ -327,10 +299,8 @@ fn f0_13_s9_sd_cpp_is_called_out_when_the_port_is_only_openai_shaped() {
     assert!(dark.contains("/sdcpp/v1/capabilities"), "{dark}");
 }
 
-/// S2: the weights are read out of the reply sd-server really sends: `model` is an OBJECT (name, path, stem),
-/// named by its stem, and `supported_modes` has to list `img_gen`. The body below is a live server's reply
-/// (2026-10-24), cut to the keys around the two this row reads. Read as a string, `model` failed to parse on
-/// every real server and the row said "names no weights" with the model loaded.
+/// `model` is an object (name, path, stem) named by its stem, and `supported_modes` must list `img_gen`; the body
+/// is a live server's reply cut to the keys around those two.
 #[test]
 fn f0_13_s9_sd_cpp_names_the_model_a_real_sd_server_reports() {
     let live = r#"{"current_mode":"img_gen","limits":{"max_batch_count":8,"max_height":4096},"loras":[],
@@ -344,13 +314,11 @@ fn f0_13_s9_sd_cpp_names_the_model_a_real_sd_server_reports() {
         "§5: the stem names the weights"
     );
 
-    // No stem: the file name.
     let named = checks::sd_caps(r#"{"model":{"name":"flux.gguf"}}"#).expect("parses");
     assert_eq!(named.weights, "flux.gguf");
-    // An older build reports no modes: not a broken one, so it still passes.
+    // An older build reports no modes: not a broken one.
     assert!(checks::sd_verdict(Ok(&named)).is_ok());
 
-    // A server that cannot draw images says so, naming what it does support.
     let video = checks::sd_caps(r#"{"model":{"stem":"wan2.2"},"supported_modes":["vid_gen"]}"#)
         .expect("parses");
     let refused = checks::sd_verdict(Ok(&video)).unwrap_err();
@@ -359,7 +327,6 @@ fn f0_13_s9_sd_cpp_names_the_model_a_real_sd_server_reports() {
         "{refused}"
     );
 
-    // Not capabilities at all: said so, not read as "no weights".
     let garbage = checks::sd_caps("<html>proxy error</html>").unwrap_err();
     assert!(garbage.contains("not sd.cpp capabilities"), "{garbage}");
 }

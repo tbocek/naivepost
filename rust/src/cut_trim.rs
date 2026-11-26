@@ -1,13 +1,9 @@
-//! F2.8 (Trim and move), `spec/05-cut.md` F2.8.
-//! The left button on a clip border drags it (an end stops at a scene's worth of length, the next clip and the recording's end; on release a landed-against neighbour merges). The right-drag slide is gone (2026-11-19): a recording is placed by its name and lined up by ▶ Prepare's sound sync.
-//! Shared §10 numbers are read from [`crate::cut_select`]: [`crate::cut_select::SNAP_PX`] (flush within 8 px), [`crate::cut_select::MIN_SECONDS`] (0.04 s counts as touching), [`crate::cut_select::MIN_SCENE_SECONDS`] (shortest scene a border may leave).
-//! No UI is wired here; the widget layer reports pixels and draws what these return.
+//! F2.8 Trim and move (`spec/05-cut.md`): clip-border drags, their walls and merges; no UI here.
 
 use crate::cut::Seg;
 use crate::cut_select::{MIN_SCENE_SECONDS, MIN_SECONDS, SNAP_PX};
 use crate::tools;
 
-/// F2.8 S1: how near a clip border the pointer must be for the left button to take it (`spec/inventory/cut.md` "Trim: edges within 6 px (own side first)"), the shortest of §10's grab reaches.
 pub const EDGE_GRAB_PX: f64 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +12,7 @@ pub enum Border {
     End,
 }
 
-/// F2.8 S1: the nearest clips before and after `segs[index]` BY POSITION on the timeline, not index. A segment overlapping this one (a card over it, or an edit mid-trim) bounds nothing, else a clip is fenced in by its own overlay.
+/// The nearest clips before and after `segs[index]` by timeline position; an overlapping segment bounds nothing.
 fn neighbours(segs: &[Seg], index: usize) -> (f64, f64) {
     let Some(held) = segs.get(index) else {
         return (f64::MIN, f64::MAX);
@@ -37,8 +33,7 @@ fn neighbours(segs: &[Seg], index: usize) -> (f64, f64) {
     (before, after)
 }
 
-/// F2.8 S1: where the dragged border may go: an end not below `start + 1 s` and not past the next clip's start or the recording's end; a start not above `end - 1 s` and not below the previous clip's end or the recording's start (the 1 s is `// P.policy.minSceneSeconds`, read from [`crate::cut_select`]).
-/// Clamped, never snapped: the border follows the pointer and stops at a wall (`39` stays `39` short of a clip at 40).
+/// Where the dragged border may go: within the 1 s scene minimum, the neighbours and the recording; never snapped.
 pub fn clamp_edge(
     segs: &[Seg],
     index: usize,
@@ -63,10 +58,9 @@ pub fn clamp_edge(
     }
 }
 
-/// F2.8 S1 ("picture scrubs live (throttled)"): least time between two scrub seeks, `spec/inventory/cut.md`'s "live scrub throttled 90 ms". No `P.*` id (precedent: `machine.jpegQuality`).
 pub const SCRUB_MS: u64 = 90;
 
-/// F2.8 S1: may this tick scrub the picture? Accurate seeks flush the pipeline, so at most every [`SCRUB_MS`]; `None` (not scrubbed yet) always does.
+/// At most every [`SCRUB_MS`] (accurate seeks flush the pipeline); `None` (not scrubbed yet) always scrubs.
 pub fn scrubs(last_ms: Option<u64>, now_ms: u64) -> bool {
     last_ms.is_none_or(|then| now_ms.saturating_sub(then) >= SCRUB_MS)
 }
@@ -80,12 +74,12 @@ pub fn trim_status(clip_no: usize, start: f64, end: f64) -> String {
     )
 }
 
-/// F2.8 S1: is this segment a card (spliced or overwriting, anything with `ins`)? [`Seg::is_insert`] alone would miss an overwriting card, and merging one would eat the clip it covers.
+/// Anything with `ins`: [`Seg::is_insert`] alone misses an overwriting card, and merging one eats the clip it covers.
 fn is_card(seg: &Seg) -> bool {
     !seg.ins.is_empty()
 }
 
-/// §7 (`Inserts are files: never trimmed`): a card has no edge to grab; trimming would edit a file, not the cut. The merge half is [`merge_pair`], which refuses a card partner.
+/// §7: a card has no edge to grab (inserts are files, never trimmed).
 pub fn trimmable(seg: &Seg) -> bool {
     !is_card(seg)
 }
@@ -122,7 +116,6 @@ fn join(segs: &mut Vec<Seg>, held: usize, other: usize) -> (usize, usize) {
     (held, 1)
 }
 
-/// F2.8 S1: what the merge says, with its own Undo sentence.
 pub fn joined_status(start: f64, end: f64) -> String {
     format!(
         "joined into one scene, {} \u{2013} {} ({}) \u{2014} \u{21b6} Undo puts the border back",
@@ -132,7 +125,7 @@ pub fn joined_status(start: f64, end: f64) -> String {
     )
 }
 
-/// F2.4 (a held clip nudged by the keys, `window_line_step`): where the scene's start lands when slid to `to`, length kept. Bounded by its recording and the nearest clips, then snapped flush to a bound within [`crate::cut_select::SNAP_PX`] pixels (the near one first). Pixels because the reach is the hand's. Footage and cards share one geometry.
+/// F2.4: the start slid to `to`, length kept, bounded, then snapped flush within [`crate::cut_select::SNAP_PX`].
 pub fn slide_scene(
     segs: &[Seg],
     index: usize,
@@ -158,14 +151,11 @@ pub fn slide_scene(
     to.clamp(lo, hi)
 }
 
-/// F2.8 S1: the tooltip saying a border is grabbable; the reach is [`EDGE_GRAB_PX`] (`// layout.edgeGrabPx`).
 pub const TRIM_TIP: &str = "press within 6 px of a clip border to drag that border";
 
-/// F2.8 S1: strip row heights in px: ruler on top, kept bar the rest, shared by painter and size request.
 pub const RULER_H: f64 = 16.0;
 pub const BAR_H: f64 = 32.0;
 
-/// F2.8 S1: where each clip border is drawn, px from the strip's origin. Shared with the press side so a grabbed border is the seen pixel. An insert has no borders (`spec/05-cut.md` rule 8).
 pub fn border_positions(boxes: &[Box_]) -> Vec<(f64, usize, Border)> {
     boxes
         .iter()
@@ -179,7 +169,6 @@ pub fn border_positions(boxes: &[Box_]) -> Vec<(f64, usize, Border)> {
         .collect()
 }
 
-/// F2.8 S1: which border of which box a press x takes, over the whole layout: [`grab_border`] on every box, nearest wins, inserts skipped.
 pub fn border_at(boxes: &[Box_], px: f64) -> Option<(usize, Border)> {
     let mut best: Option<(f64, usize, Border)> = None;
     for (edge, index, border) in border_positions(boxes) {
@@ -191,20 +180,15 @@ pub fn border_at(boxes: &[Box_], px: f64) -> Option<(usize, Border)> {
     best.map(|(_, index, border)| (index, border))
 }
 
-/// F2.8: one box on the placeholder strip: position and width in px, with the flags the painter needs (inserts are files, never trimmed, `spec/05-cut.md` rule 8) and `index` for `press_trim_border`-style seams.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Box_ {
     pub x: f64,
-    /// Width in px, never negative.
     pub w: f64,
     pub index: usize,
-    /// True for an insert, spliced or laid over ([`is_card`]): violet, outside every trim reach (rule 8). An
-    /// over-insert's own edges resize it instead (`ui::cut_insert_edge`, 2026-11-19); taken as a clip's, a drag
-    /// inward dropped the footage it uncovered from the cut.
+    /// An insert ([`is_card`]): outside every trim reach; an over-insert's edges resize it (`ui::cut_insert_edge`).
     pub insert: bool,
 }
 
-/// F2.8 S1: the boxes the kept-bar band draws, one per segment at `pps`, held here so a test and the press side share the mapping. Inserts come back flagged, not skipped.
 pub fn clip_boxes(segs: &[Seg], pps: f64) -> Vec<Box_> {
     segs.iter()
         .enumerate()
@@ -217,7 +201,7 @@ pub fn clip_boxes(segs: &[Seg], pps: f64) -> Vec<Box_> {
         .collect()
 }
 
-/// F2.8 S1: the ruler row: a tick every `every_seconds` up to `rec_end`, labelled as `spec/img/05-trim.png` prints them (`0:00`, `0:30`, `1:00`), without the tenth [`preview::clock`] carries. A non-positive span, zoom or spacing answers with no ticks.
+/// Labels read `0:30`, without the tenth; a non-positive span, zoom or spacing gives no ticks.
 pub fn ruler_ticks(rec_end: f64, pps: f64, every_seconds: f64) -> Vec<(f64, String)> {
     if rec_end <= 0.0 || pps <= 0.0 || every_seconds <= 0.0 {
         return Vec::new();

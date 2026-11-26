@@ -1,11 +1,5 @@
-//! §05-cut#1-screen — the form column's PINNED parts. `spec/inventory/cut.md` §A: "Form column: pinned
-//! heading (title + ✕ \"close this form — nothing is not already saved\"), a scroller holding either the
-//! idle rows or a form body, pinned footer for buttons". The rules are `ui::cut_form_frame`'s; this proves
-//! the widgets are really there and that a real click on the cross reaches the door that owns the open form.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared state
-//! (this window's insert slot and status line), so they run once inside a single `Application::run` and
-//! report through flags the test asserts on — the shape `tests/suite/cut_screen_toolbar_widgets.rs` uses.
+//! §05-cut#1-screen, the form column's pinned heading and footer (inventory §A), through real widgets: a click on
+//! the cross reaches the door that owns the open form. One `Application::run`.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -49,9 +43,7 @@ fn check_the_column_pins_a_heading_and_a_footer(app: &adw::Application) {
         common::find_named(&window, "cut-form-close").is_some(),
         "the heading carries the ✕ that closes it"
     );
-    // The eight idle readings live INSIDE the scroller, which is what makes them scrollable under a pinned
-    // heading rather than fixed to the column. A `ScrolledWindow` wraps its child in a viewport, so the
-    // walk goes up until it reaches the scroller itself.
+    // The idle readings live inside the scroller (wrapped in a viewport), so the walk goes up to it.
     let grid = common::find_named(&window, "cut-form").expect("the idle readings grid");
     let mut holder = grid.parent().expect("the grid sits inside something");
     while holder.widget_name() != "cut-form-scroller" {
@@ -69,7 +61,6 @@ fn check_the_column_pins_a_heading_and_a_footer(app: &adw::Application) {
             "no {name} readout under the scroller"
         );
     }
-    // Idle means no title and no buttons: the pinned parts exist but show nothing until a form opens.
     assert!(!heading.is_visible(), "an idle column shows no heading");
     assert!(!footer.is_visible(), "an idle column shows no footer");
     assert!(
@@ -79,8 +70,7 @@ fn check_the_column_pins_a_heading_and_a_footer(app: &adw::Application) {
     RAN_FRAME.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// S16: open the insert form through the program's own door, then press the cross the toolkit's way and
-/// assert the SAME state the logic test asserts — the insert slot empty and the form box hidden again.
+/// S16: the insert form opened through the program's door, the cross pressed: the slot empty, the form hidden.
 fn check_the_pinned_cross_closes_the_open_form(app: &adw::Application) {
     let window = cut_window(app);
     // The chooser seam the F2.12 wire tests use: what the native dialog's callback calls.
@@ -105,7 +95,7 @@ fn check_the_pinned_cross_closes_the_open_form(app: &adw::Application) {
         "edit Insert",
         "the heading says what the form stands on: the insert its choice placed"
     );
-    // The form is live (2026-11-19): it has no buttons, so the column pins no footer for it; its note ends it.
+    // The form is live: no buttons, so no footer.
     let column_footer =
         common::find_named(&window, "cut-form-footer").expect("the column pins a footer");
     assert!(
@@ -118,7 +108,6 @@ fn check_the_pinned_cross_closes_the_open_form(app: &adw::Application) {
         "the form ends with its note"
     );
 
-    // The cross, fired the way GTK fires a click.
     common::find_named(&window, "cut-form-close")
         .expect("the heading's ✕")
         .emit_by_name::<()>("clicked", &[]);

@@ -1,11 +1,7 @@
-//! §09 §4 (F6.3 S1): a streamed call's minute line counts what the stream carried, "N thinking, M reply", and
-//! quotes its tail. First rewrite: the reader told the watch only that bytes arrived, never what they were, so
-//! every heartbeat of every call read "nothing yet", minutes into a model's thinking.
-//!
-//! One scenario in its own binary: the heartbeat's length is read once per process from the environment.
+//! §09 §4 (F6.3 S1): a streamed call's minute line counts what the stream carried, "N thinking, M reply", and quotes
+//! its tail. Its own binary: the heartbeat's length is read once per process from the environment.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::io::Write;
 use std::time::Duration;
 
 use naivepost::layout::Tree;
@@ -14,26 +10,7 @@ use naivepost::services::{self, Endpoint, Kind, Server};
 
 /// A chat server that streams some thinking, goes quiet for longer than a heartbeat, then answers.
 fn slow_thinker() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("an address").port();
-    std::thread::spawn(move || {
-        let Ok((stream, _)) = listener.accept() else {
-            return;
-        };
-        let mut reader = BufReader::new(stream.try_clone().expect("a second handle"));
-        let mut length = 0usize;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                break;
-            }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut body = vec![0u8; length];
-        let _ = reader.read_exact(&mut body);
-        let mut out = stream;
+    crate::common::Fake::raw(|_, mut out| {
         let event = |delta: serde_json::Value, finish: Option<&str>| {
             format!(
                 "data: {}\n\n",
@@ -56,8 +33,8 @@ fn slow_thinker() -> String {
             out.write_all(event(serde_json::json!({"content": "done"}), Some("stop")).as_bytes());
         let _ = out.write_all(b"data: [DONE]\n\n");
         let _ = out.flush();
-    });
-    format!("http://127.0.0.1:{port}")
+    })
+    .url()
 }
 
 #[test]

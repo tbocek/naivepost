@@ -1,26 +1,21 @@
-//! The `06-lane` screen's second image: the effects lane painted on its OWN, at the size `spec/img/06-lane.png`
-//! is drawn (1240 x 200), rather than as a strip inside a full Cut-page window.
-//!
-//! A whole window clamps to ~790 px headless and buries the lane, so this paints the SAME scene the page paints (`cut_tracks::paint_at`, also used by
-//! `sec_06_effects_2_lane_rows_order.rs`) onto a cairo surface of the spec's shape; no widget is built. As for `snapshot_effect_menu`, the subject takes `<name>.png` and the window shot goes beside it as `<name>-page.png`.
+//! The `06-lane` screen's second image: the effects lane painted on its own at the spec's 1240 px width
+//! (a whole window clamps headless and buries the lane), by the page's own painter.
 
 use std::path::Path;
 
 use crate::cut::{Cut, Fx, Seg};
 use crate::layout;
 use crate::ui::cut_tracks::{self, Scene};
-/// The spec's own width for this image (`spec/img/06-lane.png` is 1240 x 200). The HEIGHT is the band's own rows (see [`write_png`]); forcing 200 px cut the picture row off.
+/// The spec image's width; the height is the band's own rows, so no picture row is cut off.
 const SHOT_W: i32 = 1240;
-/// Pixels per second the spec's lane is drawn at (ruler 0:00 to 5:00 across the width): the Cut page's `crate::ui::window::SELECT_SURFACE_PPS`, so the staging in `snapshot_effects::paint` lands in the same place.
+/// The Cut page's `SELECT_SURFACE_PPS`, so `snapshot_effects::paint`'s staging lands in the same place.
 pub const PPS: f64 = 4.0;
 
-/// Is this screen's SUBJECT the lane itself (§06-effects#2's first picture)? Then it takes `<name>.png` and the page goes beside it. Same shape as
-/// [`crate::snapshot_effect_menu::is_menu_subject`]: `snapshot::run` asks rather than matching a hardcoded list.
+/// The lane is the subject (§06-effects §2): it takes `<name>.png`, the page goes beside it.
 pub fn is_lane_subject(screen: &str) -> bool {
     screen == "06-lane"
 }
 
-/// The frames each recording can show, through the painter's own door ([`cut_tracks::band_height_for_window`] counts rows from the same tree). Empty when the page has no frame tree.
 fn frame_lists(scene: &Scene) -> Vec<(String, Vec<std::path::PathBuf>)> {
     scene
         .recordings
@@ -36,23 +31,18 @@ fn frame_lists(scene: &Scene) -> Vec<(String, Vec<std::path::PathBuf>)> {
         .collect()
 }
 
-/// Paint THIS window's track area (ruler down to the bottom of the last picture row and its wave strip) into `out`, by cropping the live page.
-///
-/// `spec/QUESTIONS.md` answer 3(a): the shot is the track area with the gutter at the left, ending where the track stack ends. A cairo surface from [`write_png`]
-/// cannot show the gutter's controls (`fold-all-button`, per-lane sound switches), which are WIDGETS in the page's render node; hence the crop.
-///
-/// The band's top edge and height come off the real rects (`track-layers`) and [`cut_tracks::band_height_for_window`], so the frame cannot stop inside a row. Returns the log sentence naming the box cut.
+/// The live page's track area (ruler to the last wave strip), gutter included: its controls are widgets a
+/// cairo surface cannot show (QUESTIONS 3(a)). Returns the log sentence naming the box.
 pub fn paint_track_area(window: &adw::ApplicationWindow, out: &Path) -> Result<String, String> {
     use adw::prelude::*;
     let layers = crate::ui::find_source_widget(window, "track-layers")
         .ok_or("the Cut page drew no track-layers overlay")?;
     let scene = crate::ui::cut_view::band_scene_for();
-    // The band's laid-out height from the SAME door the installed band paints from (frames included), so a row an edit added is counted even if GTK has not caught up.
+    // From the door the installed band paints from, so a row an edit added counts before GTK catches up.
     let tall = cut_tracks::band_height_for_window().max(1);
     let wide = layers.width().max(1);
     let (x, y) = crate::snapshot_face::widget_offset(window, &layers)?;
-    // The whole stack is PAINTED at its own row geometry, not cropped: a crop came out 132 px tall (no waveform strip) because GTK clips a `DrawingArea` to what the page was given,
-    // not what the band asks (`spec/QUESTIONS.md` §06 answer 3(a)). Same painter as the page's draw func.
+    // Painted at its own row geometry, not cropped: GTK clips a `DrawingArea` to what the page gave it.
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wide, tall)
         .map_err(|why| format!("the track-area surface: {why}"))?;
     {
@@ -67,7 +57,7 @@ pub fn paint_track_area(window: &adw::ApplicationWindow, out: &Path) -> Result<S
             cut_tracks::THUMB_DEFAULT_PX,
         );
     }
-    // The gutter's CONTROLS are widgets, so the page's own pixels for that column are blitted on top; the ink underneath comes from the same painter.
+    // The gutter's controls are widgets, so the page's pixels for that column go on top.
     let inked = tall.min(layers.height()).max(0);
     if inked > 0 {
         let full = crate::snapshot_face::render_surface(
@@ -87,7 +77,7 @@ pub fn paint_track_area(window: &adw::ApplicationWindow, out: &Path) -> Result<S
     surface
         .write_to_png(&mut file)
         .map_err(|why| format!("writing the track area: {why}"))?;
-    // How many frames the page's door could list, printed with the box: 0 means a wrong folder, a large number means too few cells drawn.
+    // 0 frames means a wrong folder; a large number means too few cells drawn.
     let listed = crate::ui::cut_picture::snapshot_frame_tree()
         .map(|tree| {
             scene
@@ -106,13 +96,12 @@ pub fn paint_track_area(window: &adw::ApplicationWindow, out: &Path) -> Result<S
     ))
 }
 
-/// The tree every file this shot reads and writes lives under; a test's temp root gets the same shape.
 pub fn staged_tree(dir: &Path) -> Result<layout::Tree, String> {
     layout::Tree::new(session_folder(dir))
 }
 
-/// The folder the program's doors resolve as the session for staged files. Two doors must agree: `Tree::new(dir)` when a caller hands over the session, and
-/// `startup::session_dir(current_dir())` for the wave strip's reader (`cut_trim_press::cached_peaks`). A bare temp root gets the `session.naivepost` shape inside it.
+/// Must agree with `startup::session_dir(current_dir())`, the wave strip's reader; a bare temp root gets the
+/// `session.naivepost` shape.
 fn session_folder(dir: &Path) -> std::path::PathBuf {
     let session_beside_launch =
         crate::startup::session_dir(&std::env::current_dir().unwrap_or_default());
@@ -129,21 +118,14 @@ fn session_folder(dir: &Path) -> std::path::PathBuf {
     dir.join("session.naivepost")
 }
 
-/// The tape length the lane shot paints, in seconds: the whole surface at [`PPS`].
 const TAPE_SECONDS: f64 = SHOT_W as f64 / PPS;
 
-/// Stage this take's loudness envelope into `cache/waves/<base>.wave` as the app does: write decoded mono audio where `wave_build::ensure` looks, then let it fold peaks and write the cache.
-/// `cut_trim_press::paint_row_wave` reads that cache back through `cached_peaks`; without it the strip is a flat baseline. Nothing here paints.
-///
-/// `cached_peaks` resolves the session from the CURRENT WORKING DIRECTORY (`startup::session_dir(current_dir())`), so a shot taken from a launch whose
-/// working copy is this project reads what is written here; elsewhere gets a flat strip.
-///
-/// The audio is the tone-burst wav `snapshot::write_silence_wav` produces (as `snapshot_narrate::stage_envelope`), at the rate the fold assumes.
+/// Decoded mono audio where `wave_build::ensure` looks, folded into `cache/waves/<base>.wave`. `cached_peaks`
+/// resolves the session from the working directory, so elsewhere the strip is flat.
 pub fn stage_envelope(dir: &Path, lane: &str) -> Result<(), String> {
     let tree = staged_tree(dir)?;
     let decoded = tree.voice16k_wav(lane);
     let rate = crate::transcribe::SAMPLE_RATE;
-    // The fold READS the decoded file, so it must exist first: `write_silence_wav` only writes an existing file.
     if let Some(parent) = decoded.parent() {
         std::fs::create_dir_all(parent).map_err(|why| format!("{}: {why}", parent.display()))?;
     }
@@ -156,8 +138,6 @@ pub fn stage_envelope(dir: &Path, lane: &str) -> Result<(), String> {
     crate::wave_build::ensure(&tree, lane, &decoded, &mut |_| {})
 }
 
-/// The cut `crate::ui::cut_tracks` paints for the shot: §2's list of what the lane shows (zoom, staying zoom, speed with rate and sound answer, text, volume, label),
-/// each wide enough at [`PPS`] for its mark and caption. The window shot seeds the same records (`snapshot_effects::paint`).
 pub fn staged_cut() -> Cut {
     Cut {
         segs: vec![Seg {

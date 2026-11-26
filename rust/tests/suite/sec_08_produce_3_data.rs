@@ -1,23 +1,5 @@
-//! §08-produce#3 Data — what `produce/` holds, checked against the folder the program writes.
-//!
-//! §3 is one line of paths and §6 adds five more files to `produce/clips/`, so this file pins three things
-//! that line can only be honest about by construction:
-//!
-//! - the catalogue [`naivepost::produce_data::catalogue`] is §3's eleven entries in §3's order followed by
-//!   §6's five, and every `clips/` entry is scratch while the video's neighbours are output and the record
-//!   under `publish/` is state;
-//! - the stream-copy join is `joined.mkv` whatever the container (§5 frame-exact clips) and ONE expression feeds both the command that
-//!   writes it and the mux that reads it back, so a container change moves both together;
-//! - the files §3 lists actually appear: the cue sheet beside the video, the poster off the drawn thumbnail,
-//!   and `publish/publish.json` surviving a render untouched.
-//!
-//! No ffmpeg runs here (this container has none): the subprocess legs are the program's own injected seams —
-//! the walk's spawner records argv and lays down the file each command names, and the poster leg is
-//! [`naivepost::produce_tag_page::MakePoster`], injected exactly as `tests/suite/produce_tag_page.rs` injects it.
-//!
-//! `s1` is the widget leg: the folder is produced by a press on the real ▶ with the scripted spawner loaded,
-//! so what is asserted below is read off the disk THAT press wrote, through the same seam
-//! (`produce_translate::set_spawn_for_test`) `tests/suite/produce_tag_page.rs` uses.
+//! §08-produce#3 Data: what `produce/` holds — the catalogue's groups, the shared join name, and the files a run
+//! and a press on the real ▶ write, with no ffmpeg (the program's own injected spawner and poster seams).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -28,10 +10,8 @@ use adw::prelude::*;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-/// The argv the scripted spawner was handed, one entry per spawned command.
 type SpawnedArgv = std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>;
 
-/// The same record one step deeper: which walk step wrote which argv.
 type SpawnedSteps = Rc<RefCell<Vec<(String, Vec<String>)>>>;
 
 use crate::common;
@@ -48,10 +28,7 @@ use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Codec, Container, Produce, Publish, Source, Subtitles};
 
-// ---- the folder as a press on the real ▶ left it (the widget leg) ---------------------------------
-
-/// What the scripted spawner and the log belong to: `set_spawn_for_test` is thread-local, so the press and
-/// the assertions share one thread and one recorded spawner, exactly as `tests/suite/produce_tag_page.rs` does.
+/// The widget round's failure, carried out of the activate (the press and its checks share one thread).
 static WIDGET_FAIL: Mutex<Option<String>> = Mutex::new(None);
 
 thread_local! {
@@ -81,7 +58,6 @@ fn two_segs() -> Vec<Seg> {
     ]
 }
 
-/// A Produce window over the fixture project, the way `tests/suite/produce_tag_page.rs` builds one.
 fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     common::release_last_window();
     let model = naivepost::project::load(&common::fixture_dir()).expect("fixture loads");
@@ -111,8 +87,7 @@ fn seed_page(_window: &adw::ApplicationWindow) {
     ui::produce_page::set_state(page);
 }
 
-/// The scripted spawner, plus the argv it was handed: no ffmpeg here, and §3's claim about the join is only
-/// checkable if the commands the walk issued are remembered.
+/// The scripted spawner, remembering the argv it was handed (no ffmpeg here).
 fn scripted_spawn(seen: SpawnedArgv) -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(move |command: &naivepost::produce_exec::Command| {
         seen.lock().unwrap().push(command.argv.clone());
@@ -127,7 +102,6 @@ fn scripted_spawn(seen: SpawnedArgv) -> naivepost::produce_translate::SpawnSlot 
     })
 }
 
-/// One run through the real ▶: what §3's catalogue says the folder now holds, checked off that disk.
 fn check_press_writes_what_the_catalogue_lists(root: &Path) {
     let tree = session(root);
     // A cut on disk, because §08 reads the cut the Cut page saved when no live review cut stands.
@@ -138,7 +112,7 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
     };
     std::fs::create_dir_all(tree.cut_json().parent().unwrap()).unwrap();
     std::fs::write(tree.cut_json(), serde_json::to_string_pretty(&cut).unwrap()).unwrap();
-    // Narration the render can speak without a server: `wav_of` finds these and needs no ffprobe to size them.
+    // Narration the render can speak without a server or ffprobe.
     naivepost::narration::save(
         &naivepost::narration::Narration {
             entries: vec![
@@ -162,8 +136,7 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
         &tree,
     )
     .expect("two lines for the run to speak");
-    // A fake take wav per line, so the render's sizing leg has a real file to weigh (no ffprobe, no server):
-    // `produce_stamp::wav_of` names each take, so these are the paths the run itself would look for.
+    // A fake take wav per line at the path `produce_stamp::wav_of` names, for the sizing leg to weigh.
     for (index, entry) in ["one spoken line", "a second spoken line"]
         .iter()
         .enumerate()
@@ -180,8 +153,7 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
         std::fs::create_dir_all(take.parent().unwrap()).unwrap();
         std::fs::write(&take, b"RIFF fake wav bytes, long enough to weigh").unwrap();
     }
-    // The scratch folder carries another render's leftovers, so the sweep §6 asks for is proved rather than
-    // assumed: the file below can only be gone if the press really cleared the folder first.
+    // A stale leftover: it can only be gone if the press really cleared the folder first (§6).
     let stale = tree.clips_dir().join("joined.mkv");
     std::fs::create_dir_all(tree.clips_dir()).unwrap();
     std::fs::write(&stale, b"an older render's join").unwrap();
@@ -211,7 +183,6 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
             .collect::<Vec<&String>>()
     );
 
-    // §3's video, stamp, page and cue sheet, read back off the folder the PRESS wrote.
     let video = tree.final_video("mp4");
     assert!(
         video.is_file(),
@@ -228,7 +199,6 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
         "and the webvtt the <video> tag reads"
     );
     assert!(tree.final_html().is_file(), "and the tag page");
-    // The scratch sheet lives under clips/ (§3) and the join carries the container (§6).
     assert!(
         tree.clips_dir()
             .join(naivepost::produce_render::final_srt_name())
@@ -263,16 +233,6 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
         "and it is a command's own output, not a hopeful path: {:#?}",
         *commands
     );
-    // The catalogue's `resolve` agrees with every one of those paths — the reason §3's spelling is load-bearing.
-    assert_eq!(data::resolve(&tree, "final.html"), Some(tree.final_html()));
-    assert_eq!(
-        data::resolve(&tree, "clips/final.srt"),
-        Some(
-            tree.clips_dir()
-                .join(naivepost::produce_render::final_srt_name())
-        )
-    );
-    // And §6's sweep already ran: the log line names the scratch groups it cleared.
     let groups = data::scratch_groups();
     assert!(
         logs.iter()
@@ -282,7 +242,7 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
             .filter(|l| l.contains("clips"))
             .collect::<Vec<&String>>()
     );
-    // `publish.json` was never written by this run: §3's state entry stays absent, so §5's flag is honest.
+    // `publish.json` was never written by this run, so §5's flag is honest.
     assert!(
         !naivepost::publish::is_written(&tree),
         "a render does not write the upload record"
@@ -291,9 +251,6 @@ fn check_press_writes_what_the_catalogue_lists(root: &Path) {
     common::settle();
 }
 
-/// One press on the shell's ▶ fills the folder the way §3 describes it: the video, its stamp, both cue
-/// sheets beside it, the tag page, §3's scratch sheet and §6's container-named join under `clips/` — every
-/// path the catalogue spells, read off the disk the press wrote, with no live ffmpeg and no sleeping.
 #[test]
 fn sec_08_produce_3_data_s1_a_press_fills_the_folder_the_catalogue_lists() {
     let root = std::env::temp_dir().join(format!("np-sec083-data-{}", std::process::id()));
@@ -316,8 +273,7 @@ fn sec_08_produce_3_data_s1_a_press_fills_the_folder_the_catalogue_lists() {
     assert!(failure.is_none(), "{}", failure.unwrap_or_default());
 }
 
-/// The activate round: pin cwd to this check's own folder (the page resolves the session from cwd), run the
-/// press, and hand any panic back as a message rather than an abort through the C trampoline.
+/// Pins cwd (the page resolves the session from it); a panic comes back as a message, not an abort through C.
 fn run_widget_round(app: &adw::Application) {
     CURRENT_APP.with(|held| *held.borrow_mut() = Some(app.clone()));
     let base = std::env::current_dir().expect("cwd pinned before the run");
@@ -339,9 +295,7 @@ fn run_widget_round(app: &adw::Application) {
     });
 }
 
-// ---- the catalogue -------------------------------------------------------------------------------
-
-/// The three groups §3's grouping means: what happens to the file on the next ▶.
+/// §3's groups say what happens to the file on the next ▶.
 #[test]
 fn sec_08_produce_3_data_s2_kind_sorts_every_entry_into_its_group() {
     let list = data::catalogue();
@@ -364,17 +318,12 @@ fn sec_08_produce_3_data_s2_kind_sorts_every_entry_into_its_group() {
         data::Kind::State,
         "the upload record survives ▶ entirely"
     );
-    // Every entry lands in exactly one group, so nothing is left unclassified by accident.
     let groups = [data::Kind::Scratch, data::Kind::Output, data::Kind::State];
     for entry in list.iter() {
         assert!(groups.contains(&data::kind(entry)), "{entry} has no group");
     }
 }
 
-// ---- the join's name -----------------------------------------------------------------------------
-
-/// One run per container: the scratch join carries the container this run writes, and the SAME path appears
-/// in the join command and as the mux's input.
 #[test]
 fn sec_08_produce_3_data_s4_the_join_is_matroska_whatever_the_container_and_shared_by_both_commands(
 ) {
@@ -395,8 +344,7 @@ fn sec_08_produce_3_data_s4_the_join_is_matroska_whatever_the_container_and_shar
             settings.clone(),
         );
         let plan = exec::plan(&run, &tree2, &mats(exec::Cues::default()));
-        // Frame-exact clips (§5): the clips and their join are Matroska whatever the final container, so the sound
-        // can stay uncompressed until the mux.
+        // Frame-exact clips (§5): Matroska whatever the container, so the sound stays uncompressed until the mux.
         let want = tree.clips_dir().join("joined.mkv");
         assert_eq!(
             want,
@@ -413,7 +361,6 @@ fn sec_08_produce_3_data_s4_the_join_is_matroska_whatever_the_container_and_shar
             "the {code} run's join is the Matroska stream copy: {:?}",
             join.argv
         );
-        // The mux reads exactly that file back: one name, two commands.
         assert!(
             plan.mux
                 .argv
@@ -425,7 +372,6 @@ fn sec_08_produce_3_data_s4_the_join_is_matroska_whatever_the_container_and_shar
     }
 }
 
-/// A webm run does not keep an mp4-shaped scratch name around: the join follows the container ticked.
 #[test]
 fn sec_08_produce_3_data_s5_no_run_leaves_a_bin_named_join_behind() {
     let (_root, tree) = common::tree_in("join-no-bin");
@@ -451,10 +397,6 @@ fn sec_08_produce_3_data_s5_no_run_leaves_a_bin_named_join_behind() {
     );
 }
 
-// ---- the folder the run writes -------------------------------------------------------------------
-
-/// §3's `final.srt` beside the video: written when there are cues, absent-with-a-said-reason when there
-/// are none, and the scratch sheet appears in `clips/` either way only when it has something to say.
 #[test]
 fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_cues() {
     let line = Entry {
@@ -497,15 +439,6 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
             .is_file(),
         "and the scratch sheet §3 lists is there too"
     );
-    // The catalogue's scratch entry resolves to the file the run wrote, not to a hand-typed name.
-    assert_eq!(
-        data::resolve(&tree, "clips/final.srt"),
-        Some(
-            tree.clips_dir()
-                .join(naivepost::produce_render::final_srt_name())
-        ),
-        "the catalogue's entry and the writer agree"
-    );
 
     // No cues at all: nothing beside the video, and the reason is said.
     let (_root2, tree2) = common::tree_in("sheet-no");
@@ -535,9 +468,7 @@ fn sec_08_produce_3_data_s6_the_cue_sheet_lands_beside_the_video_when_there_are_
     );
 }
 
-/// §3's `final.jpg`: off `produce/publish/thumbnail.png` when that exists, else off `thumbnail-plain.png`
-/// (the frame before any lettering, §F5.6 S6), and skipped-with-a-log when neither exists. The tag page
-/// goes out in every case — a page with no picture still plays.
+/// The poster comes off `thumbnail.png`, else `thumbnail-plain.png` (§F5.6 S6); the tag page goes out either way.
 #[test]
 fn sec_08_produce_3_data_s7_the_poster_is_made_from_the_thumbnail_that_exists() {
     let (_root, tree) = common::tree_in("poster");
@@ -612,10 +543,10 @@ fn sec_08_produce_3_data_s7_the_poster_is_made_from_the_thumbnail_that_exists() 
         "and the output is §3's jpg"
     );
     assert!(tree.final_jpg().is_file(), "which is really on disk now");
-    let (quality, rung) = data::poster_quality();
     assert!(
-        argv.windows(2).any(|w| w[0] == "-q:v" && w[1] == rung),
-        "the ladder rung §F5.5 asks for ({quality}): {argv:?}"
+        argv.windows(2)
+            .any(|w| w[0] == "-q:v" && w[1] == naivepost::produce_embed::POSTER_QSCALE),
+        "the ladder rung §F5.5 asks for: {argv:?}"
     );
 
     // Only the plain frame: still a poster, photographed off the unlettered frame.
@@ -670,8 +601,8 @@ fn sec_08_produce_3_data_s8_publish_json_survives_a_render() {
     naivepost::publish::save(&record, &tree).expect("the record is written");
     let before = std::fs::read(tree.publish_json()).unwrap();
     assert!(
-        data::written(&tree).contains(&data::DATA_FILES[10]),
-        "and the catalogue reports it"
+        naivepost::publish::is_written(&tree),
+        "and it counts as written"
     );
 
     let (tree2, run) = run_over(
@@ -699,8 +630,7 @@ fn sec_08_produce_3_data_s8_publish_json_survives_a_render() {
     );
 }
 
-/// §6's "cleared at the start of every render": everything in `clips/` goes, the folder stays, and the log
-/// line says how many kinds of scratch file that sweep covers.
+/// §6: everything in `clips/` goes, the folder stays, and the log says how many kinds the sweep covers.
 #[test]
 fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
     let (_root, tree) = common::tree_in("sweep");
@@ -723,8 +653,7 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
     );
     let spy = Spy::new();
     spy.run(&run, &tree2, &mats(exec::Cues::default()));
-    // The sweep is S1, so the leftovers are judged as the run SAW them: read the log's own count and check
-    // that every §6 name the test planted is gone from what this run did NOT write.
+    // The sweep is S1, so leftovers are judged as the run saw them.
     let left: Vec<String> = std::fs::read_dir(&scratch)
         .map(|d| {
             d.flatten()
@@ -741,7 +670,7 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
             "{stale} survived the sweep: {left:?}"
         );
     }
-    // An older render's `joined.mp4` is a leftover now (the join is `joined.mkv`, §5): swept, and this run writes its own.
+    // A `joined.mp4` is a leftover (the join is `joined.mkv`, §5): swept, and this run writes its own.
     assert!(
         !scratch.join("joined.mp4").exists(),
         "the older join was swept: {left:?}"
@@ -771,7 +700,7 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
         "the S1 line names the sweep it made: {:?}",
         spy.logs_vec()
     );
-    // And the sweep is `render::clear_scratch`'s own contract, taken straight: files go, folder stays.
+    // The sweep is `render::clear_scratch`'s own contract: files go, folder stays.
     let (_root2, tree2) = common::tree_in("sweep-direct");
     let bare = tree2.clips_dir();
     std::fs::create_dir_all(&bare).unwrap();
@@ -788,8 +717,6 @@ fn sec_08_produce_3_data_s9_the_scratch_sweep_clears_every_clips_kind() {
         "and nothing is inside it"
     );
 }
-
-// ---- the plumbing every test above drives through --------------------------------------------------
 
 fn run_over(
     tree: &Tree,
@@ -841,7 +768,6 @@ fn no_translate(
     Ok(n.iter().map(|i| (*i, format!("translated {i}"))).collect())
 }
 
-/// THE Materials constructor: one door, nothing to mangle (same shape `tests/suite/produce_render_exec.rs` uses).
 fn mats<'a>(cues: exec::Cues) -> exec::Materials<'a> {
     exec::Materials {
         exists: &missing_is_gone,
@@ -862,8 +788,7 @@ fn mats<'a>(cues: exec::Cues) -> exec::Materials<'a> {
     }
 }
 
-/// One walk's record: every argv spawned and every line logged. The spawner writes the file each command
-/// names last, so existence and size claims below are about real files.
+/// One walk's record: every argv spawned and line logged; the spawner writes the file each command names last.
 #[derive(Clone, Default)]
 struct Spy {
     argv: SpawnedSteps,

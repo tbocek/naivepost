@@ -1,4 +1,5 @@
-//! The page, `publish.json` and the project's record agree on the thumbnail, and a call's answer is only what it changed.
+//! The page, `publish.json` and the project's record agree on the thumbnail, and a call's answer is only
+//! what it changed.
 
 use naivepost::layout::Tree;
 use naivepost::produce_upload_call::Collected;

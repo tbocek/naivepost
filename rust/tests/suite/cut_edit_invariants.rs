@@ -1,19 +1,12 @@
 //! What an edit may never do: bring back removed footage, lose a scene to a join the hand did not make, or walk
 //! past the edits Revert promises to bring back.
 
+use crate::common::seg;
 use naivepost::cut::{Cut, History, Seg};
 use naivepost::cut_play::cut_time;
 use naivepost::cut_select::{Scope, Selection, ANY_ROW};
 use naivepost::cut_trim::{merge_at_border, Border};
 use naivepost::cut_verbs::{add, Outcome};
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn spans(segs: &[Seg]) -> Vec<(f64, f64)> {
     segs.iter().map(|seg| (seg.s, seg.e)).collect()

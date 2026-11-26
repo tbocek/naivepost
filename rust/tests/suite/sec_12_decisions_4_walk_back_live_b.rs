@@ -1,8 +1,5 @@
-//! §12-decisions.md §4 / S3, the WIRE half: a real click on the Cut page's ▶ in the words mode leaves the
-//! page holding the WALKED cut, with the walk-back's own line in the log the person reads.
-//!
-//! A separate binary from `sec_12_decisions_4_walk_back_live.rs` because libadwaita initialises only inside
-//! the one `run_with_args` a process gets; both include the same fixture module.
+//! §12-decisions §4 S3, the wire half: a real click on the Cut page's ▶ in the words mode leaves the page holding
+//! the walked cut, with the walk-back's line in the log. Its own binary: libadwaita initialises once per process.
 
 use adw::prelude::*;
 use naivepost::project::Origin;
@@ -16,9 +13,6 @@ use common::settle;
 use crate::suite::_sec_12_walk_back_fixture as walk_fixture;
 use walk_fixture::{base_cut, publish_tape, words_fixture};
 
-/// Entry 4 / S3, the WIRE: a real click on the Cut page's ▶ in the words mode, and the page left holding
-/// the walked cut with the walk's own line in the log. One scenario per binary (libadwaita initialises only
-/// inside the one `run_with_args` per process), the arrangement `tests/suite/f2_14_press_words.rs` uses.
 #[test]
 fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s3_the_cut_page_press_reaches_the_walk_back(
 ) {
@@ -62,7 +56,6 @@ fn round(app: &adw::Application) {
     settle();
     publish_tape();
 
-    // THE CLICK. Everything after it is what the page was left with.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
@@ -78,8 +71,7 @@ fn round(app: &adw::Application) {
         base.segs,
         on_screen.segs
     );
-    // The state the logic test checks, reached through the button: the walk's line is in the log the person
-    // reads, beside §S2a's own sentence.
+    // The walk's line sits beside §S2a's own sentence.
     let logs = ui::window_logs();
     assert!(
         logs.iter()
@@ -91,8 +83,7 @@ fn round(app: &adw::Application) {
             .any(|line| line.contains("walk-back:") && line.contains("edge(s) moved")),
         "the walk-back said what it did on this press: {logs:?}"
     );
-    // Fewer stretches than `words_cut` produced means the hole really was closed on the page, not just in
-    // the arithmetic: one scene covers what used to be two with a spoken gap between them.
+    // Fewer stretches than `words_cut` produced: the hole was closed on the page, not just in the arithmetic.
     assert!(
         on_screen.segs.len() < 3,
         "the spoken hole is gone from the page: {:?}",

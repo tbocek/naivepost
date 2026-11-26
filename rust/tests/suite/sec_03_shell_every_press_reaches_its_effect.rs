@@ -1,42 +1,16 @@
-//! §03-shell and §04-prepare, every press through its REAL widget to its real effect: the controls the button
-//! inventory found tested only below the widget, or not at all. One window round (one GTK main loop per test
-//! process), each check named after the item it proves:
-//!
-//! - §4 the 🎥 footage toggle, clicked: the session's flag and the status line follow, and a second click undoes it;
-//! - §4 the track menu's ticks on a file with two audio streams: one out, the face counts it; the last one cannot
-//!   come out and springs back with the reason;
-//! - F0.12 S2 an added file is always copied into the project's sources/ (the "copy into project" tick is gone);
-//! - F0.14 S4 a profile's choice dropdown and its choice+ picks (named, so they can be pressed) store their value;
-//! - §1/§7 a log line naming a path opens on a CLICK, through the real opener (the first rewrite opened links from
-//!   Enter alone);
-//! - §5 closing the Settings dialog leaves it open no more (the first rewrite never took it off its list);
-//! - F0.8 S3 New's question: Cancel changes nothing, Start new… puts up the naming sheet.
+//! §03-shell and §04-prepare: every press through its real widget to its real effect, in one window round (one
+//! GTK main loop per process), each check named after the item it proves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::common;
+use crate::common::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::project::{Project, Source};
 use naivepost::ui;
 
-/// Walk down from `node` for the widget named `name`.
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
-
-/// The widget named `name` in `window`, as `W`.
 fn named<W: IsA<gtk::Widget>>(window: &impl IsA<gtk::Widget>, name: &str) -> W {
     find_in(window.upcast_ref(), name)
         .unwrap_or_else(|| panic!("no widget named {name}"))
@@ -44,7 +18,6 @@ fn named<W: IsA<gtk::Widget>>(window: &impl IsA<gtk::Widget>, name: &str) -> W {
         .unwrap_or_else(|_| panic!("{name} is not the widget kind asked for"))
 }
 
-/// Turn the main loop until `done`, or `wait` passes.
 fn turn_until(wait: Duration, done: impl Fn() -> bool) -> bool {
     let until = Instant::now() + wait;
     let context = glib::MainContext::default();
@@ -127,7 +100,7 @@ fn check_tracks(window: &adw::ApplicationWindow) {
         "the two-stream row grows its track menu once its probe lands"
     );
     let menu: gtk::MenuButton = named(window, "track-0");
-    // 01 §2: a row that lists no tracks hears its first stream alone (the first rewrite drew it "0/2").
+    // 01 §2: a row that lists no tracks hears its first stream alone.
     assert_eq!(
         menu.label().as_deref(),
         Some("1/2"),
@@ -303,7 +276,6 @@ fn check_settings_close(window: &adw::ApplicationWindow) {
     assert!(!ui::dialog_open(window), "closed is not open");
 }
 
-/// The visible message dialog asking `question`, if one is up.
 fn asking(question: &str) -> Option<adw::MessageDialog> {
     gtk::Window::list_toplevels()
         .into_iter()

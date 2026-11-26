@@ -21,7 +21,6 @@ pub(crate) fn apply(
     status: &gtk::Label,
     shell: &Rc<RefCell<Shell>>,
 ) {
-    // S1: one line per dropped row, named by the stored path the row shows.
     for line in &found.logs {
         window::log_line(line);
     }
@@ -30,9 +29,8 @@ pub(crate) fn apply(
         crate::project_autosave::write_session_now(&session.borrow(), dir);
     }
 
-    // §1's third case, and the ONLY thing the lock question gates: a page whose prerequisites vanished
-    // while it was open goes back to Prepare in silence (F0.1 S2's bounce is only for a click). The
-    // refresh below is NOT behind this test -- a normal press with nothing vanishing still refreshes.
+    // §1's third case: a page whose prerequisites vanished goes back to Prepare in silence (F0.1 S2's bounce is
+    // only for a click). The refresh below is not behind this test.
     if crate::shell::lock(shell.borrow().page, scanned).is_some() {
         let (scan_tree, cut, mut narration) = window::session_reads();
         if let Some(held) = window::held_narration() {
@@ -47,9 +45,7 @@ pub(crate) fn apply(
             &cut.segs,
             &mut narration.entries,
         );
-        // The stack shows the page, so the shell's answer has to reach it or the window keeps drawing the
-        // page that just lost its base. The guard is GTK's own re-entrancy latch, the one `wire_switching`
-        // uses for a bounce.
+        // The stack must show the shell's answer; the latch is GTK's re-entrancy guard `wire_switching` uses.
         let latch = window::switch_latch();
         if let Some(stack) = window::view_stack(&window::main_window()) {
             if let Some(latch) = latch.as_ref() {
@@ -63,8 +59,7 @@ pub(crate) fn apply(
         window::paint_tabs_for(&window::main_window(), scanned);
     }
 
-    // S2: "refresh every tab's readouts · Cut rebuilds · Narrate re-reads its file", driven by what the
-    // scan actually re-read rather than by whether a page happened to become locked.
+    // S2, driven by what the scan re-read rather than by whether a page became locked.
     for step in &found.refreshed {
         match step {
             Refreshed::Readouts => {
@@ -84,14 +79,13 @@ pub(crate) fn apply(
                 if let Some(held) = window::held_narration() {
                     *held.borrow_mut() = lines.clone();
                 }
-                // The page draws its rows from its OWN published state, not from the holder above, so
-                // re-seeding the holder alone leaves lines whose recording is gone sitting on screen.
+                // The page draws its rows from its own published state, not the holder above.
                 crate::ui::narrate_page::publish_lines(lines.entries.clone());
                 crate::ui::narrate_page::refresh(&main);
             }
         }
     }
 
-    // S3, last: said whatever the scan found, including a scan that dropped nothing.
+    // S3, last: said whatever the scan found, including nothing dropped.
     status.set_text(found.status);
 }

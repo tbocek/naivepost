@@ -1,10 +1,5 @@
-//! §4's key tail: `<emotion or 8-float vector>`. A weighted tag is worth its eight floats — the same
-//! mapping that decides what the engine is sent (`narrate_tts::options`) — so a moved named-tag→vector
-//! recipe moves a take's identity instead of serving an old performance under a new intent. A bare tag
-//! has no vector and keeps naming itself, which is the "deliberately stable across versions" half.
-//!
-//! The wire check drives the Narrate row's ▶ over a fake audio.cpp on a loopback port, in the shape
-//! `tests/suite/speak_tts_wire_widgets.rs` uses: one scenario per binary, because cwd and XDG are process-wide.
+//! §4's key tail: a weighted tag keys its take by its eight-float vector, a bare tag by itself (stable across
+//! versions). The wire check runs one scenario per binary: cwd and XDG are process-wide.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,7 +18,7 @@ use common::{
 };
 
 use crate::suite::speak_tts_wire_harness as harness;
-use harness::{wav_bytes, FakeAudio, Script};
+use harness::{fake_audio, wav_bytes, Script};
 
 fn entry(emotion: &str) -> Entry {
     Entry {
@@ -37,19 +32,16 @@ fn entry(emotion: &str) -> Entry {
     }
 }
 
-/// S1: a weighted tag keys its take by the vector it resolves to, not by the words that spelled it.
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_s1_a_weighted_tag_keys_its_take_as_the_vector() {
     let angry = entry("angry=1");
-    // `angry` is axis 1 of the eight (narrate_tts::base), at full weight. The empty voice adds nothing
-    // (§4's `[voiceKey|]` is the OTHER voices' salt), so this is `25e0.85|text|vector`.
+    // `angry` is axis 1 at full weight; the empty voice adds no salt, so this is `25e0.85|text|vector`.
     assert_eq!(
         narration::key_for(&angry, None),
         "25e0.85|We start with \u{2026}|0,1,0,0,0,0,0,0",
         "the vector stands where the tag used to"
     );
-    // And the bare-tag spelling is now a DIFFERENT name for the same words — which is the whole point:
-    // the program never builds that one any more.
+    // The bare-tag spelling is now a different name, one the program never builds any more.
     assert_ne!(
         narration::key_for(&angry, None),
         narration::tts_key(&angry, None, None),
@@ -69,7 +61,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_s1_a_weighted_tag_keys_its_ta
     );
 }
 
-/// S2: an unmoved bare tag names the take it always named — §4's stability across versions.
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_s2_a_bare_tag_still_keys_as_the_tag() {
     let calm = entry("calm");
@@ -87,7 +78,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_s2_a_bare_tag_still_keys_as_t
         narration::key_for(&entry("furious"), None),
         "25e0.85|We start with \u{2026}|furious"
     );
-    // No emotion at all adds nothing beyond the empty field, and `own` still adds nothing either.
     assert_eq!(
         narration::key_for(&entry(""), None),
         "25e0.85|We start with \u{2026}|"
@@ -98,7 +88,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_s2_a_bare_tag_still_keys_as_t
     );
 }
 
-/// S3: three performances of one line get three names, which is what lets a moved recipe take effect.
 #[test]
 fn sec_01_project_and_files_4_narratenarrationjson_s3_a_recipe_move_names_a_different_take() {
     let angry = entry("angry=1");
@@ -109,7 +98,6 @@ fn sec_01_project_and_files_4_narratenarrationjson_s3_a_recipe_move_names_a_diff
     assert_ne!(full, half, "a stronger blend is a different performance");
     assert_ne!(half, spelled, "and neither is the bare tag");
     assert_ne!(full, spelled);
-    // Each names its own file and its own seed: nothing collides.
     for key in [&full, &half, &spelled] {
         assert_eq!(narration::tts_file(key).len(), 16, "{key}");
     }
@@ -125,7 +113,7 @@ fn sec_01_project_and_files_4_narratenarrationjson_s3_a_recipe_move_names_a_diff
     assert_eq!(seeds.len(), 3, "three keys, three seeds");
 }
 
-/// S4 — THE WIRE: the row's ▶ lands the take under the vector name, not the tag name.
+/// S4, the wire: the row's ▶ lands the take under the vector name, not the tag name.
 static RAN_VECTOR_WIRE: AtomicBool = AtomicBool::new(false);
 
 fn session_tree() -> Tree {
@@ -144,7 +132,7 @@ fn run_round(app: &adw::Application) {
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
     }
 
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     let paths = settings::from_environment().expect("settings folder from the pinned env");
     let mut conf = Conf::default();
     conf.audio_server = audio.url();
@@ -173,7 +161,6 @@ fn run_round(app: &adw::Application) {
         .expect("narrate/ made");
     std::fs::write(&reference, b"RIFF fake voice reference").expect("reference written");
 
-    // A WEIGHTED tag: this is the case where the key's emotion field is a vector.
     let line = Entry {
         s: 0.0,
         e: 10.0,
@@ -254,17 +241,15 @@ fn run_round(app: &adw::Application) {
     );
     // And the request that went out carried the same vector, so name and performance agree.
     let speech = audio
-        .drain()
+        .rest()
         .into_iter()
         .find(|seen| seen.path == "/v1/audio/speech")
         .expect("the speech call went out");
-    let body: serde_json::Value =
-        serde_json::from_str(&speech.body_text()).expect("a JSON body went out");
+    let body: serde_json::Value = serde_json::from_str(&speech.body).expect("a JSON body went out");
     assert_eq!(
-        body["options"]["emotion_vector"],
-        "0,1,0,0,0,0,0,0",
+        body["options"]["emotion_vector"], "0,1,0,0,0,0,0,0",
         "the engine was sent the vector the file is named for: {}",
-        speech.body_text()
+        speech.body
     );
 
     RAN_VECTOR_WIRE.store(true, Ordering::SeqCst);

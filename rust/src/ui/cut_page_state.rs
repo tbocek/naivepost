@@ -6,93 +6,66 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
-/// One list per window, newest window last.
 type PerWindow<T> = RefCell<Vec<Rc<RefCell<Vec<T>>>>>;
 /// A stop's still: the frame file, its change time and its decoded surface.
 type Still = (PathBuf, Option<SystemTime>, Option<cairo::ImageSurface>);
-/// A file's cached reading, keyed by path and stamped with the file's change time.
 type ByFile<T> = RefCell<HashMap<PathBuf, (SystemTime, T)>>;
 
 pub(crate) struct CutPage {
     pub(crate) whole:
         std::cell::RefCell<Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>>,
-    /// A press on the middle of an effect's bar on the band (F3.8 S1/S2): a click until it travels, then a move.
     pub(crate) band_press_drags: std::cell::RefCell<Option<crate::ui::cut_band_press::BarDrag>>,
-    /// Is a bar drag in flight, so the whole gesture costs ONE history entry?
+    /// A bar drag in flight: the whole gesture costs ONE history entry.
     pub(crate) in_flight: std::cell::Cell<bool>,
-    /// Has this drag already spent its single Undo step?
     pub(crate) history_spent: std::cell::Cell<bool>,
     pub(crate) left: std::cell::RefCell<Option<crate::ui::cut_band_trim::BorderDrag>>,
-    /// An over-insert's edge in hand (F2.12 S5, 2026-11-19): the drag resizes the insert, the footage following.
+    /// An over-insert's edge in hand (F2.12 S5): the drag resizes the insert, the footage following.
     pub(crate) insert_edge: std::cell::RefCell<Option<crate::ui::cut_insert_edge::InsertEdge>>,
-    /// An effect bar's end in hand on the band's effects lane (F3.8, 2026-11-20): the drag resizes the effect.
+    /// An effect bar's end in hand on the band's effects lane (F3.8).
     pub(crate) effect_edge: std::cell::RefCell<Option<crate::ui::cut_effect_edge::EffectEdge>>,
-    /// The thumbnail-size grip in hand (§1 badge 2): how many rows sit above the edge taken, and the height the
-    /// thumbnails had at the press.
+    /// Thumbnail-size grip in hand: rows above the edge taken, and the thumbnail height at the press.
     pub(crate) grip: std::cell::Cell<Option<(usize, u32)>>,
-    /// A drag on the line above the sound strip: the strip's height at the press.
+    /// The sound strip's height at the press of its grip.
     pub(crate) wave_grip: std::cell::Cell<Option<f64>>,
-    /// The pointer the band last asked for: set only when it changes, since asking the display for a pointer
-    /// it already shows at every motion event is a round trip for nothing.
+    /// The pointer the band last asked for: set only on change, to save a display round trip per motion.
     pub(crate) shown: std::cell::Cell<Option<&'static str>>,
-    /// The band's left-button drag, kept so a test can fire the grip and the border drags the way GTK does.
     pub(crate) left_gesture: std::cell::RefCell<Option<gtk4::GestureDrag>>,
-    /// The band's right-click (§06 §2 Badges: an effect badge's removal).
     pub(crate) right_gesture: std::cell::RefCell<Option<gtk4::GestureClick>>,
-    /// The band's pointer follower (the cursor, the hovered mark's ring and tooltip).
     pub(crate) band_motion: std::cell::RefCell<Option<gtk4::EventControllerMotion>>,
     pub(crate) cam_watches:
         std::cell::RefCell<Vec<std::rc::Rc<std::cell::RefCell<crate::cut_cam::Watch>>>>,
-    /// The watched-row frame's CSS, installed on the first refresh that needs it and never again.
     pub(crate) watched_css_loaded: std::cell::Cell<bool>,
     pub(crate) camera_refresh: std::cell::Cell<bool>,
-    /// The hold gesture of the band built most recently, for a test; [`wire`] attaches and forgets it.
     pub(crate) card_hold_clicks: std::cell::RefCell<Option<gtk4::GestureClick>>,
-    /// Frame folders the snapshot bench names, because its folder is a fixture and not an open project. Same
-    /// reason `cut_picture` carries a snapshot dir: a headless render has no window with a root, and a card's
-    /// frames still have to go somewhere beside the session they were made for.
     pub(crate) snapshot_cards_dir: std::cell::RefCell<Option<std::path::PathBuf>>,
-    /// Each recording file's cache folder, worked out once per process (its path, size and mtime).
     pub(crate) folders: std::cell::RefCell<
         std::collections::HashMap<std::path::PathBuf, Option<std::path::PathBuf>>,
     >,
-    /// Pictures known to be on disk, so a draw does not ask the file system again.
     pub(crate) present: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
-    /// Asked and not landed: a repaint does not ask again.
     pub(crate) film_cache_asked: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
-    /// Seconds ffmpeg could not cut (past the end, an unreadable file): asked once, then left to the fallback.
     pub(crate) failed: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
     pub(crate) queue: std::cell::RefCell<Option<crate::ui::cut_film_cache::Queue>>,
-    /// F2.11: one recording list per window, newest last like [`REVIEW_CUTS`].
     pub(crate) session_recordings: PerWindow<crate::timeline::Recording>,
     pub(crate) session_declared: std::cell::RefCell<Vec<std::cell::Cell<bool>>>,
-    /// F2.11 S1: the gaps this window's numbered badges stand for, newest window last like
-    /// [`REVIEW_CUTS`].
     pub(crate) fold_tables: PerWindow<(f64, f64)>,
-    /// Per-form-kind debounce state: when the last keystroke landed, and whether a timer is already waiting for the
-    /// pause to run out. `false` means none is, which is what makes a burst cost ONE commit: the first keystroke
-    /// arms the timer, the rest only move the stamp.
+    /// Per-form-kind debounce: last keystroke time, and whether a timer waits (so a burst costs ONE commit).
     pub(crate) form_stamps:
         std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, bool)>>,
-    /// F3.8 S5: the record the open effect form writes into — the one it was opened on, or the one its first
-    /// answer created. `None` while no effect form is open.
+    /// F3.8 S5: the record the open effect form writes into; `None` while no effect form is open.
     pub(crate) form_target: std::cell::RefCell<Option<crate::ui::cut_form_live::Target>>,
-    /// The window's one hold. `None` = nothing picked up, also what a release leaves behind.
+    /// `None` = nothing picked up.
     pub(crate) held: std::cell::RefCell<Option<crate::ui::cut_hand::Hand>>,
     pub(crate) label_form: std::cell::RefCell<Option<crate::fx_label::Form>>,
-    /// The window whose label form was last shown, so the field readers have THIS window's tree to
-    /// look in and a stale window cannot answer for a live one.
+    /// The window whose label form was last shown, so a stale window cannot answer for a live one.
     pub(crate) last_label_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    /// Set while [`refresh_effects_lane`] pushes state into the widgets, so its own property writes cannot re-enter it.
+    /// Set while [`refresh_effects_lane`] writes the widgets, so its own property writes cannot re-enter it.
     pub(crate) lane_refresh: std::cell::Cell<bool>,
-    /// Whether the lane's CSS classes have been loaded once (loading per refresh would stack providers).
     pub(crate) lane_css_loaded: std::cell::Cell<bool>,
     pub(crate) picture_owed: std::cell::RefCell<Option<crate::ui::settle::Owed>>,
     pub(crate) frame_shown: std::cell::RefCell<Option<std::path::PathBuf>>,
     pub(crate) preview_asked: std::cell::RefCell<Option<(String, f64)>>,
     pub(crate) preview_base: std::cell::RefCell<Option<String>>,
     pub(crate) snapshot_dir: std::cell::RefCell<Option<std::path::PathBuf>>,
-    /// The preview's picture shows the built-in player's paintable (F2.1), not an extracted frame.
     pub(crate) video_shown: std::cell::Cell<bool>,
     pub(crate) shapes:
         std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Option<(i32, i32)>>>,
@@ -118,11 +91,9 @@ pub(crate) struct CutPage {
     pub(crate) rendering: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
     pub(crate) on_landed: std::cell::Cell<Option<fn()>>,
     pub(crate) listed_here: std::cell::Cell<usize>,
-    /// §7: "a draw must never block on a decode", so the LIVE page's picture row draws placeholder
-    /// cells and reads no pixels at all. Set-only because a snapshot process is one-shot: there is
-    /// no second page to return to a non-decoding state.
+    /// §7: the live page's picture row draws placeholders and decodes nothing; set-only (snapshots are one-shot).
     pub(crate) decode_frames: std::cell::Cell<bool>,
-    /// Decoded frames by (file, row height): `Some` once landed, `None` for a file that would not decode.
+    /// `None` for a file that would not decode.
     pub(crate) thumbs: std::cell::RefCell<
         std::collections::HashMap<
             crate::ui::cut_picture_rows::ThumbKey,
@@ -134,96 +105,72 @@ pub(crate) struct CutPage {
     pub(crate) worker:
         std::cell::RefCell<Option<std::sync::mpsc::Sender<crate::ui::cut_picture_rows::ThumbKey>>>,
     pub(crate) bands: std::cell::RefCell<Vec<glib::WeakRef<gtk4::DrawingArea>>>,
-    /// The box under the hand, in panel px, written by [`note_box`] and read at paint time.
     pub(crate) drawn_box: std::cell::Cell<Option<(f64, f64, f64, f64)>>,
-    /// Whether the §F3.4 S5 snap lines are shown: set while a placed caption's box is dragged so the frame draws the six `fx_text::snap_lines_px` lines ([`paint_paused`]).
+    /// §F3.4 S5 snap lines shown: set while a placed caption's box is dragged.
     pub(crate) edit_snap: std::cell::Cell<bool>,
-    /// The stop's still: the frame file, its change time and its surface; a paint never decodes (§03-shell §1).
+    /// A paint never decodes (§03-shell §1).
     pub(crate) still: RefCell<Option<Still>>,
     pub(crate) still_asked:
         std::cell::RefCell<Option<(std::path::PathBuf, Option<std::time::SystemTime>)>>,
-    /// The fingerprint the page was last built from. `Some(None)` means "this state has been looked at and there
-    /// is no output" — distinct from `None`, which means nobody has looked yet. Collapsing those two would make
-    /// a session with nothing prepared either rebuild on every beat or never notice its first Prepare.
+    /// `Some(None)`: looked at, no output; `None`: not looked at yet. Merging them breaks the first-Prepare rebuild.
     pub(crate) seen: std::cell::RefCell<Option<Option<(u64, u64)>>>,
     pub(crate) in_video: std::cell::Cell<Option<(f64, f64)>>,
     pub(crate) drag_begins: std::cell::RefCell<Vec<Option<f64>>>,
     pub(crate) select_press_drags: std::cell::RefCell<
         Vec<std::rc::Rc<std::cell::RefCell<Option<crate::ui::cut_select_press::Drag>>>>,
     >,
-    /// This window's band gesture, kept here because `attach` is the only thing that writes it and a test
-    /// firing it is the only thing that reads it back.
     pub(crate) band_select_gestures: std::cell::RefCell<Option<gtk4::GestureDrag>>,
     pub(crate) lengths: std::cell::RefCell<std::collections::HashMap<String, f64>>,
     pub(crate) unreadable: std::cell::RefCell<Vec<String>>,
     pub(crate) measuring: std::cell::RefCell<(Vec<String>, Option<crate::ui::settle::Owed>)>,
-    /// The form a Speed press left waiting; `None` is no form open, which also hides the holder.
+    /// `None` is no form open, which also hides the holder.
     pub(crate) speed_form: std::cell::RefCell<Option<crate::cut_speed::Form>>,
-    /// The window whose speed form was last shown, so the field readers look in THIS window's tree.
     pub(crate) last_speed_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    /// The band's Esc controller, kept so a test can fire a real Escape through it.
     pub(crate) band_esc_keys: std::cell::RefCell<Option<gtk4::EventControllerKey>>,
-    /// The strip's own scroll in px.
-    pub(crate) scroll: std::cell::Cell<f64>,
     pub(crate) recorder: std::cell::Cell<Option<crate::ui::cut_suggest_land::Recorder>>,
     pub(crate) read: std::cell::Cell<Option<fn() -> crate::cut::Cut>>,
     pub(crate) session: std::cell::RefCell<Option<crate::ui::cut_suggest_land::Session>>,
     pub(crate) paint: std::cell::Cell<Option<crate::ui::cut_suggest_progress::Paint>>,
-    /// Every reading painted on this thread, oldest first: GTK's `ProgressBar` has no getter and the press overwrites the sentence.
+    /// Every reading painted, oldest first: GTK's `ProgressBar` has no getter.
     pub(crate) said: std::cell::RefCell<Vec<crate::ui::cut_suggest_watch::Progress>>,
-    /// How many drawing choosers this thread has raised: a headless test cannot answer one, but it can see that a
-    /// press raised exactly one.
     pub(crate) svg_chooser_asks: std::cell::Cell<usize>,
     pub(crate) svg_armed: std::cell::Cell<bool>,
-    /// The chosen drawing. Carried apart from the form because the arm happens before the form exists: the arm
-    /// sentence names the file, and the record's `src` is that same string.
+    /// Carried apart from the form: the arm happens before the form exists.
     pub(crate) svg_file: std::cell::RefCell<Option<String>>,
-    /// The form a landed box left waiting on the page.
     pub(crate) svg_form: std::cell::RefCell<Option<crate::fx_svg::Form>>,
-    /// The only strong handle on the window whose form is live, so a closed window's surviving tree cannot
-    /// answer for a live one (see `zoom_form_box`'s comment on the `gtk_box_append` assertion).
+    /// The only strong handle on the form's window, so a closed window's tree cannot answer for a live one.
     pub(crate) last_svg_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    /// The per-file preview raster cache, process-wide so one logo placed six times asks ffmpeg ONCE (S5). Not
-    /// per-window: the raster belongs to the file, not to whoever opened it.
+    /// Per-file preview rasters, process-wide so one logo placed six times asks ffmpeg ONCE (S5).
     pub(crate) svg_rasters: std::cell::RefCell<crate::fx_svg::Rasters>,
     pub(crate) text_armed: std::cell::Cell<bool>,
     pub(crate) text_form: std::cell::RefCell<Option<crate::fx_text::Form>>,
     pub(crate) last_text_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
-    /// §A's 🖼− / 🖼+ thumbnail height (40..160 px), kept for the session, not saved.
+    /// §A thumbnail height (40..160 px), session only.
     pub(crate) thumb_px: std::cell::Cell<u32>,
-    /// The sound strip's height as the grip left it; session only, like the thumbnail height.
+    /// Session only, like the thumbnail height.
     pub(crate) wave_px: std::cell::Cell<f64>,
-    /// The border this hold has moved, settled by [`land_trim`].
     pub(crate) trimmed: std::cell::Cell<Option<(usize, crate::cut_trim::Border)>>,
     pub(crate) verb_hand: std::cell::RefCell<Option<crate::cut_select::Selection>>,
-    /// No zoom was saved for this project and none has been chosen: the session stays fitted to the band.
+    /// No zoom saved or chosen: the session stays fitted to the band.
     pub(crate) fits_the_band: std::cell::Cell<bool>,
-    /// The project the zoom was read from, and where a new one is kept.
     pub(crate) zoom_project: std::cell::RefCell<Option<crate::layout::Tree>>,
-    /// The band's pixels-per-second, seeded at the open zoom: the one zoom the band paints with, and the one the
-    /// toolbar's −/+ and the wheel both step.
+    /// The band's one pixels-per-second, seeded at the open zoom; the toolbar −/+ and the wheel step it.
     pub(crate) pps: std::cell::Cell<f64>,
-    /// The left edge of the view, in timeline pixels from the start of the gutter.
+    /// In timeline pixels from the start of the gutter.
     pub(crate) origin: std::cell::Cell<f64>,
-    /// Where a Shift pan is gliding to, and where it last put the view, while one is under way.
     pub(crate) glide: std::cell::Cell<Option<(f64, f64)>>,
     pub(crate) bar_width: std::cell::Cell<f64>,
-    /// The form a Volume press left waiting on the page. `None` is no form open, which is also what hides the
-    /// holder — one slot answers both questions so they cannot disagree.
+    /// `None` is no form open, which also hides the holder.
     pub(crate) volume_form: std::cell::RefCell<Option<crate::fx_volume::Form>>,
-    /// The window whose volume form was last shown, so the field readers have THIS window's tree to look in
-    /// and a stale window cannot answer for a live one.
     pub(crate) last_volume_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
     pub(crate) waves: ByFile<Option<Rc<crate::wave::Wave>>>,
     pub(crate) sources: ByFile<HashMap<String, PathBuf>>,
-    /// Whether this session was ever told where its red line stands, like `ui::INSERT_PLACE_KNOWN`; `None` means never, so arming refuses instead of arming at t = 0.
+    /// `None` means never told where the red line stands, so arming refuses instead of arming at t = 0.
     pub(crate) zoom_line_known: std::cell::RefCell<Option<bool>>,
-    /// Whether ⊕ Zoom is armed, waiting for a box. Read by the drag area's tooltip and `zoom_drag_ended`.
     pub(crate) zoom_armed: std::cell::Cell<bool>,
-    /// The zoom form open on the page; `None` hides `zoom-form`. Held by value, as the cut keeps moving under it.
+    /// `None` hides `zoom-form`. Held by value, as the cut keeps moving under it.
     pub(crate) zoom_form: std::cell::RefCell<Option<crate::fx_zoom::Form>>,
     pub(crate) zoom_form_refresh: std::cell::Cell<bool>,
-    /// The window whose form was last shown, so readers look in THIS window's tree.
     pub(crate) last_zoom_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
 }
 
@@ -298,7 +245,6 @@ thread_local! {
         speed_form: std::cell::RefCell::new(None),
         last_speed_window: std::cell::RefCell::new(None),
         band_esc_keys: std::cell::RefCell::new(None),
-        scroll: std::cell::Cell::new(0.0),
         recorder: std::cell::Cell::new(None),
         read: std::cell::Cell::new(None),
         session: std::cell::RefCell::new(None),

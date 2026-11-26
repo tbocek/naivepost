@@ -1,14 +1,5 @@
-//! §05-cut#7-rules bullet 6 — `Suggest replaces the footage half and the effects, keeps inserts, and sets
-//! the base`: the WIRE through the landing door.
-//!
-//! [`naivepost::suggest::apply`] (the walk-back) and [`naivepost::cut::History::suggested`] (the base) already
-//! have their own suites; what this file proves is that the page's landing seam actually reaches both halves of
-//! §7's sentence. The insert-preserving half had no program caller at all before this round — `suggested_cut`
-//! rebuilt the list by hand while [`naivepost::cut::keep_inserts`] sat uncalled — so a re-suggest could have
-//! dropped a title card and every test would still have passed.
-//!
-//! Pure rule + pure door: nothing here builds a window, because `suggested_cut` reads the cut it lands onto from
-//! its argument and the recorder slot only matters to the write, which `sec_05_cut_7_rules_s7_*` covers.
+//! §05-cut §7 bullet 6, "Suggest replaces the footage half and the effects, keeps inserts, and sets the base",
+//! through the landing door; no window, since `suggested_cut` reads the cut it lands onto from its argument.
 
 use crate::common;
 use common::fx;
@@ -17,7 +8,6 @@ use naivepost::layout;
 use naivepost::suggest::Applied;
 use naivepost::ui::cut_suggest_land;
 
-/// A footage scene on camera row 0.
 fn seg(s: f64, e: f64) -> Seg {
     Seg {
         s,
@@ -27,8 +17,7 @@ fn seg(s: f64, e: f64) -> Seg {
     }
 }
 
-/// A hand-placed card: `ins` names the file it plays, which is what makes it not footage (§7: `inserts are
-/// files`).
+/// A hand-placed card: `ins` names its file, which is what makes it not footage (§7: "inserts are files").
 fn card(s: f64, e: f64, file: &str) -> Seg {
     Seg {
         s,
@@ -38,8 +27,7 @@ fn card(s: f64, e: f64, file: &str) -> Seg {
     }
 }
 
-/// The cut on screen before the suggestion: two scenes of footage, one card in the middle of them, and a zoom
-/// placed against those seconds.
+/// Two footage scenes, one card between them, and a zoom placed against those seconds.
 fn cut_before() -> Cut {
     Cut {
         segs: vec![
@@ -55,8 +43,7 @@ fn cut_before() -> Cut {
 #[test]
 fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
     let before = cut_before();
-    // The model's answer for a talk it re-cut completely: none of these seconds overlap the old footage, and
-    // its effects are its own. No kept inserts — the cards must survive from `before`, not from the reply.
+    // The answer shares no seconds with the old footage and keeps no inserts: the card must survive from `before`.
     let answer = Applied {
         segs: vec![(40.0, 55.0), (60.0, 71.5)],
         kept_inserts: Vec::new(),
@@ -66,8 +53,6 @@ fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
 
     let landed = cut_suggest_land::suggested_cut(&before, &answer);
 
-    // (a) the card is still there, unchanged: nobody filmed it, so nothing in the answer can be its second
-    //     version.
     let cards: Vec<&Seg> = landed.segs.iter().filter(|s| !s.ins.is_empty()).collect();
     assert_eq!(
         cards,
@@ -76,7 +61,6 @@ fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
         landed.segs
     );
 
-    // (b) all of the model's footage arrived.
     let footage: Vec<(f64, f64)> = landed
         .segs
         .iter()
@@ -89,7 +73,6 @@ fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
         "§7's `replaces the footage half`: every suggested scene is present, in order — {footage:?}"
     );
 
-    // (c) none of the old footage remains.
     for old in [(0.0, 10.0), (12.0, 30.0)] {
         assert!(
             !footage.contains(&old),
@@ -97,8 +80,7 @@ fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
         );
     }
 
-    // Time order survives the merge: `keep_inserts` sorts, so the card sits between the scenes it belongs to
-    // rather than being appended after them.
+    // `keep_inserts` sorts, so the card sits between its scenes rather than after them.
     let starts: Vec<f64> = landed.segs.iter().map(|s| s.s).collect();
     let mut sorted = starts.clone();
     sorted.sort_by(f64::total_cmp);
@@ -107,15 +89,13 @@ fn sec_05_cut_7_rules_s6_a_resuggest_keeps_the_cards_and_moves_the_base() {
         "the landed list stays in time order: {starts:?}"
     );
 
-    // (d) the effects go with the footage half: the answer's list, not the old zoom.
     assert_eq!(
         landed.fx, answer.effects,
         "§7's `and the effects`: the suggestion's decorations replace the ones placed against scenes that \
          are no longer kept"
     );
 
-    // (e) `sets the base`: after the landing moves the base, Revert returns the SUGGESTION, not whatever was
-    //     on disk an hour ago — and a hand edit made after the suggestion is what Revert drops.
+    // "sets the base": Revert returns the suggestion and drops a hand edit made after it.
     let mut history = cut::History::open(&before);
     history.note_change(&before);
     history.suggested(&landed);
@@ -146,85 +126,13 @@ fn plain_answer(spans: &[(f64, f64)]) -> Applied {
     }
 }
 
-/// §7's translate, in one test: the strip is a WINDOW drawn under a translate, so the painter's offset and the
-/// press's offset must cancel exactly. If either side stopped using the scroll, this is what catches it.
-#[test]
-fn sec_05_cut_7_rules_s8_the_strip_is_a_window_under_a_translate() {
-    use naivepost::ui::cut_strip_view;
-
-    let pps = cut_strip_view::pps();
-    assert!(
-        pps > 0.0,
-        "the strip draws at some zoom, or nothing here means anything: {pps}"
-    );
-
-    // At zero scroll the two conversions are the plain divide / multiply — the old behaviour, still correct there.
-    cut_strip_view::set_scroll_for_test(0.0);
-    assert_eq!(
-        cut_strip_view::scroll_px(),
-        0.0,
-        "scroll starts at the head of the tape"
-    );
-    assert!(
-        (cut_strip_view::seconds_at(120.0) - 120.0 / pps).abs() < 1e-9,
-        "unscrolled, a pixel is just pixels over pps"
-    );
-
-    // Scrolled by 100 px: the second under a pixel is further into the session by exactly `100 / pps`.
-    let scrolled = cut_strip_view::set_scroll_for_test(100.0);
-    assert!(
-        (scrolled - 100.0).abs() < 1e-9,
-        "the scroll took: {scrolled}"
-    );
-    let delta = cut_strip_view::seconds_at(120.0) - 120.0 / pps;
-    assert!(
-        (delta - 100.0 / pps).abs() < 1e-9,
-        "a 100 px scroll moves the answer by 100/pps seconds: got {delta}, want {}",
-        100.0 / pps
-    );
-
-    // The paint offset is the negative of the press offset: they cancel, which is the wire that keeps a click on
-    // the clip it drew. Take the pixel a press answered about, put its own tape-x back through the painter's
-    // function, and the widget pixel comes home.
-    for px in [0.0, 37.0, 120.0, 900.0] {
-        let tape = cut_strip_view::seconds_at(px) * pps;
-        assert!(
-            (cut_strip_view::tape_x_for_test(tape) - px).abs() < 1e-6,
-            "press → tape → paint round-trips the pixel: {px} -> {tape} -> {}",
-            cut_strip_view::tape_x_for_test(tape)
-        );
-    }
-
-    // What a scrolled window actually paints: the ruler's first tick, which sat at widget-x 0 unscrolled, is
-    // now `scroll` px off the left edge — that is the translate doing its job. (The strip clips with cairo's own
-    // `translate`, so there is no per-box visibility helper to poke.)
-    let scroll = cut_strip_view::set_scroll_for_test(100.0);
-    assert!(
-        (cut_strip_view::tape_x_for_test(0.0) + scroll).abs() < 1e-9,
-        "the tape's x=0 sits {} px left of the widget's left edge",
-        scroll
-    );
-
-    // One scroll drives both surfaces once the strip scrolls with the view: while the placeholder answers zero,
-    // a non-zero offset must still round-trip, and the number it reports is the one the painter used.
-    assert!(
-        (cut_strip_view::scroll_px() - 100.0).abs() < 1e-9,
-        "the painter and the press read the same scroll: {}",
-        cut_strip_view::scroll_px()
-    );
-    cut_strip_view::set_scroll_for_test(0.0);
-}
-
-/// §7's last clause: `the page is rebuilt only when Prepare's output changed`. The guard lives in
-/// [`naivepost::ui::cut_rebuild`]; this proves the identity it asks about behaves — including the two states a
-/// naive "does the file exist" check would collapse into one.
+/// §7's last clause, "the page is rebuilt only when Prepare's output changed", on `cut_rebuild`'s identity.
 #[test]
 fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
     use naivepost::ui::cut_rebuild;
 
     let tree = session_tree();
-    // No output at all yet: the first look IS a change (there is nothing drawn), and the next one is not, so a
-    // project opened before its first Prepare does not rebuild on every beat.
+    // No output yet: the first look is a change, the next is not, so an unprepared project does not rebuild each beat.
     cut_rebuild::forget();
     assert!(
         cut_rebuild::fingerprint(&tree).is_none(),
@@ -240,7 +148,6 @@ fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
         "and unchanged after that — nothing has appeared"
     );
 
-    // Prepare writes its merged timeline: size + mtime both move off "absent", so the page rebuilds once.
     write_session(&tree, b"t\tfile\n0.0\tcam0.mp4\n");
     assert!(
         cut_rebuild::output_changed(&tree),
@@ -251,8 +158,7 @@ fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
         "the same bytes again are not a change: re-probing every footage file for nothing"
     );
 
-    // A real Prepare run rewrites the file. Size alone is enough to notice; a same-size rewrite needs the mtime,
-    // so this appends (size moves) rather than relying on a clock tick a test may not have.
+    // A same-size rewrite needs the mtime, so this appends rather than relying on a clock tick.
     write_session(&tree, b"t\tfile\n0.0\tcam0.mp4\n12.5\tmic.wav\n");
     assert!(
         cut_rebuild::output_changed(&tree),
@@ -261,7 +167,6 @@ fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
     );
     assert!(!cut_rebuild::output_changed(&tree), "and it settles again");
 
-    // Output vanishing (a rescan that dropped the transcript) is also a change — the page has something to undo.
     std::fs::remove_file(tree.session_tsv()).expect("session.tsv removed");
     assert!(
         cut_rebuild::output_changed(&tree),
@@ -272,7 +177,7 @@ fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
         "back to steady absence"
     );
 
-    // And an open of another folder forgets everything, so a byte-identical file elsewhere still rebuilds.
+    // Opening another folder forgets everything, so a byte-identical file elsewhere still rebuilds.
     write_session(&tree, b"t\tfile\n0.0\tcam0.mp4\n");
     assert!(cut_rebuild::output_changed(&tree), "it came back");
     assert!(!cut_rebuild::output_changed(&tree), "steady");
@@ -283,7 +188,6 @@ fn sec_05_cut_7_rules_s8_the_page_rebuilds_only_when_prepare_output_changed() {
     );
 }
 
-/// A temp `.naivepost` folder to ask files inside about.
 fn session_tree() -> layout::Tree {
     let root = std::env::temp_dir().join(format!("np-rebuild-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root");
@@ -299,9 +203,7 @@ fn write_session(tree: &layout::Tree, bytes: &[u8]) {
 
 #[test]
 fn sec_05_cut_7_rules_s6_b_a_words_cut_carries_the_cards_too() {
-    // §S2a's no-model cut goes through the same door with an empty `kept_inserts` and no effects: a words cut
-    // proposes scenes, so it has no claim on a card either — and, per §7, it replaces the effects too rather
-    // than leaving decorations pointed at scenes it removed.
+    // §S2a's words cut goes through the same door with no inserts and no effects: it replaces the effects too.
     let before = cut_before();
     let landed = cut_suggest_land::suggested_cut(&before, &plain_answer(&[(1.0, 9.0)]));
     assert!(

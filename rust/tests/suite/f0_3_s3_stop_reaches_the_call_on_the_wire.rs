@@ -1,22 +1,10 @@
-//! F0.3 S3 (`spec/03-shell.md`), §02-services#1 and §09 §1: ⏹ reaches the request already on the wire.
-//!
-//! "Requests ride the run's cancel context, so ⏹ aborts them" — and the first rewrite only asked the switch before a
-//! request went out and after its whole body had been read. A thinking model streaming a cut (up to 65 536 tokens),
-//! or audio.cpp transcribing an hour, held the worker until the server finished: the status sat on "stopping…", and
-//! the server kept working for a client that had gone, so the next run queued behind the abandoned request.
-//!
-//! These checks put a real socket in front of the two kinds of leg: the watched chat leg (§4's guard around it,
-//! `llm_retry_leg::dial`, the door every chat ask goes through) and the plain leg an audio task rides
-//! (`server_leg::call_dialed` with no watch, and `audio_task::dial` with the shell's own switch). Each fake keeps
-//! the request for eight seconds — streaming a model's reasoning, or saying nothing at all — and notes the moment
-//! the client hangs up. ⏹ lands well inside those eight seconds; what is asserted is what the person and the server
-//! see: the call comes back at once, reads as stopped (no retry, no "is not answering"), its `requests.tsv` row says
-//! `cancelled`, and the server's socket is closed, which is what gives the server its slot back.
+//! F0.3 S3 (§03-shell), §02-services §1 and §09 §1: ⏹ reaches the request already on the wire: the call comes back
+//! at once, reads as stopped, its `requests.tsv` row says `cancelled`, and the server's socket is closed.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,28 +16,27 @@ use naivepost::services::{Endpoint, Kind, Server};
 
 const STEP: &str = "f03stop";
 const MODEL: &str = "f03-stop-model";
-/// How long each fake would keep the request if nobody let go of it: long against every bound asserted below, short
-/// enough that the old code's failure costs seconds, not minutes.
+/// How long each fake keeps the request if nobody lets go: long against every bound asserted below.
 const SERVER_KEEPS: Duration = Duration::from_secs(8);
-/// When ⏹ lands, measured from the moment the fake took the request.
+/// When ⏹ lands, from the moment the fake took the request.
 const STOP_AFTER: Duration = Duration::from_millis(600);
 /// "At once", generously: the leg polls the switch every few hundred milliseconds.
 const AT_ONCE: Duration = Duration::from_millis(2000);
 
-/// How the fake spends its eight seconds.
 #[derive(Clone, Copy)]
 enum Talk {
-    /// A thinking model: event-stream headers straight away, then a `reasoning_content` delta every 100 ms.
+    /// Event-stream headers at once, then a `reasoning_content` delta every 100 ms.
     Thinking,
-    /// A server that took the work and has said nothing yet (an hour of audio; a model still reading its prompt).
+    /// Took the work and has said nothing yet (an hour of audio; a model still reading its prompt).
     Silent,
+    /// Sent its head and is still sending the body (a wav on its way).
+    HeadOnly,
 }
 
-/// What the fake saw of its one request.
 struct Wire {
     url: String,
-    asked: Arc<AtomicUsize>,
-    /// When the client closed the socket, if it did before the fake was done with it.
+    fake: crate::common::Fake,
+    /// When the client closed the socket, if before the fake was done with it.
     hung_up: Arc<Mutex<Option<Instant>>>,
 }
 
@@ -58,19 +45,13 @@ impl Wire {
         *self.hung_up.lock().expect("the hang-up stamp")
     }
 
-    /// Wait (briefly) for the request to have reached the fake.
     fn wait_for_request(&self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.asked.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
         assert!(
-            self.asked.load(Ordering::SeqCst) > 0,
+            !self.fake.wait_for(1).is_empty(),
             "the request never reached the fake"
         );
     }
 
-    /// Wait (up to `AT_ONCE`) for the client to have hung up.
     fn wait_for_hang_up(&self, from: Instant) -> Option<Duration> {
         while from.elapsed() < AT_ONCE {
             if let Some(at) = self.hung_up() {
@@ -83,34 +64,18 @@ impl Wire {
 }
 
 fn fake(talk: Talk) -> Wire {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("the bound address").port();
-    let asked = Arc::new(AtomicUsize::new(0));
     let hung_up = Arc::new(Mutex::new(None));
-    let (counting, stamping) = (asked.clone(), hung_up.clone());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let (counting, stamping) = (counting.clone(), stamping.clone());
-            std::thread::spawn(move || serve(stream, talk, &counting, &stamping));
-        }
-    });
+    let stamping = hung_up.clone();
+    let fake = crate::common::Fake::raw(move |_, stream| serve(stream, talk, &stamping));
     Wire {
-        url: format!("http://127.0.0.1:{port}"),
-        asked,
+        url: fake.url(),
+        fake,
         hung_up,
     }
 }
 
-fn serve(
-    mut stream: TcpStream,
-    talk: Talk,
-    asked: &AtomicUsize,
-    hung_up: &Arc<Mutex<Option<Instant>>>,
-) {
-    drain(&stream);
-    asked.fetch_add(1, Ordering::SeqCst);
-    // The client sends nothing after its request, so a read that comes back empty IS the hang-up.
+fn serve(mut stream: TcpStream, talk: Talk, hung_up: &Arc<Mutex<Option<Instant>>>) {
+    // The client sends nothing after its request, so an empty read is the hang-up.
     let done = Arc::new(AtomicBool::new(false));
     if let Ok(mut watch) = stream.try_clone() {
         let (done, stamp) = (done.clone(), hung_up.clone());
@@ -137,7 +102,6 @@ fn serve(
             while started.elapsed() < SERVER_KEEPS && !gone() {
                 let delta = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"weighing the cut \"}}]}\n\n";
                 if stream.write_all(delta.as_bytes()).is_err() {
-                    // A write the peer refused is the hang-up seen from this side.
                     hung_up
                         .lock()
                         .expect("the hang-up stamp")
@@ -150,6 +114,18 @@ fn serve(
             let _ = stream.write_all(
                 b"data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\ndata: [DONE]\n\n",
             );
+        }
+        Talk::HeadOnly => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 44\r\nConnection: close\r\n\r\n";
+            if stream.write_all(head.as_bytes()).is_err() {
+                return;
+            }
+            let _ = stream.flush();
+            while started.elapsed() < SERVER_KEEPS && !gone() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done.store(true, Ordering::SeqCst);
+            let _ = stream.write_all(&[0u8; 44]);
         }
         Talk::Silent => {
             while started.elapsed() < SERVER_KEEPS && !gone() {
@@ -170,27 +146,7 @@ fn serve(
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
-/// Read one request (headers and its `Content-Length` body) so the client is not left writing.
-fn drain(stream: &TcpStream) {
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone of the socket"));
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            return;
-        }
-        if line.to_ascii_lowercase().starts_with("content-length:") {
-            length = line[15..].trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut body = vec![0u8; length];
-    let _ = reader.read_exact(&mut body);
-}
-
-/// The process-wide switch and the working folder are shared by every check here, so they take turns.
+/// The process-wide switch and working folder are shared by every check here, so they take turns.
 fn scenario_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -230,7 +186,7 @@ fn scene(tag: &str, audio_server: &str) -> Scene {
     conf.model = MODEL.to_string();
     naivepost::settings::save(&paths, &conf).expect("the settings");
     unsafe {
-        // An exported address outranks the settings box (§1); cleared so the fake is what answers.
+        // An exported address outranks the settings box (§1).
         std::env::set_var("AUDIOCPP_SERVER", "");
         std::env::set_var("XDG_CONFIG_HOME", root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
@@ -257,7 +213,6 @@ fn chat_body() -> String {
     )
 }
 
-/// The last `requests.tsv` row this scene's calls wrote.
 fn last_row(tree: &Tree) -> naivepost::requests::Request {
     naivepost::requests::read(tree)
         .expect("requests.tsv reads")
@@ -265,8 +220,7 @@ fn last_row(tree: &Tree) -> naivepost::requests::Request {
         .expect("the call left a row in requests.tsv")
 }
 
-/// One chat ask through the door every flow uses, on a worker, with a ⏹ of its own; returns what came back, when,
-/// and the patience lines it logged.
+/// One chat ask through the door every flow uses, on a worker with its own ⏹: what came back, when, and the log.
 fn chat_then_stop(
     wire: &Wire,
     scene: &Scene,
@@ -291,7 +245,7 @@ fn chat_then_stop(
             &chat_body(),
             &|| held_stop.load(Ordering::SeqCst),
             &|line: &str| held_lines.lock().expect("the log").push(line.to_string()),
-            // §3's waits are not what is under test: granted at once, so a retry would show as a second request.
+            // Waits granted at once, so a retry would show as a second request.
             &|_| true,
         );
         (dialled, Instant::now())
@@ -338,7 +292,7 @@ fn f0_3_s3_stop_lets_go_of_a_thinking_model_still_streaming() {
     let why = dialled
         .answer
         .expect_err("a stopped call is no answer, however much reasoning arrived");
-    assert_read_as_stopped(&why, &said, wire.asked.load(Ordering::SeqCst));
+    assert_read_as_stopped(&why, &said, wire.fake.seen().len());
     assert!(
         hung_up < AT_ONCE,
         "the server is let go of (its socket closed) {hung_up:?} after the press, so its slot is free for the next run"
@@ -360,7 +314,7 @@ fn f0_3_s3_stop_lets_go_of_a_chat_still_waiting_for_its_first_byte() {
         "⏹ reaches a call whose answer has not begun: it came back {took:?} after the press"
     );
     let why = dialled.answer.expect_err("a stopped call is no answer");
-    assert_read_as_stopped(&why, &said, wire.asked.load(Ordering::SeqCst));
+    assert_read_as_stopped(&why, &said, wire.fake.seen().len());
     assert!(
         hung_up < AT_ONCE,
         "the server's socket closed {hung_up:?} after the press"
@@ -370,7 +324,6 @@ fn f0_3_s3_stop_lets_go_of_a_chat_still_waiting_for_its_first_byte() {
 
 #[test]
 fn f0_3_s3_stop_lets_go_of_an_audio_task_on_the_wire() {
-    // The plain leg (no §4 watch): an audio.cpp task that runs as long as its audio does.
     let wire = fake(Talk::Silent);
     let scene = scene("audio-leg", &wire.url);
     let stop = Arc::new(AtomicBool::new(false));
@@ -425,7 +378,7 @@ fn f0_3_s3_stop_lets_go_of_an_audio_task_on_the_wire() {
 
 #[test]
 fn f0_3_s3_the_shells_own_stop_reaches_a_transcription_on_the_wire() {
-    // The same, through the door Prepare's ASR takes and the switch `RunBar::press_stop` throws.
+    // Through the door Prepare's ASR takes and the switch `RunBar::press_stop` throws.
     let wire = fake(Talk::Silent);
     let scene = scene("asr-door", &wire.url);
     let tree = Some(scene.tree.clone());
@@ -468,8 +421,7 @@ fn f0_3_s3_the_shells_own_stop_reaches_a_transcription_on_the_wire() {
 
 #[test]
 fn f0_3_s3_the_shells_own_stop_reaches_a_synthesis_on_the_wire() {
-    // The voice's own leg (`speak_leg::speech_call`, dialled by hand because a wav is bytes): a long line is long work,
-    // and ⏹ is not left waiting for it (§02 §1: only the sd.cpp submit and poll go out without the cancel context).
+    // `speak_leg::speech_call` dialled by hand because a wav is bytes; only sd.cpp goes out uncancellable (§02 §1).
     let wire = fake(Talk::Silent);
     let scene = scene("speech", &wire.url);
     let tree = scene.tree.clone();
@@ -502,5 +454,31 @@ fn f0_3_s3_the_shells_own_stop_reaches_a_synthesis_on_the_wire() {
         hung_up < AT_ONCE,
         "audio.cpp let go {hung_up:?} after the press"
     );
+    assert_eq!(last_row(&scene.tree).outcome, Outcome::Cancelled);
+}
+
+#[test]
+fn f0_3_s3_the_shells_own_stop_reaches_a_synthesis_whose_body_is_still_coming() {
+    let wire = fake(Talk::HeadOnly);
+    let scene = scene("speech-body", &wire.url);
+    let tree = scene.tree.clone();
+    let url = wire.url.clone();
+    let (sender, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let reply = naivepost::speak_leg::speech_call(
+            &tree,
+            &endpoint(&url),
+            &serde_json::json!({"model": "tts-model", "input": "a long line"}),
+        );
+        let _ = sender.send(reply);
+    });
+    wire.wait_for_request();
+    std::thread::sleep(STOP_AFTER);
+    cancel_leg::cancel_now();
+    let reply = answered
+        .recv_timeout(AT_ONCE)
+        .expect("⏹ reaches a synthesis whose wav is still arriving");
+    let why = reply.expect_err("a stopped synthesis is no answer");
+    assert!(why.contains("cancelled"), "{why}");
     assert_eq!(last_row(&scene.tree).outcome, Outcome::Cancelled);
 }

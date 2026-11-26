@@ -1,16 +1,5 @@
-//! §12-decisions.md §4, fourth bullet — **the walk-back runs after every reply and the page shows what it
-//! did** — proved on the live words door rather than only on the model arm.
-//!
-//! The five mechanical steps (edge snapping, hole closing, dead-air removal, coalescing, clamping) used to
-//! live inside [`naivepost::suggest::apply`], which only `cut_suggest_model_run` reaches. A words-mode press
-//! (§S2a, no model asked) ran `words_cut`, which trims to words, takes marks and dead air out and
-//! coalesces — so two of the five steps never happened on that reply at all, and nothing said what the walk
-//! had done either way. This file pins the three things that close that gap:
-//!
-//! * s1 — [`suggest::walk_back_spans`] is the whole walk in one function, and its account names both halves;
-//! * s2 — the words door (`cut_suggest_words_run::run_words`) lands the walked spans and logs that account;
-//! * s3 — a real click on the Cut page's ▶ reaches it, over a session whose wave cache makes hole closing
-//!   change the answer.
+//! §12-decisions §4, fourth bullet: the walk-back runs after every reply and the page shows what it did — as one
+//! function (s1), through the live words door (s2), and from a real click on the Cut page's ▶ (s3).
 
 use adw::prelude::*;
 use naivepost::cut_effect_decisions::Candidate;
@@ -21,7 +10,7 @@ use naivepost::ui::cut_suggest_land;
 use crate::common;
 use common::settle;
 
-/// A word edge at each second given, which is the candidate kind the walk trusts most after a shot change.
+/// Word edges, the candidate kind the walk trusts most after a shot change.
 fn edges(seconds: &[f64]) -> Vec<(f64, Candidate)> {
     seconds
         .iter()
@@ -29,22 +18,15 @@ fn edges(seconds: &[f64]) -> Vec<(f64, Candidate)> {
         .collect()
 }
 
-/// The pair BOTH live checks start from: two stretches with a 1.2 s hole between them, i.e. under
-/// `suggest::SEAM_MAX_SECONDS` (1.5 s) — a pause the speaker made that the walk is allowed to join back up.
-/// Both its edges sit off the word edges below, so both move, which is what makes the walk's own count
-/// checkable rather than always-zero.
+/// Two stretches with a 1.2 s hole (under `SEAM_MAX_SECONDS`), both edges off the word edges so both move.
 pub fn stamped_pair() -> Vec<(f64, f64)> {
     vec![(4.0, 39.5), (19.2, 38.0)]
 }
 
-/// …and the walk that closes it: speech across the gap (under `SEAM_MAX_SECONDS`), word edges just outside both
-/// stamps, nothing marked and no silence long enough to be dead air.
+/// …and the walk that closes it: speech across the gap, word edges just outside both stamps, no dead air.
 pub fn spoken_hole_walk() -> Walk {
     Walk {
-        // The hole's OWN speech, which is what `hole_has_speech` asks about: a stretch that runs across the gap
-        // from before it to after it. A span merely touching the gap does not count — `spans_overlap` is
-        // half-open on the right even with `TALK_PAD_SECONDS` widening it — so this cannot be the trimmed run
-        // next to the hole; it is somebody talking inside it.
+        // Talk across the gap: a span merely touching it does not count (`spans_overlap` is half-open).
         talked: vec![(17.0, 21.0)],
         silences: vec![],
         snap_points: edges(&[5.0, 39.0]),
@@ -53,19 +35,14 @@ pub fn spoken_hole_walk() -> Walk {
     }
 }
 
-/// The fixture both live checks use, shared so the wire test can compute the same `words_cut` the door does
-/// and say exactly what the walk changed. Lives in its own module (see the bottom of this file) because GTK
-/// allows one `run_with_args` per process, so the two window scenarios are two binaries.
+/// Shared with the _b binary (one `run_with_args` per process), so the wire test computes the door's own cut.
 use crate::suite::_sec_12_walk_back_fixture as walk_fixture;
 use walk_fixture::{base_cut, publish_tape, words_fixture};
 
-/// Entry 4 / S1: the walk-back as ONE function — hole closed because somebody talked in it, both edges
-/// snapped onto word edges, and an account that says both. Nothing here needs a window or a server.
+/// S1: the hole closes because somebody talked in it, both edges snap, and the account says both.
 #[test]
 fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_the_words_reply_runs_the_whole_walk_back(
 ) {
-    // Two stamped stretches with a spoken hole between them: the 1.2 s gap sits inside the talk span and is
-    // under `SEAM_MAX_SECONDS`, so the walk has to join them back together.
     let stamped = stamped_pair();
     let walk = spoken_hole_walk();
     let before = suggest::close_holes(&stamped, &walk.talked, suggest::SEAM_MAX_SECONDS);
@@ -90,18 +67,17 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_the_words
         walked.moved, 3,
         "the first stretch's two edges and the second's end moved onto word edges, and the count says so: {walked:?}"
     );
-    // §4's "the page shows what it did": the account names the stretch count AND the edge moves.
+    // §4's "the page shows what it did".
     let said = suggest::walk_report(walked.closed_len, walked.moved);
     assert!(
         said.contains("2 stretch") && said.contains("3 edge(s) moved"),
         "{said}"
     );
-    // The count is of EDGES: one stretch whose start and end both snap moved two of them.
+    // The count is of edges.
     let one = suggest::walk_back_spans(&[(4.0, 39.5)], &walk);
     assert_eq!(one.segs, vec![(5.0, 39.0)]);
     assert_eq!(one.moved, 2, "both edges of the one stretch moved: {one:?}");
-    // And a walk that changes nothing says nothing rather than claiming work: `apply` prints its own §S3
-    // line unconditionally, but the words door appends this one only when the spans actually moved.
+    // A walk that changes nothing says nothing (unlike `apply`'s unconditional §S3 line).
     let still = suggest::walk_back_spans(&[(5.0, 39.0)], &walk);
     assert_eq!(
         still.moved, 0,
@@ -110,8 +86,7 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_the_words
     assert_eq!(still.segs, vec![(5.0, 39.0)]);
 }
 
-/// The same rule read off `apply`, so the model arm's behaviour is unchanged by pulling the steps out: the
-/// audit gate still refuses an unseen walk, and the clamp still runs on the walked spans.
+/// Pulling the steps out of `apply` leaves the model arm unchanged: the audit gate and the clamp still run.
 #[test]
 fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_apply_and_the_new_door_agree(
 ) {
@@ -123,8 +98,7 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_apply_and
         applied.segs, walked.segs,
         "one implementation of the walk: apply must land exactly what the new door computes"
     );
-    // An empty walk has nothing to snap to and nothing to remove: §1's fourth row refuses it, and the
-    // refusal is `apply`'s alone — the audit gate stays where the model can be told about it.
+    // An empty walk is refused by `apply` alone (§1's fourth row), where the model can be told about it.
     let bare = suggest::apply(&stamped, &[], &[], &Walk::default());
     assert!(
         bare.segs.is_empty(),
@@ -137,7 +111,7 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s1_apply_and
     );
 }
 
-/// Entry 4 / S2: the WORDS door itself, on the live path `press_words` uses.
+/// S2: the words door itself, on the live path `press_words` uses.
 #[test]
 fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s2_the_words_door_lands_the_walked_cut_and_says_so(
 ) {
@@ -161,8 +135,7 @@ fn sec_12_decisions_4_what_stays_out_of_the_models_hands_on_purpose_s2_the_words
     );
 }
 
-/// A real window is needed because `run_words` lands its cut on the page, and libadwaita initialises only
-/// inside the one `run_with_args` per process — so this runs in `activate`, beside s3's click scenario.
+/// A real window: `run_words` lands its cut on the page, and libadwaita initialises only in `run_with_args`.
 fn door_round(app: &adw::Application) {
     let f = words_fixture("door");
     let project = f.project.clone();
@@ -170,26 +143,21 @@ fn door_round(app: &adw::Application) {
     publish_tape();
     let read = naivepost::cut_suggest_words_run::inputs(&f.tree, &project, &base);
     let plain = suggest::words_cut(&read.runs, &read.marks, &read.silences);
-    // The fixture's own claim, checked against the walk's inputs rather than a guess: `close_holes` acts on
-    // the trimmed RUNS (one per filmed stretch), so those are what must show the spoken gap.
+    // `close_holes` acts on the trimmed runs, so those must show the spoken gap.
     assert!(
         read.runs.len() > 1,
         "the base needs two filmed stretches for there to be a hole between them: {:?}",
         read.runs
     );
     let trimmed: Vec<(f64, f64)> = read.runs.iter().map(suggest::trim_run_to_words).collect();
-    // The walk's OWN lists are what `walk_of` builds from these runs, so the hole has to be closed by exactly
-    // that pair — not by a hand-written table the program never sees.
+    // The hole must be closed by the walk `walk_of` builds, not a hand-written table.
     let walk = naivepost::ui::cut_suggest_model_run::walk_of(&read);
     let closed = suggest::close_holes(&trimmed, &walk.talked, suggest::SEAM_MAX_SECONDS);
     assert!(
         closed.len() < trimmed.len(),
         "the envelope really puts a spoken hole between the trimmed runs: {trimmed:?} -> {closed:?}"
     );
-    // And the seam is one this rule is allowed to close: over the silence floor the envelope reports (so it is
-    // a pause the speaker made, not the gap between two words) and under the seam maximum (so closing it does
-    // not join two distant thoughts). Stated as numbers here so a later change to either constant fails this
-    // fixture loudly instead of quietly leaving it proving nothing.
+    // A seam this rule may close: over the silence floor, under the seam maximum (as numbers, so a retune fails).
     let seam = trimmed[1].0 - trimmed[0].1;
     assert!(
         seam > naivepost::cut_wave_edges::SILENCE_MIN_SECONDS
@@ -230,9 +198,3 @@ fn door_round(app: &adw::Application) {
     cut_suggest_land::point_session_at(None);
     window.close();
 }
-
-// ---- the fixture ----------------------------------------------------------------------------------------------
-//
-// The session folder both live checks dial lives in `_sec_12_walk_back_fixture.rs`, included by this file and
-// by `tests/suite/sec_12_decisions_4_walk_back_live_b.rs`: libadwaita initialises only inside the one
-// `run_with_args` a process gets, so the two window scenarios must be separate binaries that share a fixture.

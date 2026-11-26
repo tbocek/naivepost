@@ -1,12 +1,6 @@
-//! F3.13 in the preview: a shifted camera's sound is MOVED, played by a second, sound-only pipeline of the same file
-//! from picture − delay, on the picture pipeline's clock. The first build set playbin's `av-offset`, which can only
-//! delay a stream from the seek point on: after every seek and at every scene a sound moved later started with
-//! seconds of silence, because the sound from before the seek point was never decoded.
-//!
-//! Read from both real pipelines (a playbin over a real clip): after ▶ and after a seek both play and the sound
-//! pipeline stands at the picture's second less the delay; a pause holds both; a resume plays both in step again;
-//! where no shift covers the second there is no second pipeline and the picture's own sound is heard again.
-//! Needs GStreamer with `playbin` and `gtk4paintablesink` (the dev container installs both).
+//! F3.13 in the preview: a shifted camera's sound is moved, played by a second, sound-only pipeline of the same file
+//! from picture − delay on the picture pipeline's clock, through ▶, seek, pause and resume, and gone where no shift
+//! covers the second. Needs GStreamer with `playbin` and `gtk4paintablesink`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -86,8 +80,7 @@ fn both() -> (Option<f64>, Option<f64>) {
     (picture, sound)
 }
 
-/// Wait until both pipelines play and the sound stands `delay` behind the picture (within 0.15 s), held there for
-/// several reads in a row; fail with what they DO say.
+/// Wait until both play, the sound `delay` behind the picture within 0.15 s for several reads in a row.
 fn in_step(delay: f64, what: &str) {
     let mut seen = Vec::new();
     let mut good = 0;
@@ -132,8 +125,7 @@ fn f3_13_the_moved_sound_plays_from_a_second_pipeline_in_step_with_the_picture()
             "▶ plays"
         );
         in_step(2.0, "after ▶ at 6 s");
-        // 2026-11-20: the shift moves the PICTURE (the default): the player reads the file 2 s ahead of the session
-        // clock, and the moved sound (picture − 2 s) is the session's own second — no jump at a cut to this camera.
+        // The shift moves the picture by default: the player reads the file 2 s ahead, the sound on the session clock.
         let ahead = || {
             let picture = naivepost::play_built_in::position()?;
             let session = ui::cut_record_play::video_second()?;
@@ -162,8 +154,7 @@ fn f3_13_the_moved_sound_plays_from_a_second_pipeline_in_step_with_the_picture()
             Some(true),
             "the picture's own sound is silenced"
         );
-        // Silenced in the app's own filter, never with playbin's `mute`: that one reaches the sound server, which
-        // remembers it for the app, and the moved sound's own pipeline then came up muted (silent on 10-interview).
+        // Silenced in the app's own filter, never playbin's `mute`, which the sound server remembers for the app.
         assert!(
             !play_shift::any_mute_for_test(),
             "no pipeline is muted with `mute` while the moved sound plays"
@@ -183,7 +174,6 @@ fn f3_13_the_moved_sound_plays_from_a_second_pipeline_in_step_with_the_picture()
         );
         in_step(2.0, "after a seek to 9 s");
 
-        // ⏸ holds both.
         naivepost::play_back::halt();
         let paused = wait_for(
             || {
@@ -198,7 +188,6 @@ fn f3_13_the_moved_sound_plays_from_a_second_pipeline_in_step_with_the_picture()
             "a pause holds the sound too: {:?}",
             play_shift::sound_state_for_test()
         );
-        // ▶ on: both play in step from where they were held.
         assert!(naivepost::play_built_in::resume(), "resumed");
         in_step(2.0, "after a resume");
 
@@ -226,8 +215,7 @@ fn f3_13_the_moved_sound_plays_from_a_second_pipeline_in_step_with_the_picture()
             !naivepost::play_built_in::picture_quiet(),
             "the picture's own sound is back"
         );
-        // The other choice: a shift that moves the SOUND leaves the picture on the session clock and plays the sound
-        // 2 s behind it, as the first build did.
+        // A shift that moves the sound leaves the picture on the session clock and plays the sound 2 s behind it.
         let mut sound_moves =
             naivepost::cut::load(&naivepost::layout::Tree::new(&dir).expect("tree")).expect("cut");
         sound_moves.fx[0].moves = naivepost::fx_audio_shift::MOVES_SOUND.into();

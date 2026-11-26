@@ -20,7 +20,6 @@ fn screen_page(screen: &str) -> Option<&'static str> {
         "03-window" | "03-settings" | "03-sources" | "03-new-confirm" | "03-profiles" => {
             Some("Prepare")
         }
-        // Program-side screens: no `spec/img` counterpart.
         "03-log-link" => Some("Prepare"),
         "04-prepared" => Some("Prepare"),
         "03-runbar" | "03-runbar-busy" => Some("Prepare"),
@@ -77,18 +76,15 @@ pub fn run(
     let screen = screen.to_string();
     let dir = dir.to_path_buf();
     app.connect_activate(move |app| {
-        // `bench_box` reads the requested row once, so ask before the window is built. `04-prompt-picker` asks
-        // for nothing: a request left over from an earlier shot would open another row.
+        // `bench_box` reads the requested row once, so ask before the window is built.
         if screen.as_str() == "04-prepare" {
             ui::set_bench_open_row(2);
         }
-        // Only `04-prepare` shows the override mark and Reset; stage it before the window (read once).
         if screen.as_str() == "04-prepare" {
             crate::snapshot_bench::stage_edited_row(2);
         }
-        // Take the folder on as Open does, before the window exists: `build_window` seeds session spans from it.
+        // As Open does, before the window: `build_window` seeds session spans from it.
         crate::startup::set_open_dir(&dir);
-        // `build_window` resets this door, and the Produce plates resolve `project:` paths at paint time.
         crate::ui::produce_paint::note_open_project(&dir);
         if screen_page(&screen) == Some("Narrate") {
             // Before the window is shown: a scroller hidden during `refresh` (§A.7) stays hidden.
@@ -97,7 +93,6 @@ pub fn run(
                 println!("snapshot: take band seeded = {band}");
             }
         }
-        // §4's rows must be in the session before the page is built (`sources_list` draws at build time).
         let staged_model =
             if matches!(screen.as_str(), "03-sources" | "04-prepare" | "04-prompt-picker") {
                 crate::snapshot_sources::staged()
@@ -105,7 +100,6 @@ pub fn run(
                 model.clone()
             };
         let window = ui::build_window(app, &staged_model, page);
-        // Seed the project's own `cut/cut.json` over `build_window`'s default; a missing file draws the empty hint.
         if let Some(loaded) = layout::Tree::new(&dir).ok().and_then(|tree| cut::load(&tree).ok()) {
             ui::seed_review_cut( &loaded);
             // `build_window` drew the camera rows before the seed landed.
@@ -119,7 +113,6 @@ pub fn run(
                 cut::Seg { s: 10.0, e: 30.0, cam: 0, ..Default::default() },
                 cut::Seg { s: 40.0, e: 60.0, cam: 0, ..Default::default() },
             ];
-            // F2.8 S2: the band and wave rows exist only with a lane and the session tape.
             let folded = cut::Cut {
                 segs: folded_segs,
                 ..Default::default()
@@ -130,27 +123,21 @@ pub fn run(
                 end: 120.0,
             }]);
             ui::seed_review_cut( &folded);
-            // Badges are only recorded once drawn, so refresh before pressing a fold.
             ui::refresh_fold_badges(&window);
             ui::press_fold_gap(&window, 1);
             ui::refresh_camera_rows(&window);
             // The fixture ships no extracted frames; write one PNG named by `clock::frame_name`.
             seed_snapshot_frame(&dir, "session-tape", 0.0);
-            // Tell the page which session the preview watches before repainting.
             ui::cut_picture::set_preview_camera_base("session-tape");
             ui::cut_picture::set_snapshot_dir(&dir);
-            // Called again after layout: before `present()` the panel is 0x0, so the first frame pick is wrong.
+            // Again after layout: before `present()` the panel is 0x0.
             let _painted = crate::ui::cut_picture::refresh(&window);
-            // Zoom via the toolbar's + door so badge **31** appears because the tape outgrows the view (§A);
-            // six steps from 4 px/s land on 15 px/s.
             for _ in 0..6 {
                 ui::press_zoom(&window, true);
             }
         }
-        // §2's busy face, driven through the program's own doors: seed a cut, place the red line, press the
-        // page's ▶ (without a line `press_recording` answers `NoFootage`). Ends on ⏸ "Pause".
         if screen == "03-runbar-busy" {
-            // Seeded before the tab switch: `run()` seeds the cut slot only after `build_window`.
+            // Before the tab switch: `run()` seeds the cut slot only after `build_window`.
             ui::seed_review_cut(
                 &cut::Cut {
                     segs: vec![
@@ -163,13 +150,11 @@ pub fn run(
             ui::tab_button(&window, crate::shell::Page::Cut)
                 .expect("the shell has a Cut tab")
                 .emit_clicked();
-            // Both doors: `set_line_position` places the drawn line, `set_playhead` the player's clock that
-            // `preview::press_recording` plays from (the line alone answers `NoFootage`).
+            // The line alone answers `NoFootage`: `preview::press_recording` plays from the player's clock.
             ui::set_line_position(&window, crate::cut_line::LinePos { t: 15.0 });
             ui::set_playhead(&window, 15.0);
             ui::play_recording_button(&window).expect("the Cut page carries play-recording-button")
                 .emit_by_name::<()>("clicked", &[]);
-            // §F0.2 S2: this press is the one thing that repaints the bar; it pauses the preview.
             ui::play_button(&window).expect("the run bar has a ▶").emit_by_name::<()>("clicked", &[]);
             let parked = ui::preview_player().transport;
             let status = ui::state(&window).status;
@@ -177,7 +162,6 @@ pub fn run(
                 !parked.playing && parked.started,
                 "S2 should have parked the preview: transport {parked:?}, status {status:?}"
             );
-            // `Transport::cued`: ▶ still owes a resume. Read off the widget so a bar that forgot to repaint fails here.
             let parked_face = face_of(&window);
             assert_eq!(
                 parked_face.0,
@@ -192,10 +176,8 @@ pub fn run(
             assert_eq!(busy.0, crate::run::PAUSE_ICON, "a playing preview turns ▶ into ⏸ (§2)");
             assert_eq!(busy.1, crate::run::PAUSE_TOOLTIP, "and the tooltip is §2's own word for it");
             assert!(busy.2, "and there is still something to stop");
-            // A 16 px glyph is illegible in a full-window shot, so the face goes to `shots/03-runbar-busy.face.png`.
             println!("snapshot: 03-runbar-busy face = {} {:?}, stop sensitive = {}", busy.0, busy.1, busy.2);
         }
-        // F2.12 (2026-11-20): an opaque still's insert form — two choices, short words.
         if screen == "05-insert-still" {
             let still = dir.join("assets").join("slide.png");
             let _ = std::fs::create_dir_all(dir.join("assets"));
@@ -209,7 +191,6 @@ pub fn run(
             println!("snapshot: 05-insert-still | {said}");
             ui::cut_view::repaint_page(&window);
         }
-        // Staged in `snapshot_insert`.
         if screen == "05-insert" || screen == "05-insert-form" {
             let said = crate::snapshot_insert::stage(&window, &dir);
             let words: Vec<String> = said.iter().map(|line| line.replace('|', "/")).collect();
@@ -218,9 +199,7 @@ pub fn run(
             ui::cut_view::repaint_page(&window);
             ui::refresh_camera_rows(&window);
         }
-        // §F2.9: the Cut page after the whole flow, driven through the doors the buttons fire, never by poking state.
         if screen == "05-copy" {
-            // One take that does NOT start at 0:00: a paste must ask the tape for the material under the span.
             ui::set_session_recordings(&[crate::timeline::Recording {
                 base: "session-tape".to_string(),
                 start: 10.0,
@@ -233,14 +212,12 @@ pub fn run(
                 ],
                 ..Default::default()
             };
-            // A sound paste refuses a recording the session's file list does not hold, so add it to the session too.
             ui::session_handle().borrow_mut().sources.push(crate::project::Source {
                 path: "mic-lav.wav".to_string(),
                 footage: true,
                 ..Default::default()
             });
             ui::seed_review_cut( &kept);
-            // Deepen the zoom: at 4 px/s a 12 s copy is a smudge.
             for _ in 0..6 {
                 ui::press_zoom(&window, true);
             }
@@ -254,7 +231,6 @@ pub fn run(
             let recopied = ui::press_copy(&window);
             ui::set_line_position(&window, cut_line::LinePos { t: 55.0 });
             let pasted = ui::press_paste(&window);
-            // S2's sound branch: lies over TWO kept stretches (the 0:40-0:50 hole splits it).
             ui::draw_selection(
                 &window,
                 crate::cut_select::Surface::WaveStrip,
@@ -265,7 +241,6 @@ pub fn run(
             let sound_copied = ui::press_copy(&window);
             ui::set_line_position(&window, cut_line::LinePos { t: 24.0 });
             let laid = ui::press_paste(&window);
-            // S2's refusal: a hand starting inside the hole with the line at 0:41, so the copy STAYS in hand.
             ui::draw_selection(
                 &window,
                 crate::cut_select::Surface::WaveStrip,
@@ -276,16 +251,14 @@ pub fn run(
             let held_again = ui::press_copy(&window);
             ui::set_line_position(&window, cut_line::LinePos { t: 41.0 });
             let refused = ui::press_paste(&window);
-            // Queue the repaint the view's own door would; otherwise the pre-press picture is painted.
+            // Queue the repaint the view's own door would, or the pre-press picture is painted.
             ui::cut_view::repaint_page(&window);
             println!("snapshot: 05-copy | {recopied} | {pasted}");
             println!("snapshot: 05-copy sound | {sound_copied} | {laid} | {held_again} | {refused}");
             ui::refresh_camera_rows(&window);
         }
-        // §F2.14: §S1's first refusal beside a suggestion landed through the doors ▶ fires (`refuse_suggest_run`, `press_landed`).
         if screen == "05-suggest" {
             let staged = crate::snapshot_suggest::stage();
-            // Without a declared session the strip has no seconds to lay out.
             ui::set_session_recordings(&[crate::timeline::Recording {
                 base: "session-tape".to_string(),
                 start: 0.0,
@@ -295,7 +268,7 @@ pub fn run(
             let refused = ui::cut_suggest_land::refuse_suggest_run( true)
                 .unwrap_or_else(|| crate::suggest::BUSY.to_string());
             ui::window::set_status_line(&window, &refused);
-            // A fresh scratch session folder has no transcript, so §S1's word gate answers before any socket is dialled.
+            // No transcript in a fresh session folder: §S1's word gate answers before any socket.
             let pressed = crate::snapshot_suggest::press_through_page(&window);
             println!("snapshot: 05-suggest press said: {pressed}");
             let landed = crate::snapshot_suggest::press_landed(&window);
@@ -305,33 +278,25 @@ pub fn run(
                 ..Default::default()
             });
             println!("snapshot: 05-suggest | {refused} | {landed} | {segs} segs | {} s", seconds.round());
-            // Read back so the shot proves the landing reached a file.
             let written = staged
                 .as_ref()
                 .map(|tree| tree.cut_json().is_file())
                 .unwrap_or(false);
             println!("snapshot: 05-suggest cut.json written: {written}");
-            // The refreshes a mutating verb does after publishing (see `cut_verb_press`'s tail).
             ui::refresh_fold_badges(&window);
             ui::refresh_camera_rows(&window);
             ui::refresh_effects_lane(&window);
-            // The form column is built once for an empty cut; only a verb repaints it.
             crate::ui::window::refresh_cut_readouts(&window);
         }
-        // §F2.14 S2a: ▶ in the WORDS mode through `cut_suggest_words_run::press_words`, with the session folder
-        // staged by `snapshot_words`.
         if screen == "05-words" {
             let staged = crate::snapshot_words::stage();
             let project = staged.as_ref().and_then(crate::snapshot_words::stage_session);
-            // The words arm reads footage rows off the project the WINDOW holds, so swap in the staged one, then
-            // rescan via `refresh_page_spans` as a real Open does.
+            // The words arm reads footage off the window's project, so swap in the staged one and rescan as Open does.
             if let Some(project) = project {
                 ui::session_handle().replace(project);
                 ui::cut_session::refresh_page_spans(&crate::snapshot_words::base_cut());
                 ui::window_policy::write_policy_field( "cutMode", "words", "this shot", project::Origin::User);
-                // Re-seed the page's cut here: `run`'s early seed read the `--project` fixture's `cut.json`.
                 ui::cut_suggest_land::point_session_at(staged.clone());
-                // Publish through `write_cut_at`, §7's one writer for `cut.json`.
                 if let Some(tree) = staged.as_ref() {
                     crate::cut_save::write_cut_at(&crate::snapshot_words::base_cut(), tree)
                         .expect("snapshot: the staged cut.json is writable");
@@ -353,13 +318,11 @@ pub fn run(
                 ui::refresh_camera_rows(&window);
                 ui::refresh_effects_lane(&window);
                 crate::ui::window::refresh_cut_readouts(&window);
-                // The zoom floor is set by the DECLARED tape (§A); grow and repaint the band at the settled width.
                 let view = ui::cut_view::surface_width(&window);
                 ui::cut_view::set_pps(ui::cut_view::floor_pps(view));
                 ui::cut_view::repaint_page(&window);
             }
         }
-        // Screens that stage their own state live in their own modules, run after every Cut-page arm laid out its strip.
         crate::snapshot_effects::paint(&window, &dir, &out, &screen);
         crate::snapshot_preview::paint(&window, &dir, &out, &screen);
         crate::snapshot_narrate::stage(&window, &dir, &screen);
@@ -376,15 +339,11 @@ pub fn run(
             let said = crate::snapshot_rows::stage(&window, &dir);
             println!("snapshot: 05-rows | {}", said.join(" | "));
         }
-        // Written AFTER the publish above: a later `build()` (one per tab) re-reads these files.
+        // After the publish above: a later `build()` re-reads these files.
         crate::snapshot_narrate::seed_project_files(&screen);
 
-        // F0.8's subject is the confirmation dialog, not the window behind it.
         let subject: Option<gtk::Widget> = match screen.as_str() {
-            // Staged by the `05-insert` arm; this form stays open on purpose. Painted as the whole window since a
-            // form cannot be reparented out of the Cut page.
             "05-insert-form" => None,
-            // §08's ✎ dialog is the subject, opened as the chip opens it.
             "08-words" => {
                 ui::produce_words::open_reword(&window, 0, "Ethereum, one lecture at a time");
                 let shown = ui::produce_words::open_dialog().expect("the chip opens its dialog");
@@ -398,17 +357,13 @@ pub fn run(
                 shown.present();
                 Some(shown.upcast())
             }
-            // §5b's Profiles window as New opens it: the template, then the Cut, Narrate and Produce settings.
             "03-profiles" => {
                 let shown = ui::profiles_dialog::open_edit(None, None);
                 shown.set_default_size(900, 1100);
                 shown.present();
                 Some(shown.upcast())
             }
-            // `no_probe` fails every row; press the ffmpeg row once through `press_test` with `checks::ffmpeg_verdict`'s
-            // own sentence, as the spec's picture shows a passed ffmpeg test.
             "03-settings" => {
-                // §5's picture is of a configured machine.
                 let shown = ui::settings::build_from(
                     None,
                     ui::settings::no_probe(),
@@ -419,10 +374,7 @@ pub fn run(
                 crate::snapshot_settings::stage_model_list(&shown);
                 Some(shown.upcast())
             }
-            // The subject is the picker LIST (see `snapshot_subjects::subject_takes_the_name`): a DropDown pops its
-            // rows on their own surface, absent from the window's render node. Row 2 = "Describe" per `bench::ROWS`.
             "04-prompt-picker" => None,
-            // §1's picture is captioned "Prepare page, LOG OPEN": open and fill the expander through the door §7's recorder writes through.
             "03-window" => {
                 let step = crate::run::step(crate::shell::Page::Prepare).label();
                 ui::note_exchange_line(&format!(">>> {step}: 451.4 kB of text and 0 image(s) went to the LLM"));
@@ -435,7 +387,6 @@ pub fn run(
                 println!("snapshot: 03-sources rows = {}", crate::snapshot_sources::stage(&window));
                 None
             }
-            // Lines go in through `ui::note_exchange_line`, which fills the expander as a live run does.
             "03-log-link" => {
                 let step = crate::run::step(crate::shell::Page::Prepare).label();
                 ui::note_exchange_line(&format!(">>> {step}: 451.4 kB of text and 0 image(s) went to the LLM"));
@@ -443,8 +394,6 @@ pub fn run(
                 ui::note_exchange_line(&crate::exchanges::link_line("llm/prepare-page.html"));
                 None
             }
-            // §S7/S8 driven through the ▶ handler's door (`ui::prepare_guard::say_ending`) over a scratch
-            // `.naivepost` holding one file per prepare/ subfolder.
             "04-prepared" => {
                 let root = std::env::temp_dir().join(format!("naivepost-snap-04-prepared-{}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&root);
@@ -462,9 +411,8 @@ pub fn run(
                 }
                 let bar = ui::run_bar(&window).expect("the window carries a run bar");
                 let queue = ui::run_queue(&window).expect("the window carries a run queue");
-                // The ending counts from `save_apply::save_target()`, so take the scratch project on first, as Open does.
+                // The ending counts from `save_apply::save_target()`, so take the scratch project on first.
                 crate::startup::set_open_dir(&session);
-                // A run has to be OPEN for its ending to be one: `start_run` is what §S7's "fraction 1" and §S4's close act on.
                 let mut exchange = crate::exchanges::RunLog::new();
                 crate::runqueue::start_run(
                     &mut bar.borrow_mut(),
@@ -491,13 +439,13 @@ pub fn run(
                     &ui::log_expander(&window).expect("the shell carries the log expander"),
                     &view,
                 );
-                // §S7: the ending is the run's LAST word, so it goes back after the close.
+                // §S7: the ending is the run's last word, so it goes back after the close.
                 if !bar.borrow().status.is_empty() {
                     let said = bar.borrow().status.clone();
                     status.set_text(&said);
                 }
                 show_the_log(&window).expect("the shell's log opens for its own snapshot");
-                // `show_the_log` paints through `paint_progress`, whose status write would otherwise be the last word.
+                // `show_the_log`'s status write would otherwise be the last word.
                 if !bar.borrow().status.is_empty() {
                     let said = bar.borrow().status.clone();
                     status.set_text(&said);
@@ -505,21 +453,16 @@ pub fn run(
                 let _ = std::fs::remove_dir_all(&root);
                 None
             }
-            // F3.5's subject is the form itself; the Cut page's own column collapses to a sliver headless, so the
-            // page needs a readable width, set above before `present()`.
             _ => None,
         };
         if subject.is_none() {
-            // §1: every screenshot is taken at the minimum size, which `build_window` opens at; some screens ask for wider.
             if screen_page(&screen) == Some("Cut") || screen_page(&screen) == Some("Narrate") {
-                // Wider only for the pass screens: effects bars laid out along seconds crowd into the leftmost tenth at 1240 px.
                 let wide = matches!(screen.as_str(), "06-speeds" | "06-decorations" | "06-flows");
                 window.set_default_size(if wide { 2400 } else { 1280 }, crate::shell::WINDOW_MIN_H);
             }
             window.present();
         }
-    // Headless, nothing repaints between the map and the shot: drain the loop so GTK lays the page out
-    // (a `DrawingArea` clips to its allocation, and the Prepare paned measures 0 px before it).
+    // Headless, nothing repaints between map and shot: drain the loop so GTK lays the page out.
         if screen_page(&screen) == Some("Prepare") || screen_page(&screen) == Some("Produce") {
             let context = glib::MainContext::default();
             for _ in 0..64 {
@@ -528,7 +471,6 @@ pub fn run(
                 }
             }
         }
-        // §4's picture is a CROP of one column, which a whole-window shot cannot show.
         if screen == "03-sources" || screen_page(&screen) == Some("Prepare") {
             crate::snapshot_sources::stage_for_shot(&window);
         }
@@ -540,8 +482,7 @@ pub fn run(
             }
         }
             if screen_page(&screen) == Some("Cut") {
-            // §A's preview fills the upper pane: hand the panel the pane it ACTUALLY got. Not for `05-rows`,
-            // whose staging shrinks this pane on purpose (its camera rows would be pushed past ~890 px).
+            // Hand the panel the pane it actually got; not `05-rows`, whose staging shrinks this pane on purpose.
             if let (Some(panel), Some(split)) = (
                 ui::find_source_widget(&window, "preview-panel"),
                 ui::find_source_widget(&window, "cut-page-split")
@@ -553,7 +494,7 @@ pub fn run(
                     .unwrap_or(1);
                 // Pass the panel's own width: `grow_to` floors it at the declared 1280 (nothing ffprobes headless).
                 let panel_w = panel.width().max(1);
-                // Ceiled at §A's opening: feeding the pane's current height back unceiled loops, and the pane overflows the divider.
+                // Ceiled: feeding the pane's height back unceiled loops and overflows the divider.
                 let tall = crate::ui::cut_page_layout::preview_ask_ceiling(top_h);
                 crate::ui::cut_preview_panel::grow_to(&panel, panel_w as f64, tall as f64);
                 crate::ui::cut_preview_frame::repaint(&window);
@@ -562,15 +503,11 @@ pub fn run(
             }
         }
 
-/// Room below the caption form in the Cut column: the footer note and the bottom band.
-/// Overshoot only leaves white space; undershoot hides the row the screen shows.
 const FORM_UNDER_PX: i32 = 380;
 
-            // `06-text`'s form falls below §1's fixed height; grow the window with `set_size_request` (a default
-            // size is only an `adw::ApplicationWindow` floor) to what the page's column wants.
+            // `06-text`'s form falls below §1's height: grow the window (a default size is only a floor).
             if screen == "06-text" {
-                // The `text-form-<tab>` holder is unusable here (`show_text_form` fills the FIRST holder of that name);
-                // the column's own bottom plus `FORM_UNDER_PX` is the honest number.
+                // Not the `text-form-<tab>` holder: `show_text_form` fills the first holder of that name.
                 let column_bottom = ui::find_source_widget(&window, "cut-page-split")
                     .and_then(|w| w.downcast::<gtk::Paned>().ok())
                     .and_then(|split| split.end_child())
@@ -593,10 +530,7 @@ const FORM_UNDER_PX: i32 = 380;
                 );
             }
             if screen == "05-cut" {
-                // The band's red line is the PREVIEW's playhead (`band_scene_for` reads the player), not the cursor state.
                 ui::set_playhead(&window, 24.0);
-                // Badge **31** (§A): shown only because `cut_view::extents` says the tape overflows. Press + while it
-                // still fits; on this 0-120 take it already overflows, so the printed pps is §A's 15.
                 let band_view = crate::ui::cut_view::surface_width(&window);
                 let (open_total, open_view) = crate::ui::cut_view::extents(band_view);
                 let mut steps = 0;
@@ -625,7 +559,6 @@ const FORM_UNDER_PX: i32 = 380;
             if screen == "05-rows" {
                 ui::set_playhead(&window, crate::snapshot_rows::LINE_T);
 
-                // F2.10: refuse to write a PNG that does not cover both camera plates, rows 1 over 2 as in `spec/img/05-rows.png`.
                 let tops = crate::snapshot_rows::row_tops(&window);
                 let (first, second) = (tops[0], tops[1]);
                 let covers = crate::snapshot_rows::shot_covers(&window, first, window.height());
@@ -645,8 +578,6 @@ const FORM_UNDER_PX: i32 = 380;
                     OUT.with(|e| *e.borrow_mut() = Some(why));
                 }
             }
-            // A project's own cut as it stands, nothing staged: what a person sees on opening it. `NP_SHOT_AT`
-            // (seconds) puts the line there and zooms the band in on it, to look at one place of a real cut.
             if screen == "05-as-is" {
                 if let Some(at) = std::env::var("NP_SHOT_AT").ok().and_then(|v| v.parse::<f64>().ok()) {
                     ui::set_line_position(&window, cut_line::LinePos { t: at });
@@ -660,7 +591,6 @@ const FORM_UNDER_PX: i32 = 380;
                         crate::ui::cut_view::extents(crate::ui::cut_view::surface_width(&window));
                     let x = crate::ui::cut_select_press::Geometry::of().px_of(at) + crate::ui::cut_view::origin();
                     crate::ui::cut_view::set_origin(x - view / 2.0, total, view);
-                    // `NP_SHOT_OPEN=audioshift`: the ⇆ Audio shift form opened there, as the menu opens it.
                     if std::env::var("NP_SHOT_OPEN").as_deref() == Ok("audioshift") {
                         ui::note_place(true);
                         let said = crate::ui::cut_audio_shift_hand::press_audio_shift_item(&window);
@@ -673,19 +603,15 @@ const FORM_UNDER_PX: i32 = 380;
             if screen == "05-cut" || screen == "05-rows" {
                 crate::ui::cut_picture::refresh(&window);
             }
-            // The staging ran before `present()`, so the take band's width was an unmapped widget's.
             if screen_page(&screen) == Some("Narrate") {
                 crate::ui::narrate_band::note_lane_size(&window);
                 crate::ui::narrate_band::repaint(&window);
             }
         }
         let painted = subject.clone().unwrap_or_else(|| window.clone().upcast());
-        // A glyph is illegible in a window shot: paint the ▶ into `<out>` and the window beside it as `-window.png`.
         let face_only = screen == "03-runbar-busy";
         let menu_over_page = crate::snapshot_effect_menu::shot_sidecar_wanted();
-        // Screens whose spec picture is a subject of its own (popover, lane, framed frame) take the asked
-        // filename (`snapshot_subjects`' table); the page goes beside it as `<name>-page.png`, named so it sorts
-        // BEFORE the asked filename: a viewer takes the last PNG written, which must be the subject.
+        // The subject takes the asked filename; `<name>-page.png` sorts before it (a viewer takes the last PNG).
         let page_out = if crate::snapshot_subjects::subject_takes_the_name(&screen) {
             out.with_extension("page.png")
         } else {
@@ -697,8 +623,7 @@ const FORM_UNDER_PX: i32 = 380;
         let face_out = out.with_extension("face.png");
         let out = out.clone();
         let app = app.clone();
-        // §1: headless GTK never honours a smaller size after the map, so clamp to the minimum once the layout
-        // has settled. Dialog subjects keep their own size.
+        // Headless GTK ignores a smaller size after the map, so clamp once the layout settled; dialogs keep theirs.
         if subject.is_none() {
             let want_w = window.default_width().max(crate::shell::WINDOW_MIN_W);
             let want_h = window.default_height().max(crate::shell::WINDOW_MIN_H);
@@ -711,13 +636,13 @@ const FORM_UNDER_PX: i32 = 380;
                 |_| {},
             );
             crate::snapshot_face::pump_context(32);
-            // Re-ask §A's openings at §1's real size: headless `notify::height` never fires for a widget allocated once (`snapshot_layout`).
+            // Headless `notify::height` never fires for a widget allocated once (`snapshot_layout`).
             crate::snapshot_layout::rest_page_splits(&window);
             crate::snapshot_face::pump_context(16);
             crate::snapshot_face::set_shot_size(want_w, want_h);
         }
         crate::snapshot_band::rest_band(&window);
-        // A page whose minimum eats the run-bar row still exits 0, so report where the bottom band landed.
+        // A page whose minimum eats the run-bar row still exits 0, so report where the band landed.
         if let Some(said) = crate::snapshot_band::report(&window) {
             println!("snapshot: {said}");
         }
@@ -753,8 +678,7 @@ const FORM_UNDER_PX: i32 = 380;
                     OUT.with(|e| *e.borrow_mut() = Some(err));
                 }
             } else if menu_over_page {
-                // §2: the window keeps `<name>.png` and the ✚ Effect menu is painted where its button sits; a popover
-                // lives on a separate surface and cannot come out of the render node.
+                // A popover lives on its own surface, so the ✚ Effect menu is painted where its button sits.
                 let painted_menu = match &staged_menu {
                     Some(menu) => crate::snapshot_effect_menu::paint_staged(&window, menu, &out),
                     None => Err("the ✚ Effect menu was not staged".to_string()),
@@ -786,8 +710,6 @@ const FORM_UNDER_PX: i32 = 380;
                     OUT.with(|e| *e.borrow_mut() = Some(err));
                 }
             } else if screen_for_picker == "04-prompt-picker" {
-                // §1: the window keeps the asked filename and the picker list is painted hanging under its button; the
-                // sidecar is a copy of the page for comparison with `04-prepare.png`.
                 let painted_here = match crate::snapshot_prompt_picker::paint_open_over_window(&window, &out) {
                     Ok((rows, tick)) => {
                         println!("snapshot: {tick} ({rows} rows), over the page");
@@ -835,7 +757,6 @@ const FORM_UNDER_PX: i32 = 380;
                 OUT.with(|e| *e.borrow_mut() = Some(err));
             }
             if let Some(sidecar) = crate::snapshot_subjects::subject_sidecar(&screen_for_frame) {
-                // Cropped here, not during staging: a render node needs the window mapped and drawn.
                 if sidecar == "lane-shot" {
                     match crate::snapshot_lane::paint_track_area(
                         &window,
@@ -845,7 +766,6 @@ const FORM_UNDER_PX: i32 = 380;
                         Err(err) => eprintln!("snapshot: {err}"),
                     }
                 }
-                // Staging wrote the sidecar for every Cut-page shot; rename only where `page_out != out`.
                 let staged = out.with_extension(format!("{sidecar}.png"));
                 if page_out == out {
                 } else if let Err(err) = std::fs::rename(&staged, &out) {
@@ -879,8 +799,7 @@ pub fn exit_code(err: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// A mono 16-bit PCM wav of `samples` samples at `rate`, written without ffmpeg. Each 5 ms bucket carries a
-/// small tone burst so `wave_build::peak_byte` lands above zero without clipping: pure silence draws a flat line.
+/// Mono 16-bit PCM written without ffmpeg; small tone bursts, since pure silence draws a flat line.
 pub fn write_silence_wav(path: &Path, rate: u32, samples: u32) -> std::io::Result<()> {
     let data = (samples * 2) as usize;
     let mut bytes = Vec::with_capacity(44 + data);
@@ -897,8 +816,6 @@ pub fn write_silence_wav(path: &Path, rate: u32, samples: u32) -> std::io::Resul
     bytes.extend_from_slice(b"data");
     bytes.extend_from_slice(&(data as u32).to_le_bytes());
     bytes.resize(44 + data, 0);
-    // Speech-like envelope: syllables of 0.20-0.50 s separated by 0.15-0.40 s gaps, so the shape changes on a
-    // scale coarser than one 5 ms bucket. Lengths in SAMPLES; a seeded xorshift keeps every render identical.
     let period = (rate / 200).max(1) as usize;
     let mut rng: u64 = 0x2545_F491_4F6C_DD1D;
     let mut next = || {
@@ -924,7 +841,6 @@ pub fn write_silence_wav(path: &Path, rate: u32, samples: u32) -> std::io::Resul
     std::fs::write(path, bytes)
 }
 
-/// Seconds the shot's Narrate files hold: enough for the band to show takes at a readable px/s.
 const SEED_SECONDS: u32 = 45;
 const SAMPLE_RATE: u32 = crate::transcribe::SAMPLE_RATE as u32;
 
@@ -940,15 +856,13 @@ pub fn seed_voice_reference(tree: &crate::layout::Tree) -> bool {
         return false;
     }
     if crate::voice_ref::wav_header(&base).is_none() {
-        // At the DECODE rate (`transcribe::SAMPLE_RATE`) that `wave_build`'s fold assumes; a different length from
-        // the reference stops the wave part-way across the ruler.
+        // At the decode rate `wave_build`'s fold assumes, or the wave stops part-way across the ruler.
         if write_silence_wav(&base, SAMPLE_RATE, SEED_SECONDS * SAMPLE_RATE).is_err() {
             return false;
         }
     }
-    // `narrator1` takes the page off the captions-only face (`narrate_screen::CAPTIONS`).
     let _ = crate::narrate_data::write_voice(tree, "narrator1");
-    // §F4.6 S4 removes these on every take, and the shot's arm takes one after this runs: put them back.
+    // §F4.6 S4 removes these on every take, and the shot takes one after this: put them back.
     if crate::voice_ref::wav_header(&base).is_none() {
         let _ = write_silence_wav(&base, SAMPLE_RATE, SEED_SECONDS * SAMPLE_RATE);
     }
@@ -956,7 +870,6 @@ pub fn seed_voice_reference(tree: &crate::layout::Tree) -> bool {
     crate::ui::narrate_band::recording_seconds().is_some()
 }
 
-/// Stand a recording where the project's narrator-1 row points, pointing the row at it if that file is not there.
 fn seed_narrator_recording(tree: &crate::layout::Tree) -> bool {
     let Ok(mut project) = crate::project::load(tree.dir()) else {
         return false;
@@ -993,7 +906,6 @@ fn seed_narrator_recording(tree: &crate::layout::Tree) -> bool {
     crate::project::save(&project, tree.dir()).is_ok()
 }
 
-/// One audio file's seconds, via [`crate::narrate_band_face`]'s reading so shot and page agree.
 fn recording_seconds_of(path: &Path) -> Option<f64> {
     if let Some(seconds) = crate::voice_ref::wav_seconds(path) {
         return Some(seconds.max(0.1));

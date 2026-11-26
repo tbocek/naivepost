@@ -1,11 +1,10 @@
-//! §03-shell.md §1's tab row: the four tab words keep their whole label at the window's minimum size.
+//! §03-shell §1's tab row: the four tab words keep their whole label at the window's minimum size.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
 use crate::ui::window_bench::tab_buttons;
 
-/// Make every label inside this tab row show its whole word.
 pub fn keep_labels_whole(switcher: &adw::ViewSwitcher) {
     for button in tab_buttons(switcher.upcast_ref()) {
         for label in labels_of(&button) {
@@ -15,14 +14,12 @@ pub fn keep_labels_whole(switcher: &adw::ViewSwitcher) {
             label.set_width_chars(-1);
             label.set_hexpand(false);
         }
-        // A button that shrinks below its own label would clip it anyway.
         button.set_hexpand(false);
     }
 }
 
 pub fn style_as_joined(switcher: &adw::ViewSwitcher) {
     switcher.add_css_class(JOINED_CLASS);
-    // A group of buttons sitting in the bar, not a strip the bar's height tall.
     switcher.set_valign(gtk::Align::Center);
     static LOADED: std::sync::Once = std::sync::Once::new();
     LOADED.call_once(|| {
@@ -39,7 +36,6 @@ pub fn style_as_joined(switcher: &adw::ViewSwitcher) {
     });
 }
 
-/// The class [`style_as_joined`] puts on the switcher, which its CSS is scoped to.
 pub const JOINED_CLASS: &str = "naivepost-tabs";
 
 const JOINED_CSS: &str = "
@@ -79,7 +75,7 @@ viewswitcher.naivepost-tabs > button:checked {
 }
 ";
 
-/// Every label under `root` — a switcher button holds its label inside a box, not directly.
+/// A switcher button holds its label inside a box, not directly.
 fn labels_of(root: &gtk::Widget) -> Vec<gtk::Label> {
     let mut out = Vec::new();
     for child in root.observe_children().iter::<glib::Object>() {

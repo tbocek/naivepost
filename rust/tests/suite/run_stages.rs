@@ -1,12 +1,5 @@
-//! F0.5 S2/S3 walked, not just declared (spec/03-shell.md F0.5).
-//!
-//! `run_bookkeeping.rs` proves the vocabulary one call at a time. What it cannot show is the walk:
-//! that a step's tasks actually go through `qJob → qPush → (checkpoint → qTake → run → prog)* →
-//! qDone`, that the checkpoint is asked *between* subprocesses so ⏹ lands in the gap, and that a
-//! task whose output already exists is still taken. Those are `naivepost::run_stages`' rules, and
-//! they need real processes to be worth anything: every task here runs `/bin/sh -c`, which exists in
-//! every image this suite runs in, so the spawn path is the program's own and only the tool is
-//! swapped at the seam.
+//! F0.5 S2/S3 walked (spec/03-shell.md F0.5) — `naivepost::run_stages` drives real `/bin/sh -c` tasks through
+//! `qJob → qPush → (checkpoint → qTake → run → prog)* → qDone`, with the checkpoint between subprocesses.
 
 use std::time::{Duration, Instant};
 
@@ -15,8 +8,7 @@ use naivepost::run::{self, RunBar, Subprocesses};
 use naivepost::run_stages::{self, Stage, Task};
 use naivepost::runqueue::{Queue, CHECKPOINT_POLL, TRACK_FRAMES, TRACK_STT};
 
-/// The counting happens by side effect on the stage's argv: each task writes its own marker file, so
-/// "was this task run?" is answered by the filesystem rather than by trusting the driver's word.
+/// Each task writes its own marker file, so whether it ran is answered by the filesystem.
 fn marker_task(dir: &std::path::Path, name: &str) -> Task {
     let stamp = dir.join(format!("{name}.ran"));
     Task {
@@ -33,8 +25,6 @@ fn scratch(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-/// S2: the whole sequence, in order, over two real tasks — job named, tasks pushed, each taken,
-/// progress reported per task, the track closed with `done`.
 #[test]
 fn f0_5_s2_drive_runs_job_push_take_prog_done_in_that_order() {
     let dir = scratch("order");
@@ -50,7 +40,6 @@ fn f0_5_s2_drive_runs_job_push_take_prog_done_in_that_order() {
     let mut procs = Subprocesses::default();
     let drive = run_stages::drive_walk(&stages, &mut queue, || false, || false, |_| {}, &mut procs);
     assert_eq!(drive, run_stages::Drive::Done { ran: 2 });
-    // Both tasks really ran: their marker files exist.
     assert!(dir.join("one.ran").exists(), "the first task spawned");
     assert!(dir.join("two.ran").exists(), "the second task spawned");
     let track = queue.track(TRACK_STT);
@@ -65,8 +54,6 @@ fn f0_5_s2_drive_runs_job_push_take_prog_done_in_that_order() {
     );
 }
 
-/// S3: the checkpoint is asked before EVERY task, so a stop set after the first one leaves the rest
-/// unstarted rather than running into them.
 #[test]
 fn f0_5_s3_checkpoint_is_asked_between_every_task() {
     let dir = scratch("stop");
@@ -83,7 +70,6 @@ fn f0_5_s3_checkpoint_is_asked_between_every_task() {
         kind: "chunk",
         tasks,
     }];
-    // Stop becomes true once the first task has left its marker: the next checkpoint must see it.
     let seen = std::rc::Rc::new(std::cell::Cell::new(0usize));
     let probe = dir.clone();
     let counting = seen.clone();
@@ -126,7 +112,6 @@ fn f0_5_s3_a_pause_polls_and_then_runs() {
         kind: "chunk",
         tasks: vec![marker_task(&dir, "paused-then-run")],
     }];
-    // Paused for the first two checkpoints, then released.
     let polls = std::cell::Cell::new(0usize);
     let paused = move || {
         polls.set(polls.get() + 1);
@@ -152,8 +137,6 @@ fn f0_5_s3_a_pause_polls_and_then_runs() {
     );
 }
 
-/// S4 / §Failure-is-specific: a task whose program is missing fails with the program's own name in
-/// the error, so the log says which box to look at instead of leaving a mystery three stages in.
 #[test]
 fn f0_5_s4_a_failed_task_names_its_program_and_is_not_a_mystery() {
     let stages = vec![Stage {
@@ -183,9 +166,7 @@ fn f0_5_s4_a_failed_task_names_its_program_and_is_not_a_mystery() {
     }
 }
 
-/// The plan itself is built from the live project through the real argv builders, not hand-written:
-/// an empty session plans no work, and a session with recordings plans ffmpeg tasks whose arguments
-/// came out of `frames::scene_pass_plan` / `asr::cut_plan`.
+/// An empty session plans no work; a session with recordings plans tasks from the real argv builders.
 #[test]
 fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
     let empty = Project::default();
@@ -218,14 +199,10 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         clip: false,
     });
     let stages = run_stages::plan(run::Step::Prepare, &project);
-    // §F1.14: two sources could share seconds, so the recordings are lined up by their sound before
-    // anything is timed; the stages after it are the ones this test was written about.
     assert_eq!(stages[0].name, "sync", "lining up comes first");
     assert_eq!(stages[0].tasks[0].program, naivepost::sync_sound::SYNC_TASK);
     let stages = &stages[1..];
-    // §04 S6's order: ingest first (frames on one half of the bar, speech on the other), then the
-    // understanding stages that read what those wrote: the text gate and describe over the footage row
-    // (the gate always planned, judged by the main model when no decision model is set), fix over both.
+    // §04 S6's order: ingest first, then the stages that read what it wrote: text gate and describe, then fix.
     assert_eq!(
         stages.len(),
         5,
@@ -243,17 +220,12 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         "frames ride their own half of the bar"
     );
     assert_eq!(stages[1].track, TRACK_STT, "speech rides the other half");
-    // The frames row is a DIAL of this module, not one spawned command: §F1.6 S2's scene sweep plus one
-    // ffmpeg per frame is far more than a single task can carry, and the sweep's scores have to be read
-    // rather than discarded. `frames_run::stage` says so with its program word, as the speech and
-    // describe rows do.
+    // The frames row is a dial of `frames_run`, not one spawned command: the sweep's scores have to be read.
     assert_eq!(
         stages[0].tasks[0].program,
         naivepost::frames_run::FRAMES_TASK,
         "the frames pass is a dial of frames_run, not a spawned cut"
     );
-    // And the door's own argv builder is what the sweep will run, unchanged (S2): four frames a second,
-    // the throwaway 640-wide scale, and the detector reporting every score.
     let sweep = naivepost::frames::scene_pass_plan().join(" ");
     assert!(
         sweep.contains("fps=4") && sweep.contains("scdet"),
@@ -274,9 +246,7 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         ["sources/recording.mkv", "sources/talk.wav"],
         "F1.3 S0: the video is heard as well as the microphone"
     );
-    // The fix stage rides after describe. Its rows are the same kind of work -- a chat request -- except
-    // for §F1.8's two session rows that bracket them: S1's placement first (offsets before any block
-    // goes out) and S5-S7's merge last, both dials of `fix_session` rather than spawns.
+    // §F1.8's session rows bracket the fix requests: placement first, merge last, both dials of `fix_session`.
     let fix_programs: Vec<&str> = stages[4]
         .tasks
         .iter()
@@ -297,9 +267,7 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         Some(naivepost::fix_session::SESSION_TASK),
         "the fix stage closes with S5-S7's merge row: {fix_programs:?}"
     );
-    // The row carries what the door needs and nothing it has to compute: the recording and the language.
-    // Where each chunk is cut is the door's own plan (§F1.3), pinned in `tests/suite/audio_task_dial.rs`'s
-    // `..._s1_asr_is_asked_per_chunk_with_its_own_cut`.
+    // The row carries only the recording and the language; where chunks are cut is the door's own plan (§F1.3).
     assert_eq!(
         stages[1].tasks[1].args,
         vec![
@@ -308,15 +276,12 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         ],
         "the speech row names its source and the session language"
     );
-    // Narrate and Produce drive their own queues, so they ask for nothing here rather than being
-    // counted twice onto the same bar.
+    // Narrate and Produce drive their own queues, so they would not be counted twice onto the bar.
     assert!(run_stages::plan(run::Step::Narrate, &project).is_empty());
     assert!(run_stages::plan(run::Step::Produce, &project).is_empty());
 }
 
-/// `drive_worker` is the walk Prepare's worker runs: with a session that has work it walks the plan, and the
-/// run's own flags are what stops it, mirrored off the bar (`mirror_switches`) and read at each checkpoint,
-/// not captured at start.
+/// `drive_worker` reads the run's flags at each checkpoint (mirrored off the bar), not once at start.
 #[test]
 fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
     let mut project = Project::default();
@@ -333,9 +298,7 @@ fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
     });
     let mut bar = RunBar::default();
     run_stages::mirror_switches(&bar);
-    // No stop up: the walk runs and fails at the first row it cannot do — speech is a dial now, and with
-    // no decoded audio in the session there is nothing to ask audio.cpp about. Naming that reason is the
-    // honest answer, exactly as naming an absent ffmpeg was while this row spawned a cut.
+    // No stop up: the walk fails at the first row it cannot do (no decoded audio to ask audio.cpp about).
     let mut stages_seen: Vec<String> = Vec::new();
     let drive = run_stages::drive_worker(
         run::Step::Prepare,
@@ -360,7 +323,6 @@ fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
         }
         other => panic!("with nothing to transcribe the walk must report that, got {other:?}"),
     }
-    // With the stop flag already up, the very first checkpoint ends the walk: nothing ran.
     bar.stop_flag = true;
     run_stages::mirror_switches(&bar);
     let stopped =
@@ -375,8 +337,7 @@ fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
     }
 }
 
-/// F1.3 S0: a project of videos alone is transcribed, one speech row per video. The first rewrite heard only
-/// the rows that were not footage, so 07-news (19 videos) got no transcript and its fix wrote empty files.
+/// F1.3 S0: a project of videos alone is transcribed, one speech row per video.
 #[test]
 fn f1_3_s0_every_source_is_heard_a_videos_own_sound_too() {
     let mut project = Project::default();
@@ -400,7 +361,7 @@ fn f1_3_s0_every_source_is_heard_a_videos_own_sound_too() {
     assert_eq!(heard, ["sources/a.mkv", "sources/b.mkv"]);
 }
 
-/// ⏹ cancels the dial on the wire, and the row comes back with an error. That is the stop's doing: the run says stopped, not FAILED.
+/// ⏹ cancels the dial on the wire and the row errors: the run says stopped, not FAILED.
 #[test]
 fn a_row_that_errors_under_stop_is_a_stop_not_a_failure() {
     let stage = |program: &str| Stage {

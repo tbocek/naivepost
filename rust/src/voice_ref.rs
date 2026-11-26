@@ -6,49 +6,38 @@ use crate::layout::Tree;
 use crate::narrate_data;
 use crate::narrate_screen::CAPTIONS;
 
-// --- the numbers §10 lists for this flow -----------------------------------------------------
-
-/// P.eng.refMinTakeSeconds: the shortest stretch the automatic pick will use. Below this the model
-/// clones from too little audio and the voice wavers between lines.
+/// P.eng.refMinTakeSeconds: below this the model clones from too little audio and the voice wavers.
 pub const REF_MIN_TAKE_SECONDS: f64 = 5.0;
 
 pub const REF_WANT_SECONDS: f64 = crate::narrate_details::REFERENCE_WANTED_SECONDS;
 
-/// P.machine.refTakeMax: the most pieces the automatic pick may stitch together. More than three and
-/// the reference is a patchwork whose seams the clone inherits.
+/// P.machine.refTakeMax: the most pieces the automatic pick may stitch together.
 pub const REF_TAKE_MAX: usize = 3;
 
-/// P.eng.refMinWordsPerSecond: how dense a turn must be to be worth cloning. A sparse turn is the
-/// diarizer guessing over music or a door slam.
+/// P.eng.refMinWordsPerSecond: a sparser turn is the diarizer guessing over music or a door slam.
 pub const REF_MIN_WORDS_PER_SECOND: f64 = 1.5;
 
-/// P.eng.refPadSeconds: how far another speaker has to stay clear of a candidate take. It keeps the clone
-/// from hearing the other person's last word inside the reference.
+/// P.eng.refPadSeconds: how far another speaker stays clear of a take, so the clone never hears them.
 pub const REF_PAD_SECONDS: f64 = 2.0;
 
-/// The rate ceiling a picked wav must respect to be readable by the speech server (§F4.6 S3).
+/// The highest rate the speech server reads in a picked wav (§F4.6 S3).
 const READABLE_MAX_RATE: u32 = 48_000;
 
-/// `WAVE_FORMAT_EXTENSIBLE` — the header tag ffmpeg writes above 48 kHz or for non-standard channel
-/// masks, which the speech server refuses outright.
+/// The header tag ffmpeg writes above 48 kHz or for odd channel masks, which the speech server refuses.
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
-// --- S1: picking the voice -------------------------------------------------------------------
-
-/// What a voice choice resolved to. `Chosen` carries the sentence S1 says out loud; `Refused` carries
-/// the spec's refusal verbatim, which the page prints unchanged rather than paraphrasing.
+/// A voice choice; `Refused` carries the spec's refusal verbatim, printed unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceChoice {
-    /// Captions only: nothing is spoken, and S1 wants that said rather than left inferred from a grey
-    /// control.
+    /// Captions only: nothing is spoken, and S1 says so.
     Silent(String),
-    /// The voice is usable; `said` is the switch report.
-    Chosen { id: String, said: String },
-    /// The voice cannot be used; `why` is the sentence to print.
+    Chosen {
+        id: String,
+        said: String,
+    },
     Refused(String),
 }
 
-/// S1: resolve a picked voice against what Prepare actually tagged and what the voices folder holds.
 pub fn pick_voice(id: &str, narrators: usize, voice_files: &[String], dir: &str) -> VoiceChoice {
     if id == CAPTIONS {
         return VoiceChoice::Silent(SILENT_SWITCH.to_string());
@@ -71,14 +60,12 @@ pub fn pick_voice(id: &str, narrators: usize, voice_files: &[String], dir: &str)
     VoiceChoice::Refused(vanished_voice(id, dir))
 }
 
-/// S1's refusal when a slot has no recording tagged on the Prepare step.
 pub fn untagged_narrator(slot: usize) -> String {
     format!(
         "narrator {slot} is not tagged on the Prepare step \u{2014} tag a recording, or pick another voice"
     )
 }
 
-/// S1's refusal when a voices-folder file has gone missing since it was chosen.
 pub fn vanished_voice(name: &str, dir: &str) -> String {
     format!("voice {name} is no longer in {dir} \u{2014} pick another")
 }
@@ -99,28 +86,21 @@ pub fn invalidate_for_change(tree: &Tree, what: Changed) -> usize {
     narrate_data::drop_reference(tree, keep_base)
 }
 
-/// S1's report for captions only.
 pub const SILENT_SWITCH: &str =
     "no audio \u{2014} the narration is written and timed, never spoken";
 
-/// S1's report for a narrator slot.
 pub fn narrator_switch(slot: usize) -> String {
     format!(
         "voice: narrator {slot}'s \u{2014} it is re-cut from the recording on the next line spoken"
     )
 }
 
-/// S1's report for a voices-folder file.
 pub fn file_switch(name: &str) -> String {
     format!("voice: {name} \u{2014} \u{25b6} beside the sample plays it")
 }
 
-/// S1's report when installing a picked file failed; the reason goes to the log.
 pub const INSTALL_FAILED: &str = "could not install that voice \u{2014} see log";
 
-// --- S2: choosing the seconds the reference is cut from --------------------------------------
-
-/// One candidate piece for the automatic reference.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Piece {
     pub start: f64,
@@ -133,26 +113,20 @@ impl Piece {
     }
 }
 
-/// What the automatic pick decided.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReferencePlan {
     /// Hand-picked takes win outright: no cap, no diarization needed (S2).
     HandPicked(Vec<Piece>),
-    /// Pieces chosen from the diarized turns, within the wanted length and the piece cap.
     Automatic(Vec<Piece>),
-    /// No usable reference; `why` is the spec's sentence.
     Unavailable(String),
 }
 
-/// S2: decide what the reference is cut from, against the session's own Prepare output.
 pub fn plan_reference(
     takes: &[(f64, f64)],
     turns: &[(f64, f64, u32)],
-    // `&impl Fn` rather than `impl Fn`: after the plan is made, `recut_for_voice` asks this same counter for
-    // the pieces it kept, to put §6's real word count in the build log. Taking it by value would consume it.
+    // `&impl Fn`: `recut_for_voice` asks this counter again after the plan, for the build log's word count.
     words_in: &impl Fn(f64, f64) -> usize,
-    // §6 (`Automatic ranking`): "narrowed to their words" — the transcript's own span inside a window, so
-    // the diarizer's turn can be cut down to what was actually said. `None` = no words there at all.
+    // §6: the transcript's span inside a window, so a turn is cut down to what was said; `None`: no words.
     words_span: &impl Fn(f64, f64) -> Option<(f64, f64)>,
     narrator_speaker: u32,
 ) -> ReferencePlan {
@@ -207,9 +181,7 @@ pub fn plan_reference(
         candidates = sparse;
     }
 
-    // §F4.6's ranking: by the WORDS said in each stretch, its length only breaking a tie. Ranking by length
-    // alone would take a slow rambling take over a dense one carrying twice the speech, and the clone learns
-    // the voice, not the pacing, so density is what matters.
+    // §F4.6: rank by the words said in each stretch, length only breaking a tie (the clone learns the voice).
     candidates.sort_by(|(a, a_words), (b, b_words)| {
         b_words.cmp(a_words).then(
             b.seconds()
@@ -234,7 +206,6 @@ pub fn plan_reference(
     ReferencePlan::Automatic(chosen)
 }
 
-/// The turn's own seconds: the span a speaker holds in the diarization.
 pub fn turn_seconds(turns: &[(f64, f64, u32)], speaker: u32) -> f64 {
     turns
         .iter()
@@ -258,26 +229,19 @@ pub fn ranked_speaker(turns: &[(f64, f64, u32)]) -> Option<u32> {
     best.map(|(_, speaker)| speaker)
 }
 
-/// S2's refusal when there is no diarization to choose from at all.
 pub const NO_DIARIZATION: &str =
     "no diarization for X -- run Prepare, or pick the seconds by hand under the video";
 
-/// S2's refusal when diarization exists but nothing clean and long enough turned up.
 pub const NO_CLEAN_STRETCH: &str = "no clean solo stretch found for the voice reference";
 
-/// S2's refusal naming the slot when nothing is tagged for it.
 pub fn nothing_tagged(slot: usize) -> String {
     format!("nothing is tagged as narrator {slot} on the Prepare step")
 }
 
-// --- S3: the real level-and-shift leg -------------------------------------------------------
-
-/// Where the two reference files landed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Built {
     pub base: PathBuf,
     pub served: PathBuf,
-    /// The sentences worth printing while building (a re-cut notice, a rename).
     pub said: Vec<String>,
     /// §6 (`Reference build`): how much audio the build cut, and whether a hand or the ranking chose it.
     pub seconds: f64,
@@ -364,8 +328,7 @@ pub fn wav_seconds(path: &Path) -> Option<f64> {
         0 => 16,
         bits => bits as u64,
     };
-    // Whatever chunks come before it, the sound starts after `data`. A streamed file's size field is unset, so
-    // the sound is whatever the file holds past that point.
+    // The sound starts after `data`; a streamed file's size field is unset, so it is everything past that.
     let start = (12..head.len().saturating_sub(4))
         .find(|&i| &head[i..i + 4] == b"data")
         .map_or(44, |at| at as u64 + 8);
@@ -373,8 +336,7 @@ pub fn wav_seconds(path: &Path) -> Option<f64> {
     Some(size.saturating_sub(start) as f64 / bytes_per_second as f64)
 }
 
-/// Whether a picked wav needs re-cutting before the server will read it: no readable header, the
-/// extensible format tag, or a rate above 48 kHz.
+/// No readable header, the extensible format tag, or a rate above 48 kHz: the server will not read it.
 pub fn needs_re_cut(path: &Path) -> bool {
     match wav_header(path) {
         None => true,
@@ -383,7 +345,6 @@ pub fn needs_re_cut(path: &Path) -> bool {
     }
 }
 
-/// S3's notice that a picked file is being cut again, naming the file.
 pub fn recut_notice(file: &str) -> String {
     format!("voice reference {file} is not a wav the server reads -- cutting it again")
 }
@@ -394,11 +355,9 @@ pub fn recut_for_voice(
     source: &str,
     turns: &[(f64, f64, u32)],
     words_in: impl Fn(f64, f64) -> usize,
-    // §6's narrowing, asked of the same transcript the counter reads: see `plan_reference`.
     words_span: impl Fn(f64, f64) -> Option<(f64, f64)>,
 ) -> Result<Built, String> {
-    // S3's repair runs BEFORE anything is cut: an older project holds `voice_ref.wav` with no base,
-    // and that lone file is the reference's history. Cutting over it would lose it.
+    // S3's repair runs first: an older project's lone `voice_ref.wav` is the reference's history.
     let mut said = Vec::new();
     if let Some(renamed) = adopt_existing_reference(tree) {
         said.push(format!(
@@ -410,9 +369,7 @@ pub fn recut_for_voice(
 
     let base = tree.voice_ref_base_wav();
     let served = tree.voice_ref_wav();
-    // S2's first question is not about diarization at all but about the project: the spec's "nothing
-    // is tagged as narrator N on the Prepare step" is answered of the recording this build was asked
-    // to cut from, and it comes BEFORE the rule because the rule cannot see the project file.
+    // S2's first question is the project's (nothing tagged as narrator N), asked before the rule, which cannot see it.
     let slot = voice_slot(tree);
     if let Some(slot) = slot.filter(|_| nothing_is_tagged(tree, source)) {
         return Err(nothing_tagged(slot as usize));
@@ -456,9 +413,7 @@ pub fn recut_for_voice(
         );
         run_ffmpeg(ffmpeg, &args)?;
     } else {
-        // Each piece levelled on its own, so the loudness target is met per stretch rather than across
-        // silences, then one concat of the levelled parts. The list file's paths are quoted because
-        // a recording named `take, 2.wav` would otherwise split on its own comma.
+        // Each piece levelled on its own, then one concat; list paths are quoted, as a name may hold a comma.
         let mut parts: Vec<PathBuf> = Vec::new();
         for (index, piece) in pieces.iter().enumerate() {
             let part = narrate_data::reference_part(tree, index);
@@ -507,8 +462,7 @@ pub fn recut_for_voice(
     })
 }
 
-/// §6 (`Reference build`): the line a finished build leaves. The flow that ran ffmpeg prints it, because
-/// only that flow knows which recording was cut from — `base_name` is that file's name, not a path.
+/// §6: the line a finished build leaves; `base_name` is the cut recording's file name, not a path.
 pub fn built_log(built: &Built, base_name: &str) -> String {
     crate::narrate_details::reference_build_log(
         built.seconds,
@@ -527,12 +481,11 @@ fn nothing_is_tagged(tree: &Tree, source: &str) -> bool {
     })
 }
 
-/// The narrator slot the project's voice names, `None` for a voices-folder file.
+/// `None` for a voices-folder file.
 pub fn voice_slot(tree: &Tree) -> Option<u32> {
     crate::narrate_rules::narrator_slot(&narrate_data::read_voice(tree)).map(|slot| slot as u32)
 }
 
-/// Whether a person picked seconds for this voice, which beats everything automatic.
 pub fn has_picked_takes(tree: &Tree, source: &str) -> bool {
     !picked_takes(tree, source).is_empty()
 }
@@ -595,8 +548,7 @@ pub fn level_piece_args(input: &str, start: f64, end: f64, out: &str) -> Vec<Str
     args
 }
 
-/// S3's stitching pass: ffmpeg's own concat demuxer over the list file, streams copied (the parts are
-/// already mono 48 kHz pcm from the level pass, so there is nothing left to re-encode).
+/// S3's stitching pass: ffmpeg's concat demuxer, streams copied (the parts are already mono 48 kHz pcm).
 pub fn concat_args(list: &str, out: &str) -> Vec<String> {
     vec![
         "-hide_banner".into(),
@@ -615,7 +567,6 @@ pub fn concat_args(list: &str, out: &str) -> Vec<String> {
     ]
 }
 
-/// S3: build the reference from `source` through the configured ffmpeg binary.
 pub fn build(tree: &Tree, source: &str, ffmpeg: &str, semitones: f64) -> Result<Built, String> {
     let base = tree.voice_ref_base_wav();
     let served = tree.voice_ref_wav();
@@ -640,8 +591,7 @@ pub fn build(tree: &Tree, source: &str, ffmpeg: &str, semitones: f64) -> Result<
         run_ffmpeg(ffmpeg, &shift)?;
     }
     Ok(Built {
-        // `build` levels a whole recording rather than chosen stretches, so the build's own length is what
-        // it cut and no hand picked anything: §6's wording takes the seconds from the file that was made.
+        // `build` levels a whole recording, so its length is what it cut and no hand picked anything.
         seconds: wav_seconds(&base).unwrap_or(0.0),
         words: 0,
         hand_picked: 0,
@@ -662,7 +612,6 @@ pub fn adopt_existing_reference(tree: &Tree) -> Option<PathBuf> {
     None
 }
 
-/// S5's key for one sample: the voice and the words, and nothing else.
 pub fn sample_key(voice: &str, text: &str) -> String {
     let carrier = crate::narration::Entry {
         text: text.to_string(),
@@ -671,14 +620,12 @@ pub fn sample_key(voice: &str, text: &str) -> String {
     crate::narration::key_for(&carrier, Some(voice))
 }
 
-/// Where one sample lives: `narrate/samples/<voice>_<hash>.wav`, named by who speaks and what they
-/// read, so hearing a voice again is instant and a different voice never overwrites another's take.
+/// `narrate/samples/<voice>_<hash>.wav`: hearing a voice again is instant, and voices never overwrite each other.
 pub fn sample_file(tree: &Tree, voice: &str, text: &str) -> PathBuf {
     narrate_data::sample_path(tree, voice, &sample_key(voice, text))
 }
 
-/// S5: the same sample bytes, if this voice and text were spoken before. A zero-length file is no
-/// sample at all — an interrupted write must not be replayed as silence.
+/// S5: a zero-length file is no sample: an interrupted write must not be replayed as silence.
 pub fn sample_cached(tree: &Tree, voice: &str, text: &str) -> Option<Vec<u8>> {
     let bytes = std::fs::read(sample_file(tree, voice, text)).ok()?;
     if bytes.is_empty() {
@@ -687,8 +634,6 @@ pub fn sample_cached(tree: &Tree, voice: &str, text: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// S5's last step: file the take under the sample's own name. Returns nothing — the caller keeps the
-/// bytes it read; this only says whether they could be written where they belong.
 pub fn store_sample(tree: &Tree, voice: &str, text: &str, bytes: &[u8]) -> Result<(), String> {
     let file = sample_file(tree, voice, text);
     if let Some(parent) = file.parent() {

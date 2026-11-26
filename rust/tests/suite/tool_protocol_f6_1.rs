@@ -1,14 +1,5 @@
-//! F6.1 — `spec/09-llm-and-tools.md` §2, the tool protocol, checked against `naivepost::tool_loop`.
-//!
-//! §2 numbers its own steps, so one test per step (S1..S7), split where a step holds two rules that break apart
-//! on their own. Nothing here needs a server: the loop is driven by closures returning canned turns, which is
-//! what makes "the model asked three times and got no answer" a fact a test can pin rather than a hope.
-//!
-//! # Ids used
-//!
-//! `P.eng.llmToolRounds` — the round budget, held as [`naivepost::roles::TOOL_ROUNDS`] and never written out as
-//! a literal again. §2's other two ids (`P.eng.searchHits`, and the web tools' own rules) belong to the
-//! web-tool tests, not these: they are about what a search returns, not about how a round is run.
+//! F6.1, 09 §2 the tool protocol, checked against `naivepost::tool_loop` one step at a time with closures
+//! returning canned turns. The round budget is `P.eng.llmToolRounds` ([`naivepost::roles::TOOL_ROUNDS`]).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -20,9 +11,6 @@ use naivepost::tools::{self, Tool};
 
 use crate::common;
 
-const ITEM: &str = "F6.1";
-
-/// A canned answer from the scripted model.
 fn turn(content: &str, calls: Vec<ToolCall>, finish: bool) -> tool_loop::Turn {
     tool_loop::Turn {
         content: content.to_string(),
@@ -31,7 +19,6 @@ fn turn(content: &str, calls: Vec<ToolCall>, finish: bool) -> tool_loop::Turn {
     }
 }
 
-/// The round line for one call, so a test can say what it expects without repeating the format.
 fn asked(round: u32, step: &str, what: &str) -> String {
     format!(
         ">>> {step}: round {round} of {} \u{2014} the model asked for {what}",
@@ -39,16 +26,11 @@ fn asked(round: u32, step: &str, what: &str) -> String {
     )
 }
 
-// ---- S1: offer the job's tools with their schemas -------------------------------------
-
 #[test]
 fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
-    assert_eq!(ITEM, "F6.1");
-    // An empty offer is no schemas at all — a request that offers nothing sends no `tools` field (§1's rule),
-    // and an empty array would be a different claim.
+    // An empty offer sends no `tools` field (§1); an empty array would be a different claim.
     assert!(tool_loop::schemas(&[], &|_| None).is_empty());
 
-    // Every offered tool arrives named, in the order the job's list gives: the model is offered what §3 lists.
     let offered = tools::offered(roles::Job::ModelCut);
     assert!(!offered.is_empty(), "the cut job is offered tools");
     let schemas = tool_loop::schemas(&offered, &|_| None);
@@ -59,12 +41,10 @@ fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
             schema["function"]["name"],
             serde_json::json!(offered[index].name())
         );
-        // No description yet: inventing one here would be an instruction no section wrote.
         assert!(schema["function"].get("description").is_none(), "{schema}");
     }
 
-    // A description is the instruction, and it travels with the tool that has one. The hook answers per tool,
-    // so §2's web tools can carry prompts/tools.md verbatim while a job-specific tool waits for its own row.
+    // The hook answers per tool, so §2's web tools carry prompts/tools.md while a job tool waits for its own row.
     let described = tool_loop::schemas(&offered, &|tool| match tool {
         Tool::WebSearch => Some("Look up a fact".to_string().leak()),
         _ => None,
@@ -78,7 +58,6 @@ fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
         serde_json::json!("Look up a fact")
     );
 
-    // The three jobs the prototype gave the web to are the only ones that get it, and they get both tools.
     for job in [
         roles::Job::ModelCut,
         roles::Job::Narrate,
@@ -90,15 +69,10 @@ fn f6_1_s1_offer_the_jobs_tools_with_schemas() {
             "{job:?}"
         );
     }
-    // Log lines name the step (suggest/narrate/publish/transcript), never the prompt key — that rule is §2's
-    // prototype note and each web-tool reason line is `web_tools`' own; nothing to duplicate here.
 }
-
-// ---- S2: the round log, its preview cap, and the loop tell ----------------------------
 
 #[test]
 fn f6_1_s2_round_log() {
-    assert_eq!(ITEM, "F6.1");
     // ">>> <step>: round i of 8 — the model asked for name{args}" — em dash, arguments directly after the name.
     let line = tool_loop::round_log(
         "suggest",
@@ -110,13 +84,11 @@ fn f6_1_s2_round_log() {
         line,
         ">>> suggest: round 2 of 8 \u{2014} the model asked for get_lines{\"from\":1,\"to\":9}"
     );
-    // The count is P.eng.llmToolRounds, not a literal 8 that could drift from it.
     assert!(
         line.contains(&format!("of {}", roles::TOOL_ROUNDS)),
         "{line}"
     );
 
-    // Several calls in one round are joined by ", ".
     let two = tool_loop::round_log(
         "narrate",
         1,
@@ -131,12 +103,10 @@ fn f6_1_s2_round_log() {
         asked(1, "narrate", "get_lines{}, web_search{\"broad\":\"x\"}")
     );
 
-    // The tell for a loop: the same set again is said instead of the arguments being repeated.
     let repeat = tool_loop::round_log("suggest", 3, &[common::call("get_lines", "{}")], true);
     assert!(repeat.contains("asks for the same thing again"), "{repeat}");
     assert!(!repeat.contains("the model asked for"), "{repeat}");
 
-    // `same_calls` is progress-or-loop: an argument that moved is a different question.
     let previous = vec![common::call("get_lines", "{\"from\":1}")];
     assert!(tool_loop::same_calls(
         &previous,
@@ -156,8 +126,7 @@ fn f6_1_s2_round_log() {
         ),
         "one more call is not the same set"
     );
-    // An empty set is never compared against: a round that called nothing takes the S3 branch and never reaches
-    // this check, so the comparison carries no special case for it.
+    // A round that called nothing takes the S3 branch, so the comparison carries no special case for it.
     assert!(
         tool_loop::same_calls(&[], &[]),
         "never reached by the loop: a quiet round has already branched off"
@@ -166,8 +135,7 @@ fn f6_1_s2_round_log() {
 
 #[test]
 fn f6_1_s2_arguments_preview() {
-    assert_eq!(ITEM, "F6.1");
-    // A short argument arrives as it was: an ellipsis after text that was never cut would lie about the model.
+    // An ellipsis after text that was never cut would lie about the model.
     let short = "{\"from\":1,\"to\":9}";
     assert_eq!(tool_loop::args_preview(short), short);
     let exact = "x".repeat(tool_loop::ARGS_PREVIEW_BYTES);
@@ -177,7 +145,7 @@ fn f6_1_s2_arguments_preview() {
         "exactly at the cap is not cut"
     );
 
-    // Past it, 60 bytes plus the ellipsis — bytes, because that is what the cap counts.
+    // Past it, 60 bytes plus the ellipsis: the cap counts bytes.
     let long = "y".repeat(tool_loop::ARGS_PREVIEW_BYTES + 40);
     let cut = tool_loop::args_preview(&long);
     assert!(cut.ends_with('\u{2026}'), "{cut}");
@@ -186,8 +154,7 @@ fn f6_1_s2_arguments_preview() {
         tool_loop::ARGS_PREVIEW_BYTES + '\u{2026}'.len_utf8()
     );
 
-    // A multi-byte argument is cut on a character boundary: the log must never hold half a letter, and slicing
-    // at exactly 60 bytes would panic when that byte is mid-character.
+    // Slicing at exactly 60 bytes would panic mid-character.
     let multibyte = "\u{00e9}".repeat(40); // 2 bytes each: byte 60 is the middle of the 30th letter.
     let cut = tool_loop::args_preview(&multibyte);
     let body = trim_ellipsis(&cut);
@@ -208,17 +175,12 @@ fn f6_1_s2_arguments_preview() {
     );
 }
 
-/// The preview minus its trailing ellipsis.
 fn trim_ellipsis(text: &str) -> String {
     text.strip_suffix('\u{2026}').unwrap_or(text).to_string()
 }
 
-// ---- S3: a round without calls --------------------------------------------------------
-
 #[test]
 fn f6_1_s3_finish_called_completes_the_flow() {
-    assert_eq!(ITEM, "F6.1");
-    // `finish` is the job's own end: no nudge, and the run says it was not needed.
     let asked = Cell::new(0);
     let run = tool_loop::run(
         "suggest",
@@ -245,13 +207,11 @@ fn f6_1_s3_finish_called_completes_the_flow() {
 
 #[test]
 fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
-    assert_eq!(ITEM, "F6.1");
     assert_eq!(
         tool_loop::FINISH_NUDGE,
         "Call finish when you are done, or continue with the tools."
     );
 
-    // Quiet from the first round: asked once, then finished with what was produced.
     let asks = Cell::new(0);
     let run = tool_loop::run(
         "narrate",
@@ -279,7 +239,6 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
         run.logs.join("\n")
     );
 
-    // Three quiet rounds in a row still ask once — the second and third are taken as finished.
     let mut three = 0;
     let again = tool_loop::run(
         "narrate",
@@ -305,12 +264,10 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
         .count();
     assert_eq!(nudges, 1, "{}", again.logs.join("\n"));
 
-    // The once-only rule is tools::asked_to_finish's, reused rather than restated.
     assert!(
         !tools::asked_to_finish(0),
         "the first quiet round has not been asked yet"
     );
-    // And `finish` after a nudge is still the model's own answer: it clears the flag.
     let mut round = 0;
     let after = tool_loop::run(
         "narrate",
@@ -333,17 +290,12 @@ fn f6_1_s3_a_quiet_round_is_asked_once_then_taken_as_finished() {
     );
 }
 
-// ---- S4: rounds exhausted -------------------------------------------------------------
-
 #[test]
 fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
-    assert_eq!(ITEM, "F6.1");
-    // P.eng.llmToolRounds: round 8 is inside the budget, round 9 is not.
     assert!(tool_loop::runs_tools(1));
     assert!(tool_loop::runs_tools(roles::TOOL_ROUNDS));
     assert!(!tool_loop::runs_tools(roles::TOOL_ROUNDS + 1));
 
-    // A model that calls a tool every round: eight rounds of work, and the ninth ask runs nothing.
     let ran = Cell::new(0);
     let run = tool_loop::run(
         "narrate",
@@ -356,9 +308,7 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
         },
     );
     assert_eq!(run.outcome, tool_loop::Outcome::Exhausted);
-    // THE DEFECT TEST. The prototype ran the last round's calls and threw their results away — a web search of
-    // up to 45 s each, never sent, never logged, never recorded. One call per round means exactly the rounds
-    // inside the budget ran, and no more.
+    // Only the rounds inside the budget run: the exhausted round's calls are not run and thrown away.
     assert_eq!(
         ran.get(),
         roles::TOOL_ROUNDS as usize,
@@ -376,13 +326,12 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
         run.logs.join("\n")
     );
 
-    // The last line is §2's, naming the number and the step so a stalled run reads as a budget, not a hang.
+    // §2's line names the number and the step, so a stalled run reads as a budget, not a hang.
     assert_eq!(
         tool_loop::exhausted("narrate"),
         "!!! narrate: still calling tools after 8 rounds \u{2014} the step gets no answer from this call"
     );
-    // §2's line is the LAST one; §1 then adds what the model was owed for the calls that could not run (see
-    // `unannounced_calls_log`), so both claims hold: the budget reads as a budget, and the withheld news is said.
+    // §2's line is the last; §1 then adds what the model was owed for the calls that could not run.
     assert_eq!(
         run.logs
             .iter()
@@ -392,8 +341,7 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
         &tool_loop::exhausted("narrate")
     );
 
-    // Divergence pinned, not fixed: an earlier item's line says the same thing in other words and its own test
-    // still pins it. Both exist until one round reconciles them.
+    // `tools::exhausted_log` says the same in other words; the two lines differ.
     assert_ne!(
         tools::exhausted_log("narrate"),
         tool_loop::exhausted("narrate")
@@ -404,16 +352,8 @@ fn f6_1_s4_the_budget_is_spent_before_the_tools_run() {
     );
 }
 
-// ---- S5: a server that refuses the tools field ----------------------------------------
-
-// ---- S6: tool errors go back as text ---------------------------------------------------
-
-// ---- S7: every call and result reaches the exchange page -------------------------------
-
 #[test]
 fn f6_1_s7_the_page_shows_every_call_and_result() {
-    assert_eq!(ITEM, "F6.1");
-    // The prototype's shapes: a call as text appended to the reply, a result only as the next round's message.
     let note = tool_loop::call_note(&common::call("get_lines", "{\"from\":1}"));
     assert_eq!(note, "[tool call get_lines({\"from\":1})]");
 
@@ -426,8 +366,7 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
     assert_eq!(message.role, "tool");
     assert!(matches!(&message.parts[..], [Part::Text(text)] if text == "1\tword"));
 
-    // Two calls in one round: one assistant turn and two tool messages, in the order they were asked for — a
-    // model that names its answers by position reads them wrongly if they arrive shuffled.
+    // A model that names its answers by position reads them wrongly if they arrive shuffled.
     let mut round = 0;
     let run = tool_loop::run(
         "suggest",
@@ -449,7 +388,6 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         },
         |_| "res".to_string(),
     );
-    // One assistant turn, then one message per call, in the order they were asked for.
     let roles: Vec<&str> = run
         .messages
         .iter()
@@ -472,8 +410,7 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         run.logs.join("\n")
     );
 
-    // The page itself is exchanges' work, and writing it cannot fail the call: a Call carrying these notes
-    // still produces its log lines.
+    // Writing the page cannot fail the call: a Call carrying these notes still produces its log lines.
     let page = Call {
         step: "suggest".to_string(),
         model: "qwen3".to_string(),
@@ -502,7 +439,6 @@ fn f6_1_s7_the_page_shows_every_call_and_result() {
         !lines.iter().any(|line| line.contains("failed")),
         "{lines:?}"
     );
-    // A map of nothing is still a page: recording never depends on having results to show.
     let empty: BTreeMap<String, String> = BTreeMap::new();
     assert!(empty.is_empty());
 }

@@ -1,7 +1,5 @@
-//! F5.2's bar (spec/03-shell.md §2, spec/08-produce.md): a Produce walk reports its own fraction, and the
-//! lines its worker says must not knock the bar back. The shell repaints the bar after every batch of worker
-//! lines from the run queue, which Produce leaves empty, so the first worker version showed an empty bar
-//! through the whole translation while "writing subtitles and the finished file" stood on the status line.
+//! F5.2's bar (spec/03-shell.md §2, spec/08-produce.md): a Produce walk reports its own fraction, and the lines its
+//! worker says do not knock the bar back.
 
 use std::time::Duration;
 

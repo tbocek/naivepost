@@ -1,5 +1,4 @@
-//! §11-flow-index.md §4 Model calls at a glance — the five rows of the table, each checked
-//! against the module that actually owns the count it shows.
+//! §11-flow-index §4 Model calls at a glance: the table's five rows, each checked against the module that counts it.
 
 use crate::common::CallOf;
 use naivepost::{
@@ -10,11 +9,7 @@ use naivepost::{
     roles, shell,
 };
 
-const ITEM: &str = "§11-flow-index#4-model-calls-at-a-glance";
-
-/// The model-name-to-job mapping §2's tables are keyed on, so this test can hold §4's flags
-/// against them. `policy`, `tts` and `sd.cpp` are absent on purpose: the first has no job row and
-/// the other two are not LLM calls, which is why `model_calls` states their flags directly.
+/// The model-to-job mapping §2's tables are keyed on; `policy`, `tts` and `sd.cpp` have no LLM job.
 fn job_of(model: &str) -> Option<roles::Job> {
     Some(match model {
         "describe" => roles::Job::Describe,
@@ -30,15 +25,12 @@ fn job_of(model: &str) -> Option<roles::Job> {
     })
 }
 
-// ---- S1: Prepare --------------------------------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_marking_pass() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::prepare(40, 100, MarkingPass::Retakes, 0);
     assert_eq!(s.stage, Stage::Prepare);
 
-    // describe ×(frames/4) — P.machine.describeFramesPerReq, four frames a vision call.
+    // describe ×(frames/4) — P.machine.describeFramesPerReq.
     let describe = s
         .of("describe")
         .expect("Prepare always describes its footage");
@@ -70,7 +62,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_m
         "the table says \"or\": one marking pass, not both"
     );
 
-    // …and the other half of the "or".
     let joined = model_calls::prepare(8, 50, MarkingPass::Joins, 7);
     assert_eq!(joined.of("textedit").expect("joins runs textedit").calls, 7);
     assert!(
@@ -79,7 +70,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_m
     );
     assert!(joined.of("describe").is_some() && joined.of("fix").is_some());
 
-    // MarkingPass::None asks nobody to mark: neither row appears.
     let unmarked = model_calls::prepare(8, 50, MarkingPass::None, 9);
     assert!(unmarked.of("retake").is_none() && unmarked.of("textedit").is_none());
     assert_eq!(
@@ -87,7 +77,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_m
         roles::vision_batches(8) + prepare::fixer_calls(50)
     );
 
-    // The step's total is the sum of its rows, nothing hidden.
     assert_eq!(
         s.asked(),
         describe.calls + fix.calls + retake.calls,
@@ -95,11 +84,8 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s1_prepare_describe_fix_and_one_m
     );
 }
 
-// ---- S2: Cut ------------------------------------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_three_switches() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let all = model_calls::cut(23, CutMode::Model, true, true, true);
 
     // cut ×1 (+web) — only under P.policy.cutMode = model.
@@ -119,12 +105,10 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_th
         "the caption pass is not one of cache/llm's five jobs"
     );
 
-    // speed ×1 · effects ×1.
     assert_eq!(all.of("speed").expect("speedPass on").calls, 1);
     assert_eq!(all.of("effects").expect("decorationsPass on").calls, 1);
 
-    // P.policy.cutMode = words: the timeline comes from the marked text, so the cut model is not
-    // asked — but the three passes are still each their own switch.
+    // P.policy.cutMode = words: the cut model is not asked, but each pass is still its own switch.
     let words = model_calls::cut(23, CutMode::Words, true, true, true);
     assert!(words.of("cut").is_none(), "cutMode model only");
     assert_eq!(words.asked(), all.asked() - 1);
@@ -134,9 +118,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_th
             && words.of("effects").is_some()
     );
 
-    // Each pass only when its own switch is on: P.policy.captionsPass, P.policy.speedPass,
-    // P.policy.decorationsPass. Turning one off drops exactly that row — and since the captions
-    // batch for 23 clips is itself five calls, the drop is counted per call, not per row.
+    // Turning one pass off drops exactly its row; the captions batch for 23 clips is five calls, counted per call.
     let baseline = all.asked();
     for (gone, index) in [("captions", 0usize), ("speed", 1), ("effects", 2)] {
         let switches = [index != 0, index != 1, index != 2];
@@ -158,51 +140,39 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s2_cut_is_gated_by_cutmode_and_th
         );
     }
 
-    // Nothing on: the step asks only for the cut itself.
     let bare = model_calls::cut(23, CutMode::Model, false, false, false);
     assert_eq!(bare.asked(), 1);
-    // Words mode with nothing switched on asks nobody at all.
     assert_eq!(
         model_calls::cut(23, CutMode::Words, false, false, false).asked(),
         0
     );
 }
 
-// ---- S3: Narrate ---------------------------------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s3_narrate_writes_once_and_speaks_per_line() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::narrate(9);
 
-    // narrate ×1 (+web), and NOT cached: the same brief must be rewritten when the prompt or the
-    // cut moves, so the words are paid for again by design.
+    // narrate ×1 (+web), not cached: the brief is rewritten whenever the prompt or the cut moves.
     let write = s.of("narrate").expect("Narrate writes");
     assert_eq!(write.calls, 1);
     assert!(write.web);
     assert_eq!(write.cached, narrate_pass::served_from_cache());
     assert!(!write.cached, "the reply cache never serves narration");
 
-    // TTS ×(lines), cached under the frozen take key — changing that key re-speaks every project,
-    // which is why an unchanged line costs nothing to speak twice.
+    // TTS ×(lines), cached under the frozen take key, so an unchanged line costs nothing to speak twice.
     let voice = s.of("tts").expect("every line is spoken");
     assert_eq!(voice.calls, 9);
     assert!(voice.cached, "cache/tts holds the takes");
     assert!(!voice.web, "audio.cpp gets no web tools");
 
     assert_eq!(s.asked(), 10, "one writer plus nine voices");
-    // No lines means no voices, but the writer is still asked once.
     assert_eq!(model_calls::narrate(0).asked(), 1);
 }
 
-// ---- S4: Produce ---------------------------------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_translate() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let s = model_calls::produce("a title card over a black frame", false, 320, 2);
 
-    // youtube ×1 (+web).
     let upload = s.of("youtube").expect("Produce writes the upload text");
     assert_eq!(upload.calls, 1);
     assert!(upload.web);
@@ -211,7 +181,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_t
         "the upload text is not one of cache/llm's five jobs"
     );
 
-    // sd.cpp ×1 when drawn.
     assert_eq!(
         s.of("sd.cpp")
             .expect("an instruction and no named frame draws one")
@@ -243,12 +212,10 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_t
         true
     ));
 
-    // No instruction either — nothing to draw from.
     assert!(model_calls::produce("", false, 320, 2)
         .of("sd.cpp")
         .is_none());
 
-    // No languages: zero requests, and therefore no row rather than a `×0`.
     let none = model_calls::produce("x", false, 320, 0);
     assert_eq!(none.of("translate").map(|c| c.calls), Some(0));
     assert!(
@@ -257,12 +224,9 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s4_produce_upload_thumbnail_and_t
     );
 }
 
-// ---- S5: Setup -----------------------------------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s5_setup_is_the_new_policy_call_once() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
-    // F0.7 — runs on the next ▶ after the User Context changed (new): one derivation per change.
+    // F0.7: runs on the next ▶ after the User Context changed, one derivation per change.
     let s = model_calls::setup();
     assert_eq!(s.stage, Stage::Setup);
     assert_eq!(s.calls.len(), 1, "exactly one model, asked once");
@@ -284,7 +248,6 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s5_setup_is_the_new_policy_call_o
     for page in shell::Page::all() {
         assert_ne!(page.label(), Stage::Setup.label(), "no tab is called Setup");
     }
-    // And §4's five stages are these five, in the table's order.
     assert_eq!(
         [
             Stage::Prepare,
@@ -298,11 +261,8 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s5_setup_is_the_new_policy_call_o
     );
 }
 
-// ---- S6: the flags come from §2's tables ----------------------------------------------------
-
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_tables() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let steps = [
         model_calls::prepare(40, 100, MarkingPass::Retakes, 7),
         model_calls::prepare(40, 100, MarkingPass::Joins, 7),
@@ -328,8 +288,7 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_table
                 );
                 seen.push(call.model);
             } else {
-                // Only these three have no job to inherit from: `policy` is not one of §2's
-                // fourteen jobs, and `tts`/`sd.cpp` are audio.cpp and sd.cpp rather than the LLM.
+                // `policy` is not one of §2's jobs; `tts`/`sd.cpp` are audio.cpp and sd.cpp, not the LLM.
                 assert!(
                     matches!(call.model, "policy" | "tts" | "sd.cpp"),
                     "{} has no job mapping and should not be here",
@@ -361,15 +320,13 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_flags_agree_with_the_job_table
 
 #[test]
 fn sec_11_flow_index_4_model_calls_at_a_glance_s6_a_call_is_counted_in_the_notation() {
-    assert_eq!(ITEM, "§11-flow-index#4-model-calls-at-a-glance");
     let plain = Call {
         model: "speed",
         calls: 1,
         web: false,
         cached: false,
     };
-    // Each call as the log counts it (`Call::counted`); the cache is said once for the whole step, in words, by
-    // the summary's own line, never as a "· cached" per call.
+    // The cache is said once per step by the summary's own line, never as a "· cached" per call.
     assert_eq!(plain.counted(), "speed \u{d7}1");
     let web = Call {
         model: "cut",
@@ -385,13 +342,11 @@ fn sec_11_flow_index_4_model_calls_at_a_glance_s6_a_call_is_counted_in_the_notat
         cached: true,
     };
     assert_eq!(both.counted(), "describe \u{d7}10");
-    // Zero renders nothing in a whole step's summary.
     assert_eq!(
         model_calls::produce("x", false, 320, 0).one_line(),
         "youtube \u{d7}1 (+web) \u{b7} sd.cpp \u{d7}1",
         "the zero-count translate row drops out of the joined line"
     );
-    // A step that asks nobody renders empty rather than a stray separator.
     assert_eq!(
         model_calls::cut(23, CutMode::Words, false, false, false).one_line(),
         ""

@@ -1,16 +1,5 @@
-//! F1.1 S5 — the audio.cpp preflight reached through the real ▶ button.
-//!
-//! `tests/suite/f1_1_preflight.rs` proves the rule by calling `prepare_run::preflight` over a socket; this
-//! binary proves the WIRE: that a press on a Prepare page is refused at the screen when the server the
-//! conf names does not answer. The preflight asks a server, so it runs on the run's worker with the bar
-//! open, and the refusal closes the bar again (§04-prepare F1.1 "Where it runs"). That path had no button test because
-//! every other ▶ binary (`press_prepare_widgets`, `describe_stage_widgets`,
-//! `f0_2_s4_the_press_asks_no_model`) stands up a HEALTHY fake so its own stage lines can land — and a healthy
-//! fake never reaches the refusal.
-//!
-//! A binary of its own for the same reason those files each have one: `XDG_CONFIG_HOME` belongs to the
-//! whole process and the conf here names a DEAD port, the opposite of theirs. One application drives
-//! the check: GTK's main loop may only be run once per thread.
+//! F1.1 S5 — the audio.cpp preflight through the real ▶ button: a dead conf port is refused at the screen, on the
+//! run's worker with the bar open. Its own binary: `XDG_CONFIG_HOME` is process-wide.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,9 +11,7 @@ use naivepost::layout::Tree;
 use naivepost::project::Project;
 use naivepost::{prepare_run, run, ui};
 
-/// A root with `<root>/session.naivepost/` made and cwd pinned to the root — the arrangement
-/// `tests/suite/press_prepare_widgets.rs::pin_session` uses: the ▶ handler resolves the project through
-/// `startup::session_dir(current_dir())` at press time, not at build time.
+/// The ▶ handler resolves the project through `startup::session_dir(current_dir())` at press time.
 fn pin_session(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f11s5w-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -35,15 +22,11 @@ fn pin_session(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// A port nothing listens on: every dial to it is refused, which is §S5's "not answering".
 fn dead_port() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Point the settings this process reads at `url`, and keep audio.cpp's own override variables out of
-/// the way: [`services::audio_endpoint`] takes the conf first, but a box already carrying
-/// `AUDIOCPP_SERVER` would answer for any press that never reached the conf. Cleared here so the refusal
-/// below is provably about the address the conf names.
+/// `AUDIOCPP_SERVER` is cleared so the refusal is provably about the address the conf names.
 fn point_audio_at(url: &str) {
     unsafe {
         std::env::remove_var("AUDIOCPP_SERVER");
@@ -66,7 +49,6 @@ fn f1_1_s5_a_press_with_no_audio_server_refuses_through_the_button() {
     static RAN: AtomicBool = AtomicBool::new(false);
 
     // The conf is process-wide, so it goes up before the window exists and stays up for the press.
-    // `move` because GTK's `connect_activate` needs a `'static` closure; it copies the `String`.
     let dead = dead_port();
     point_audio_at(&dead);
 
@@ -84,11 +66,10 @@ fn f1_1_s5_a_press_with_no_audio_server_refuses_through_the_button() {
     assert!(RAN.load(Ordering::SeqCst), "the refusal check never ran");
 }
 
-/// One footage source: enough for S1 to pass, so any refusal below can only be S5's.
+/// One footage source: enough for S1 to pass, so any refusal can only be S5's.
 fn check_the_press_is_refused_at_the_screen(app: &adw::Application, dead: &str) {
     let (_keep, tree) = pin_session("dead");
-    // S3's marker planted so the clear runs and consumes it: an uncleared `state.txt` arms the next
-    // press in this process (F0.3), whose restart notice would land inside another check's log tail.
+    // An uncleared `state.txt` would arm the next press in this process (F0.3) and its restart notice.
     std::fs::create_dir_all(tree.describe_dir("lecture")).expect("describe dir");
     std::fs::write(tree.describe_state("lecture"), b"halfway\n").expect("state.txt");
     let model = Project {
@@ -106,14 +87,11 @@ fn check_the_press_is_refused_at_the_screen(app: &adw::Application, dead: &str) 
         "an idle ▶ says what §2 makes it say"
     );
     play.emit_clicked();
-    // Prepare's ▶ hands its walk to a worker (§03-shell §1); its lines and ending land on the poll.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
     );
 
-    // The sentence is `preflight_error`'s, aimed at the same facts the logic test asserts — not a
-    // second wording invented for the row.
     let why = prepare_run::preflight_error(false, false, false, false, false).expect("a sentence");
     assert_eq!(
         ui::state(&window).status,
@@ -125,8 +103,7 @@ fn check_the_press_is_refused_at_the_screen(app: &adw::Application, dead: &str) 
         logs.contains(&format!("!!! {why}")),
         "the log says which server was missing: {logs:?}"
     );
-    // §S5 sits between the opening lines and the first phase: S4 has already spoken, so the refusal
-    // lands AFTER them rather than replacing them.
+    // S4 has already spoken, so the refusal lands after the opening lines rather than replacing them.
     let opening = logs
         .iter()
         .position(|line| line == ">>> prepare: 1 input file(s)")
@@ -139,8 +116,6 @@ fn check_the_press_is_refused_at_the_screen(app: &adw::Application, dead: &str) 
         refused_at > opening,
         "the preflight answers after the inputs are logged, before any phase runs: {logs:?}"
     );
-    // §F1.1 "Where it runs": S5 asks a server, so it runs on the run's worker with the bar open, and its
-    // refusal closes that bar again with the sentence on the status line.
     assert_eq!(
         naivepost::ui::run_close::last_run_step_for_test(),
         Some(run::Step::Prepare),

@@ -1,11 +1,6 @@
-//! F0.7's ▶ door on the Produce page (spec/03-shell.md F0.7, §1 "the window thread never waits"): a context
-//! nobody derived from is derived when ▶ is pressed, and the model call goes to a worker. The first worker
-//! version asked the model inside the click on every page but Prepare, so the first ▶ on Produce after
-//! opening a project froze the window ("not responding") for as long as the model took. The run is open
-//! while the derivation walks, and the render starts only once the derived policy has landed.
+//! F0.7's ▶ door on Produce (spec/03-shell.md F0.7, §1 "the window thread never waits"): an underived context is
+//! derived on a worker, the run open meanwhile, and the render starts once the derived policy has landed.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
@@ -16,48 +11,14 @@ use naivepost::ui;
 
 use crate::common;
 
-/// How long the model takes over the policy ask: long beside what a press may hold the window for.
 const MODEL: Duration = Duration::from_millis(1500);
 
-/// How long the press may take to come back: the bar's opening and a worker started, nothing more.
 const PRESS_LIMIT: Duration = Duration::from_millis(600);
 
 const CONTEXT: &str = "A lecture. The talk is in German.";
 
-/// A model that takes [`MODEL`], then sets the language.
 fn slow_model() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0usize;
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-                        break;
-                    }
-                    if header.to_ascii_lowercase().starts_with("content-length:") {
-                        length = header[15..].trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0u8; length];
-                let _ = reader.read_exact(&mut body);
-                std::thread::sleep(MODEL);
-                let answer = "{\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"set_policy\",\"arguments\":\"{\\\"field\\\":\\\"language\\\",\\\"value\\\":\\\"de\\\",\\\"because\\\":\\\"the talk is in German\\\"}\"}}]}}]}";
-                let mut stream = stream;
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                    answer.len()
-                );
-            });
-        }
-    });
-    url
+    common::Fake::start(vec![common::Reply::ok("{\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"set_policy\",\"arguments\":\"{\\\"field\\\":\\\"language\\\",\\\"value\\\":\\\"de\\\",\\\"because\\\":\\\"the talk is in German\\\"}\"}}]}}]}").after(MODEL)]).url()
 }
 
 fn base_project() -> Project {
@@ -70,7 +31,6 @@ fn base_project() -> Project {
     project
 }
 
-/// The scripted encoder: each command's output appears on disk at once.
 fn quick_spawn() -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(|command: &naivepost::produce_exec::Command| {
         if let Some(out) = command.argv.last() {
@@ -114,8 +74,7 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
         common::settle();
         naivepost::produce_translate::set_spawn_for_test(quick_spawn());
 
-        // A context typed but never derived from: what a person leaves behind when they open a project and
-        // go straight to Produce.
+        // A context typed but never derived from, as left by opening a project and going straight to Produce.
         ui::set_session_context(CONTEXT);
         assert!(
             ui::derive_owed(CONTEXT),
@@ -145,7 +104,6 @@ fn f0_7_s2_the_produce_press_derives_on_a_worker_and_renders_after() {
             "the render waits for the derived policy: no opening line at the press"
         );
 
-        // Through the model's wait: the loop must keep turning all the while, and the policy must land.
         let mut longest = Duration::ZERO;
         let mut landed = false;
         while pressed.elapsed() < Duration::from_secs(10) {

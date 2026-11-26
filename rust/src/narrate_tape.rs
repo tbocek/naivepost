@@ -1,5 +1,5 @@
-//! §07-narrate#1-screen **10**, the take band's tape: everything one narrator says in the cut, end to end. The band shows the stretches of every tagged recording that the cut KEEPS, in the cut's order.
-//! A take stays stored in the seconds of its own recording (`narrate/takes.json`, §07-narrate#3-data); the tape only maps band seconds to (recording, second). Pure, so a test needs no window.
+//! §07-narrate#1-screen **10**: the take band's tape — every stretch of one narrator's recordings the cut keeps.
+//! Takes stay stored in their own recording's seconds (§07-narrate#3-data); the tape maps band seconds to them.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -27,7 +27,7 @@ impl Stretch {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Tape(pub Vec<Stretch>);
 
-/// The narrator's kept stretches. A kept footage clip on camera row N takes the part of every narrated recording on row N it overlaps ([`crate::timeline::rows_for`]), at that recording's own second ([`crate::timeline::local_at`], hand correction included).
+/// A kept clip on camera row N takes the overlapping part of every narrated recording on row N, at its own second.
 pub fn kept(cut: &Cut, recordings: &[Recording], narrated: &[(String, PathBuf)]) -> Tape {
     let rows = crate::timeline::rows_for(recordings, cut);
     let mut stretches: Vec<Stretch> = Vec::new();
@@ -106,7 +106,7 @@ impl Tape {
         stretch.session.map(|start| start + band - stretch.at)
     }
 
-    /// The band second under a session second. In a removed stretch the next kept one's start; past the last the tape's end; `None` when no clip places the tape.
+    /// In a removed stretch the next kept one's start; past the last the tape's end; `None` when no clip places it.
     pub fn band_at(&self, session: f64) -> Option<f64> {
         let placed = || {
             self.0
@@ -164,7 +164,7 @@ impl Tape {
         out
     }
 
-    /// The takes to store after the band became `band`: per recording, what it keeps outside the tape's stretches (not the band's to drop) plus the band's takes inside them. Recordings not on the tape are not in the answer.
+    /// The takes to store once the band is `band`: each recording's takes outside the tape plus the band's inside.
     pub fn store(
         &self,
         band: &[(f64, f64)],

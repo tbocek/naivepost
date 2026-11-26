@@ -1,7 +1,5 @@
-//! §03-shell.md §1's last bullet: "Watchdog: dumps every goroutine's stack after 3 s without a GUI
-//! heartbeat (engineering constant)", spelled out by `spec/inventory/shell.md` §"Hang watchdog":
-//! "Heartbeat every 200 ms on the GTK thread; a goroutine dumps every goroutine's stack after 3 s of
-//! silence to stderr and `<config>/hang-MMDD-HHMMSS.txt` (0600), once per hang."
+//! §03-shell §1's watchdog: a 200 ms heartbeat on the GTK thread; after 3 s of silence every thread's stack
+//! goes to stderr and `<config>/hang-MMDD-HHMMSS.txt` (0600), once per hang.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
@@ -9,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use crate::settings::{self, Paths};
 
-/// `machine.hangWatchdogBeatMs` — how often the GTK thread says "still here" (§10's prose "200 ms").
+/// `machine.hangWatchdogBeatMs` (§10: 200 ms).
 pub const HEARTBEAT: Duration = Duration::from_millis(200);
 
-/// `machine.hangWatchdogSilenceSeconds` — how much silence counts as a hang (§1's "after 3 s").
+/// `machine.hangWatchdogSilenceSeconds` (§1: 3 s).
 pub const SILENCE_LIMIT: Duration = Duration::from_millis(3000);
 
 pub const COMPONENT: &str = "the gtk thread";
@@ -23,9 +21,8 @@ thread_local! {
 
 static START: OnceLock<Instant> = OnceLock::new();
 static BEATS: AtomicU64 = AtomicU64::new(0);
-/// When the newest heartbeat landed, in [`clock`] milliseconds. Zero until the first beat.
+/// In [`clock`] milliseconds; zero until the first beat.
 static LAST_BEAT_MS: AtomicU64 = AtomicU64::new(0);
-/// Whether the watcher thread exists yet — [`start_watch`] is once per process.
 static WATCHED: AtomicBool = AtomicBool::new(false);
 
 pub fn clock() -> Duration {
@@ -47,7 +44,6 @@ pub fn dump_body(silent: Duration, pid: u32, stacks: &str) -> String {
     )
 }
 
-/// The stacks a dump carries: EVERY thread of this process, the GTK thread first among equals.
 pub fn stacks() -> String {
     let pid = std::process::id();
     let mut out = threads_from_proc(pid);
@@ -74,8 +70,7 @@ fn threads_from_proc(pid: u32) -> String {
     };
     let mut out = String::new();
     for tid in tids {
-        // `stat` is `<tid> (<comm>) <state> …`; the comm may hold spaces, so the state is read after the
-        // LAST closing parenthesis.
+        // The comm may hold spaces, so the state is read after the last `)`.
         let stat = read(tid, "stat");
         let state = stat
             .rsplit_once(") ")
@@ -94,7 +89,6 @@ fn threads_from_proc(pid: u32) -> String {
     out
 }
 
-/// How long `eu-stack` may take before the dump goes out without its frames.
 const EU_STACK_WAIT: Duration = Duration::from_secs(10);
 
 fn eu_stack(pid: u32) -> Result<String, String> {
@@ -143,12 +137,10 @@ pub fn beat(now_ms: u64) {
     LAST_BEAT_MS.store(now_ms, Ordering::SeqCst);
 }
 
-/// Heartbeats so far — zero until the GUI thread has turned at least once.
 pub fn beats() -> u64 {
     BEATS.load(Ordering::SeqCst)
 }
 
-/// Where the GUI thread last said it was, in [`clock`] milliseconds, or `None` before its first beat.
 pub fn last_beat() -> Option<Duration> {
     match LAST_BEAT_MS.load(Ordering::SeqCst) {
         0 => None,
@@ -174,8 +166,6 @@ pub fn start_watch(paths: Option<Paths>, limit: Duration) {
     if WATCHED.swap(true, Ordering::SeqCst) {
         return;
     }
-    // Four looks per heartbeat, the ratio §4's LLM watch uses: a stall is noticed on the poll at or
-    // after the bound rather than up to a whole heartbeat late.
     let poll = (HEARTBEAT / 4).max(Duration::from_millis(10));
     std::thread::spawn(move || {
         let mut dumped = false;
@@ -189,8 +179,7 @@ pub fn start_watch(paths: Option<Paths>, limit: Duration) {
             let last = last_beat().unwrap_or_default();
             let now = clock();
             if beats != beats_at_dump {
-                // The thread beat again since the last dump: this hang is over, and the next one earns
-                // its own file ("once per hang" is per hang, not once per run).
+                // It beat again since the last dump: this hang is over, and the next one earns its own file.
                 dumped = false;
             }
             if dumped || !stalled(now, last, limit) {
@@ -205,12 +194,10 @@ pub fn start_watch(paths: Option<Paths>, limit: Duration) {
                 continue;
             };
             let stamp = crate::machine_store::local_stamp();
-            // One dump per hang AND per second: a stamp already on disk means another file would only
-            // bury the first, so nothing more is written (§7's one-per-hang).
+            // One dump per hang and per second: a stamp already on disk is not written again.
             if paths.has_hang_dump(&stamp) {
                 continue;
             }
-            // A failure to record is never a failed step: the stderr copy above already happened.
             let _ = settings::write_stack_dump(paths, &body, &stamp);
         }
     });

@@ -1,5 +1,4 @@
-//! F5.7: the order of ↻ over the thumbnail. The model's answer and the draw are the run's walk; its record
-//! is proved in `f5_7_where_it_runs_a_press_returns_busy_then_lands.rs`.
+//! F5.7: the order of ↻ over the thumbnail.
 
 use std::cell::RefCell;
 use std::rc::Rc;

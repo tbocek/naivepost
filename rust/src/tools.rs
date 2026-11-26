@@ -1,14 +1,9 @@
-//! The tool catalogue, spec/02-services.md §3.
-//! Which tools a job is offered, the two result shapes, and how long a call may keep asking; what a tool does lives in the submodules named after §3's sections.
-//! A problem comes back as one sentence the model can act on and never ends the flow. Every number in a result is an identifier the request already contained (line, clip, frame numbers, offsets as stamped); the app does the arithmetic.
-//! Nothing here opens a socket: `web_search`/`web_read` are described by their caps and the client is [09 §2]'s item.
-//! [09 §2]: spec/09-llm-and-tools.md#2-tool-protocol-f61
+//! The tool catalogue (02-services §3): which tools a job is offered, and the two result shapes.
 
 use serde::Serialize;
 
 use crate::roles::{self, Job};
 
-/// Every tool in §3's tables; [`Tool::name`] gives the spec spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     // 3.1 Shared
@@ -22,15 +17,9 @@ pub enum Tool {
     // 3.2 Describe
     RecordEvent,
     SetState,
-    // 3.3 Fix
-    FixLine,
     // 3.4 Retake marking
     MarkAbandoned,
     Unmark,
-    // 3.5 Text edit
-    DropWords,
-    KeepJoin,
-    GetWords,
     // 3.6 Cut
     AddSegment,
     RemoveSegment,
@@ -60,47 +49,6 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Every tool §3 names, in table order.
-    pub fn all() -> Vec<Tool> {
-        [
-            Self::GetContext,
-            Self::GetLines,
-            Self::GetEvents,
-            Self::WebSearch,
-            Self::WebRead,
-            Self::GetFrames,
-            Self::Finish,
-            Self::RecordEvent,
-            Self::SetState,
-            Self::FixLine,
-            Self::MarkAbandoned,
-            Self::Unmark,
-            Self::DropWords,
-            Self::KeepJoin,
-            Self::GetWords,
-            Self::AddSegment,
-            Self::RemoveSegment,
-            Self::SetSpeed,
-            Self::CutStatus,
-            Self::FinishCut,
-            Self::AddCaption,
-            Self::SetClipSpeed,
-            Self::AddEffect,
-            Self::WriteLine,
-            Self::LeaveSilent,
-            Self::ListEmotions,
-            Self::DescribeInsert,
-            Self::SetTitle,
-            Self::SetDescription,
-            Self::PickFrame,
-            Self::SetThumbnailInstruction,
-            Self::TranslateLine,
-            Self::SetPolicy,
-            Self::JudgeText,
-        ]
-        .to_vec()
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Self::GetContext => "get_context",
@@ -112,12 +60,8 @@ impl Tool {
             Self::Finish => "finish",
             Self::RecordEvent => "record_event",
             Self::SetState => "set_state",
-            Self::FixLine => "fix_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
-            Self::DropWords => "drop_words",
-            Self::KeepJoin => "keep_join",
-            Self::GetWords => "get_words",
             Self::AddSegment => "add_segment",
             Self::RemoveSegment => "remove_segment",
             Self::SetSpeed => "set_speed",
@@ -141,32 +85,12 @@ impl Tool {
     }
 }
 
-/// The five shared tools of §3.1 that start each tool-using job's list; `web_search`/`web_read` are separate, see [`roles::web_tools`].
-#[allow(
-    dead_code,
-    reason = "the per-job lists spell the five inline; kept as §3.1's own row"
-)]
-const SHARED: [Tool; 5] = [
-    Tool::GetContext,
-    Tool::GetLines,
-    Tool::GetEvents,
-    Tool::GetFrames,
-    Tool::Finish,
-];
-
-/// The tools this job is offered (§3: "Tools are offered per job"). The four audio jobs get none (one audio.cpp call). Every other job starts from [`SHARED`] plus its section's tools, except:
-/// * Describe gets no read tool, only `finish`, `record_event` and `set_state`.
-/// * The cut ends with `finish_cut` instead of `finish` (§3.6).
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {
-        Job::Asr | Job::Align | Job::Diarize | Job::Separate => return Vec::new(),
-        // No read tools: describe is one request per chunk and its message already carries the frames, the state, the
-        // last events, the speech and the context. Offered a read (any of get_frames, get_events, get_context,
-        // speech_around), the model opened nearly every chunk with it and the chunk cost two or three requests (10-interview).
+        // No read tools: the message already carries everything, and offered reads cost two or three requests a chunk.
         Job::Describe => vec![Tool::Finish, Tool::RecordEvent, Tool::SetState],
         Job::CleanTranscript => vec![],
-        // No `get_frames`: no picture travels with a retake request, so the read could only ever answer "no frames", and
-        // the model asked it again with every argument it could think of (11-news, 2026-11-21: 13 of 24 rounds).
+        // No `get_frames`: no picture travels with a retake request, so it could only answer "no frames".
         Job::Retakes => vec![
             Tool::GetContext,
             Tool::GetLines,
@@ -175,7 +99,7 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::MarkAbandoned,
             Tool::Unmark,
         ],
-        // §3.5: the text edit offers no tools and answers with the quoted words it removes; with drop_words/keep_join the 27B answered nothing usable at 125 of 127 asks on 07-news (2026-10-26).
+        // §3.5: the text edit offers no tools and answers with the quoted words it removes.
         Job::Joins => vec![],
         Job::ModelCut => vec![
             Tool::GetContext,
@@ -189,28 +113,14 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::FinishCut,
         ],
         Job::ClipRules => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
             Tool::GetFrames,
             Tool::Finish,
             Tool::AddCaption,
             Tool::SetClipSpeed,
             Tool::AddEffect,
         ],
-        Job::Narrate => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
-            Tool::GetFrames,
-            Tool::Finish,
-            Tool::WriteLine,
-            Tool::LeaveSilent,
-            Tool::ListEmotions,
-            Tool::DescribeInsert,
-        ],
-        // §3.9 is one table for two jobs sharing state: text and picture are decided in one conversation.
-        Job::UploadText | Job::Thumbnail => vec![
+        Job::Narrate => return crate::narrate_live::offered_tools(),
+        Job::UploadText => vec![
             Tool::GetContext,
             Tool::GetLines,
             Tool::GetEvents,
@@ -221,14 +131,7 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::PickFrame,
             Tool::SetThumbnailInstruction,
         ],
-        Job::Subtitles => vec![
-            Tool::GetContext,
-            Tool::GetLines,
-            Tool::GetEvents,
-            Tool::GetFrames,
-            Tool::Finish,
-            Tool::TranslateLine,
-        ],
+        Job::Subtitles => vec![Tool::Finish, Tool::TranslateLine],
     };
     if roles::web_tools(job) {
         out.push(Tool::WebSearch);
@@ -237,13 +140,12 @@ pub fn offered(job: Job) -> Vec<Tool> {
     out
 }
 
-/// The tools of §3.11, run once per project (F0.7); in no [`Job`].
 pub fn policy_tools() -> Vec<Tool> {
     vec![Tool::GetContext, Tool::SetPolicy]
 }
 
 impl Tool {
-    /// The tool's arguments as a JSON schema from §3's tables (`name?` is optional). A tool offered by name alone is answered with `{}` (llama.cpp builds its grammar from the schema; probed 2026-10-25).
+    /// From §3's tables (`name?` is optional); a name-only tool gets `{}`, since llama.cpp builds its grammar from it.
     pub fn parameters(self) -> serde_json::Value {
         use serde_json::json;
         let number = || json!({"type": "number"});
@@ -253,14 +155,12 @@ impl Tool {
         match self {
             Self::GetContext
             | Self::Finish
-            | Self::KeepJoin
             | Self::CutStatus
             | Self::FinishCut
             | Self::ListEmotions => schema(json!({}), &[]),
             Self::GetLines | Self::GetEvents => {
                 schema(json!({"from": number(), "to": number()}), &["from", "to"])
             }
-            // prompts/tools.md's argument lines ride on the arguments: what each rung is copied off.
             Self::WebSearch => schema(
                 crate::web_tools::WEB_SEARCH_ARGUMENTS
                     .iter()
@@ -286,18 +186,12 @@ impl Tool {
             Self::SetState | Self::SetTitle | Self::SetDescription => {
                 schema(json!({"text": text()}), &["text"])
             }
-            Self::FixLine | Self::TranslateLine => {
-                schema(json!({"n": integer(), "text": text()}), &["n", "text"])
-            }
+            Self::TranslateLine => schema(json!({"n": integer(), "text": text()}), &["n", "text"]),
             Self::MarkAbandoned => schema(
                 json!({"from": integer(), "to": integer(), "again": integer()}),
                 &["from", "to", "again"],
             ),
             Self::Unmark => schema(json!({"from": integer(), "to": integer()}), &["from", "to"]),
-            Self::DropWords | Self::GetWords => schema(
-                json!({"side": {"type": "string", "enum": ["before", "after"]}, "count": integer()}),
-                &["side", "count"],
-            ),
             Self::AddSegment => schema(
                 json!({"start": number(), "end": number(), "why": text()}),
                 &["start", "end", "why"],
@@ -349,12 +243,11 @@ impl Tool {
     }
 }
 
-/// The tool of §3.12, the text gate's question (F1.6 S6) per pair of frames; in no [`Job`].
 pub fn text_gate_tools() -> Vec<Tool> {
     vec![Tool::JudgeText]
 }
 
-/// The one shape a problem comes back in: `{}` around a sentence the model can act on. Serialised so a quote or newline cannot break the client. Never ends the flow.
+/// `{}` around a sentence the model can act on, serialised so a quote or newline cannot break the client.
 pub fn error(reason: &str) -> String {
     #[derive(Serialize)]
     struct Error<'a> {
@@ -363,75 +256,61 @@ pub fn error(reason: &str) -> String {
     serde_json::to_string(&Error { error: reason }).expect("one string field always serialises")
 }
 
-/// The one shape a success comes back in: a short JSON object saying what the tool did. Short because the context is limited; only `finish` ends the flow.
 pub fn ok(body: &impl Serialize) -> String {
     serde_json::to_string(body).expect("a caller's own struct always serialises")
 }
 
-// How long a call may keep asking, re-exported so §2 and §3 share one number. P.eng.llmToolRounds
 pub use crate::roles::TOOL_ROUNDS;
 
-/// Whether round `round` (from 1) is past the budget: the step then gets no answer. P.eng.llmToolRounds
 pub fn rounds_exhausted(round: u32) -> bool {
     round > TOOL_ROUNDS
 }
 
-/// The single nudge of [09 §2]: a round with no tool calls and no `finish` is asked once to call `finish`; true for exactly that round.
 pub fn asked_to_finish(silent_rounds: u32) -> bool {
     silent_rounds == 1
 }
 
-/// The log line when the budget runs out with the model still calling tools.
 pub fn exhausted_log(step: &str) -> String {
     format!("!!! {step}: still calling tools after {TOOL_ROUNDS} rounds -- no answer from it")
 }
 
-/// Hits one `web_search` may return, with their snippets.
 pub const WEB_SEARCH_MAX_HITS: usize = 8;
 
 /// Page text one `web_read` returns, in bytes — past that the page is a cost, not an answer.
 pub const WEB_READ_MAX_BYTES: usize = 6000;
 
-/// Seconds one web tool call gets, browser boot and render wait included.
 pub const WEB_CALL_SECONDS: u64 = 45;
 
-/// The search ladder's budget: three queries (broad, medium, narrow) sharing one 45 s.
 pub fn web_ladder_budget() -> (u64, u32) {
     (WEB_CALL_SECONDS, 3)
 }
 
-/// Whether a tool is one of the pair §8 withdraws after a first rejection.
 pub fn is_web_tool(tool: Tool) -> bool {
     matches!(tool, Tool::WebSearch | Tool::WebRead)
 }
 
-/// Seconds as `mm:ss`, for quoting a number back in the units the model meant (§3.6). Minutes keep counting past an hour (`62:05`).
+/// In the units the model meant (§3.6); minutes keep counting past an hour (`62:05`).
 pub fn mm_ss(seconds: f64) -> String {
-    // A negative has no timeline reading; clamp rather than print "-00:03".
     let whole = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", whole / 60, whole % 60)
 }
 
-/// Seconds as Prepare's logs spell them: up to two decimals, trailing zeros dropped, whole numbers bare
-/// (`3`, `2.5`, `0.25`).
+/// Up to two decimals, trailing zeros dropped, whole numbers bare (`3`, `2.5`, `0.25`).
 pub fn short_seconds(value: f64) -> String {
     if value == value.trunc() {
         return format!("{}", value as i64);
     }
-    // Rounding can land on a whole number (1.999 -> "2.00"), which is spelled bare like any other.
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// A length of seconds as the Cut page writes it: to a tenth (`8.0 s`).
 pub fn tenths(seconds: f64) -> String {
     format!("{:.1} s", seconds)
 }
 
+pub mod clips;
+pub mod cutpass;
 pub mod describe;
 pub mod fix;
 pub mod retakes;
-// §3.6's model-chosen cut, named after the pass rather than the file it writes.
-pub mod clips;
-pub mod cutpass;
 pub mod textedit;

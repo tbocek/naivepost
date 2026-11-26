@@ -24,15 +24,14 @@ pub fn heartbeat_seconds() -> u64 {
         .get_or_init(|| configured("NAIVEPOST_LLM_HEARTBEAT_SECONDS").unwrap_or(HEARTBEAT_SECONDS))
 }
 
-/// One override read from the environment: set and parseable wins, anything else means "not configured".
+/// Set and parseable wins; anything else means "not configured".
 fn configured(key: &str) -> Option<u64> {
     std::env::var(key).ok()?.trim().parse().ok()
 }
 
-/// §5's spin button range: 1 to 16.
+/// §5's spin button range.
 pub const SLOTS_MIN: u32 = 1;
 
-/// §5's spin button range: 1 to 16.
 pub const SLOTS_MAX: u32 = 16;
 
 pub fn clamped_slots(slots: u32) -> u32 {
@@ -54,8 +53,6 @@ pub fn size_spelling(bytes: usize) -> String {
     if bytes < 1024 {
         return format!("{bytes} B");
     }
-    // One decimal, rounded: multiply-then-divide on integers because the crate builds without float formatting
-    // helpers in this path, and `(x * 10 / 1024)` is the rounding a reader expects from "1.5 kB".
     let tenths = bytes as u64 * 10 / 1024;
     format!("{}.{:01} kB", tenths / 10, tenths % 10)
 }
@@ -70,9 +67,7 @@ pub fn go_quote(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
-            // Everything else — other control characters included — goes through as it stands: this quotes for a
-            // human reading a log, not for a machine re-parsing it, and §4 asks only that the tail not break the
-            // line it sits on.
+            // The rest, control characters included, passes as is: this quotes for a human reading a log (§4).
             other => out.push(other),
         }
     }
@@ -86,11 +81,10 @@ pub fn tail_of(text: &str) -> String {
     if collapsed.is_empty() {
         return String::new();
     }
-    // Short enough to show whole: no ellipsis, because nothing was removed.
     if text.len() <= TAIL_BYTES {
         return collapsed;
     }
-    // The last TAIL_BYTES bytes, then forward to a boundary: slicing at the raw number would panic mid-character.
+    // Forward to a char boundary: slicing at the raw number would panic mid-character.
     let mut start = collapsed.len() - TAIL_BYTES;
     while start < collapsed.len() && !collapsed.is_char_boundary(start) {
         start += 1;
@@ -101,15 +95,16 @@ pub fn tail_of(text: &str) -> String {
     format!("\u{2026}{}", &collapsed[start..])
 }
 
-/// What one poll decided about a running call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Poll {
-    /// Nothing to say this poll — under the heartbeat's minute, or nothing new and nothing wrong.
+    /// Under the heartbeat's minute, or nothing new and nothing wrong.
     Idle,
-    /// The line for this minute.
     Heartbeat(String),
     /// The call is over: the log line, and the reason the caller reports.
-    GaveUp { log: String, blame: String },
+    GaveUp {
+        log: String,
+        blame: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -118,13 +113,13 @@ pub struct Watch {
     /// The moment the request went on the wire — *after* the gate gave its slot, never the moment the step asked.
     pub started: u64,
     pub last_byte: Option<u64>,
-    /// When a heartbeat was last said, so the first is a minute in and not immediately.
+    /// When a heartbeat was last said, so the first comes a minute in.
     pub last_said: u64,
     pub streamed: bool,
     pub stall_seconds: u64,
     pub thinking_bytes: usize,
     pub reply_bytes: usize,
-    /// Kept for the tail only, and only [`TAIL_KEPT_BYTES`] of it. Reasoning is counted and shown, never returned.
+    /// Kept for the tail only, at most [`TAIL_KEPT_BYTES`]. Reasoning is counted and shown, never returned.
     thinking: String,
     reply: String,
 }
@@ -159,12 +154,10 @@ impl Watch {
     }
 
     pub fn byte_arrived(&mut self, now: u64) {
-        // Deliberately not `last_said`: a token per second would otherwise push the heartbeat further away for-
-        // ever, and the point of a minute's line is that it arrives whether or not anything does.
+        // Not `last_said`: steady tokens would otherwise push the minute's line away forever.
         self.last_byte = Some(now);
     }
 
-    /// What those bytes turned out to be — the answer, or the reasoning sent alongside it.
     pub fn wrote(&mut self, text: &str, is_reasoning: bool) {
         let (counted, kept) = if is_reasoning {
             (&mut self.thinking_bytes, &mut self.thinking)
@@ -173,7 +166,6 @@ impl Watch {
         };
         *counted += text.len();
         kept.push_str(text);
-        // Trimmed here rather than in a method on `self` because both fields are being touched at once.
         if kept.len() > TAIL_KEPT_BYTES {
             let mut start = kept.len() - TAIL_KEPT_BYTES;
             while start < kept.len() && !kept.is_char_boundary(start) {
@@ -183,9 +175,7 @@ impl Watch {
         }
     }
 
-    /// How long nothing has arrived.
     pub fn quiet(&self, now: u64) -> u64 {
-        // Nothing has ever arrived, so the call has been quiet for as long as it has been running.
         now.saturating_sub(self.last_byte.unwrap_or(self.started))
     }
 
@@ -214,13 +204,10 @@ impl Watch {
                     self.step,
                     duration_spelling(over)
                 ),
-                // Nothing arrived and nothing can: the ceiling ended a call that was never going to stay quiet.
                 blame: format!("no answer in {}", duration_spelling(over)),
             };
         }
-        // The guard ticks from the last line *said*, not from the last byte — otherwise a call streaming at one
-        // byte a minute would go a full silent minute without ever speaking, which is the opposite of what §4
-        // wants. Bytes move `last_byte`; this moves `last_said`, and each has its own job.
+        // Ticks from the last line said, not the last byte, so a slow stream still gets its minute's line (§4).
         if now.saturating_sub(self.last_said) < heartbeat_seconds() {
             return Poll::Idle;
         }
@@ -231,8 +218,7 @@ impl Watch {
     /// The minute's line, in one of §4's three shapes.
     fn heartbeat(&self, now: u64) -> String {
         let since = duration_spelling(now.saturating_sub(self.started));
-        // Nothing at all yet — not a byte that turned into text. This is the shape an unstreamed call keeps for
-        // its whole life, which is §4's point about X and Y staying 0.
+        // Nothing yet: an unstreamed call keeps this shape its whole life (§4).
         if self.reply_bytes == 0 && self.thinking_bytes == 0 {
             return format!(">>> {}: nothing yet, {since} in", self.step);
         }
@@ -242,9 +228,7 @@ impl Watch {
             size_spelling(self.thinking_bytes),
             size_spelling(self.reply_bytes)
         );
-        // The answer is what gets quoted — it is what is being judged. Until there is one the reasoning is quoted
-        // instead: a call six minutes in with nothing to show is exactly when what it is thinking is the only thing
-        // worth knowing.
+        // The answer is quoted once there is one; until then the reasoning is the only thing worth knowing.
         let tail = match tail_of(&self.reply) {
             tail if !tail.is_empty() => tail,
             _ => tail_of(&self.thinking),
@@ -277,7 +261,6 @@ pub fn blame_at(ran_for: u64, quiet: u64, ever_arrived: bool, bound_seconds: u64
     )
 }
 
-/// What asking for a slot answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Acquisition {
     /// The slot is ours: put the request on the wire and start the [`Watch`] from this moment.
@@ -293,16 +276,14 @@ pub struct Gate {
     model: String,
     slots: u32,
     held: Vec<String>,
-    /// The queue, front to back. A `Vec` rather than a `VecDeque` because it is tiny and scanned by step name.
     queue: Vec<String>,
-    /// Which steps have already been told they are waiting, so the line is said once per queueing spell.
+    /// Steps already told they are waiting, so the line is said once per queueing spell.
     spoke: HashSet<String>,
     held_count: HashMap<String, usize>,
     admitted: HashSet<String>,
 }
 
 impl Gate {
-    /// A gate named `model` (the server it holds, in this app) with `slots` turns ([`clamped_slots`]' range).
     pub fn new(model: &str, slots: u32) -> Self {
         Self {
             model: model.to_string(),
@@ -315,21 +296,18 @@ impl Gate {
         }
     }
 
-    /// How many requests the gate lets through from now on; whoever is on the wire stays there.
+    /// Applies from now on; whoever is on the wire stays there.
     pub fn set_slots(&mut self, slots: u32) {
         self.slots = clamped_slots(slots);
     }
 
     pub fn acquire(&mut self, step: &str) -> Acquisition {
-        // A slot handed over by a release is collected here rather than re-bought below. The ordinary path
-        // cannot see the hand-off: the asker already sits in `held`, which the gate reads as "waiting for
-        // myself" and answers silently, so a step whose turn had arrived would wait forever behind itself.
+        // A slot handed over by a release is collected here: the asker already sits in `held`, so the path below
+        // would read it as waiting for itself, forever.
         if self.admitted.remove(step) {
             return Acquisition::Taken;
         }
-        // A free slot is only taken when nobody is in front of the asker: a step that arrived earlier keeps its
-        // place against anyone who asks later, which is what "first come first served" has to mean when several
-        // steps share one model.
+        // A free slot goes only when nobody is ahead: an earlier step keeps its place against later askers.
         if self.queue.is_empty() && self.held.len() < self.slots as usize {
             self.held.push(step.to_string());
             *self.held_count.entry(step.to_string()).or_insert(0) += 1;
@@ -338,13 +316,11 @@ impl Gate {
         if !self.queue.iter().any(|waiting| waiting == step) {
             self.queue.push(step.to_string());
         }
-        // Already waiting: the line is this step's to say, and only once.
         Acquisition::Waiting {
             log: self.waiting_log(step),
         }
     }
 
-    /// Who is on the wire.
     pub fn holders(&self) -> Vec<String> {
         self.held.clone()
     }
@@ -352,14 +328,11 @@ impl Gate {
     pub fn release(&mut self, step: &str) {
         let at = self.held.iter().position(|holder| holder == step);
         let freed = at.is_some();
-        // The released step's own uncollected promise is void: it got on the wire and is finished, so nothing
-        // is owed to it. Without this a step served long ago would keep an old hand-off that its next ask could
-        // spend as `Taken` when the gate is actually full again.
+        // Its uncollected hand-off is void, or its next ask could spend it as `Taken` once the gate is full again.
         self.admitted.remove(step);
         if let Some(at) = at {
             self.held.remove(at);
-            // The count goes with the entry it counted. A step that still holds another slot stays on the wire
-            // for the hand-off rule below — it is not "someone who finished".
+            // A step still holding another slot stays on the wire for the hand-off rule below.
             if let Some(n) = self.held_count.get_mut(step) {
                 *n -= 1;
                 if *n == 0 {
@@ -367,19 +340,14 @@ impl Gate {
                 }
             }
         }
-        // Cleared only for whoever actually held a slot: a step still queued behind others has not finished being
-        // told it waits, and clearing its flag here would let the same line print again on the next poll.
+        // Only for a holder: clearing a still-queued step's flag would print its waiting line again.
         if freed {
             self.spoke.remove(step);
-            // The slot this just freed goes to whoever asked first, straight away — that is what "waits its turn"
-            // means, and it cannot be decided later by whoever happens to ask next.
+            // The freed slot goes to whoever asked first, now, not to whoever happens to ask next.
             if !self.queue.is_empty() {
                 let next = self.queue.remove(0);
                 self.spoke.remove(&next);
-                // The hand-off is only a promise when there is somewhere to put it. At the last slot the queue's
-                // head IS the only holder, so naming it in a later log would read "narrate is waiting for
-                // narrate" — and the step cannot be given a second slot it never asked for. It learns of its
-                // turn by finding itself holding the slot, which is what `holders()` already shows.
+                // A head that already holds a slot gets no second one; it learns its turn from `holders()`.
                 let already_ours = self.held_count.contains_key(&next);
                 if !already_ours && self.held.len() < self.slots as usize {
                     self.held.push(next.clone());
@@ -405,11 +373,10 @@ impl Gate {
             return String::new();
         }
         if !self.spoke.insert(step.to_string()) {
-            // Already said once for this queueing spell; repeating it every poll would bury the log.
+            // Said once per queueing spell; every poll would bury the log.
             return String::new();
         }
-        // Named as the steps call themselves: `slot_gate::hold` keys each ask `step#N`, and the number is the queue's,
-        // not the person's (first rewrite: "narrate#41: waiting for … -- busy with publish#40, publish#42").
+        // Named without the `#N` that `slot_gate::hold` adds: the number is the queue's, not the person's.
         let named = |holder: &str| holder.split('#').next().unwrap_or(holder).to_string();
         let mut holders: Vec<String> = Vec::new();
         for holder in &self.held {
@@ -427,9 +394,7 @@ impl Gate {
     }
 
     fn naming_itself(&self, step: &str) -> bool {
-        // Compared on the step's own name: `slot_gate::hold` gives every ask a `#N` of its own, so "Publish#4"
-        // behind "Publish#3" is the same step behind itself. Compared whole, the two never matched and the
-        // rule never held.
+        // Compared without the `#N`: "Publish#4" behind "Publish#3" is the same step behind itself.
         let name = |holder: &str| holder.split('#').next().unwrap_or(holder).to_string();
         self.held.iter().any(|holder| name(holder) == name(step))
     }

@@ -1,6 +1,5 @@
-//! F3.10's caching side over a socket: a speed answer that WAS read is kept, the next identical ask is
-//! answered out of that slot with no wire and no second `requests.tsv` row, and the next ROUND is not.
-//! One scenario per binary -- see `captions_wire_harness.rs`.
+//! F3.10 S4 over a socket: a speed answer that was read is kept, the next identical ask is answered from that slot
+//! with no wire and no second `requests.tsv` row, and the next round is not. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -11,14 +10,11 @@ use naivepost::cut_speed_pass::Call;
 use naivepost::requests;
 use naivepost::speeds_ask;
 
-/// The User Context, model id and first round every ask here uses, so the cache key the test names is the one
-/// the program computed.
+/// The User Context every ask here uses, so the cache key the test names is the one the program computed.
 const CTX: &str = "Speed the dull parts.";
 const MODEL: &str = "captions-model";
 const ATTEMPT: u32 = 1;
 
-/// Which clips carry a caption: clip 3, with its one caption — `N caption(s) -- runs at 1`, spelled as
-/// §F3.10 spells it.
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
 }
@@ -35,14 +31,11 @@ fn slot(fixture: &Fixture) -> std::path::PathBuf {
     )
 }
 
-/// The cache half of S4, read the other way: a second identical ask is answered out of the slot it earned,
-/// so the socket stays shut and `requests.tsv` gains no row for a call that did not happen.
+/// A second identical ask is answered from its slot: the socket stays shut and `requests.tsv` gains no row.
 #[test]
 fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_socket() {
     let fixture = fixture("s4-cached");
-    // ONE scripted reply: were a later ask to reach this server it would be handed the same text and pass for
-    // the wrong reason. What proves an ask did NOT go out is that the fake never saw it; the ask after the
-    // cache is deleted is answered by the fake repeating its last reply.
+    // One scripted reply, so the proof an ask did not go out is that the fake never saw it.
     let llm = FakeLlm::start(vec![set_speeds_json(&[(2, 3.0)])]);
     point_at(&llm.url());
 
@@ -60,15 +53,11 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
         vec![Call { clip: 2, rate: 3.0 }],
         "the ask went out and was answered"
     );
-    // One request so far, and its shape: the ask really telephoned the address the settings hold.
     let seen = llm.next_seen();
     assert_eq!(seen.method, "POST", "a chat call is a POST");
     assert_eq!(seen.path, "/v1/chat/completions", "on the LLM's chat path");
 
-    // §6 keeps what the pass READ — the answer's CALLS — so a replay needs no envelope to unwrap and cannot
-    // double-count a reply. Since §3's answer on this item the answer IS a call list, so the slot holds the
-    // answering round's envelope carrying `set_clip_speed` (see `clip_rules_tools_leg::answering_envelope`).
-    // This is the file the ask's own key names, so the test reads the real slot.
+    // §6 keeps what the pass read: the answering round's envelope carrying `set_clip_speed`, in the slot its key names.
     let kept =
         std::fs::read_to_string(slot(&fixture)).expect("the answer was cached under its own key");
     assert!(
@@ -76,8 +65,7 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
         "the slot holds the call that answered: {kept}"
     );
 
-    // Same settings, same prompt, same round: the slot answers it. No socket, so the WIRE row count is
-    // unchanged; §09 §10 does want a line for the hit, marked `cache` with no time on the wire.
+    // Same settings, prompt and round: the slot answers with no wire row; §09 §10 still logs the hit as `cache`.
     let second = speeds_ask::ask_named(
         &fixture.tree,
         CTX,
@@ -91,8 +79,6 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
         second.calls, first.calls,
         "the cached answer is the same rate"
     );
-    // Nothing new went out: the wire rows still count one, and reading them never waits on a request
-    // that must not arrive.
     let rows = requests::read(&fixture.tree).expect("requests.tsv reads back");
     let wire = |rows: &[requests::Request]| {
         rows.iter()
@@ -111,8 +97,7 @@ fn f3_10_s4_live_speeds_answer_is_cached_so_the_next_identical_ask_opens_no_sock
         "§10: the cache hit wrote its own line: {rows:?}"
     );
 
-    // A DIFFERENT round of the same cut is a different question and keys elsewhere, so it dials again: §F3.10's
-    // second round must not be served the reply that was just refused.
+    // A different round keys elsewhere and dials again: it must not be served the reply just refused.
     let retry = speeds_ask::ask_named(
         &fixture.tree,
         CTX,

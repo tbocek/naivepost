@@ -1,16 +1,5 @@
-//! F2.14's press scenarios, shared by the three one-scenario-per-binary test files
-//! (`f2_14_press_words.rs`, `f2_14_press_model.rs`, `f2_14_press_dead.rs`).
-//!
-//! A binary includes this with `#[path = "f2_14_press_fixture.rs"] mod press_fixture;` — the
-//! `captions_wire_harness.rs` arrangement. One scenario per BINARY because GTK allows exactly one
-//! `adw::Application::run_with_args` per process and libadwaita is only initialised while that loop is
-//! alive: a second scenario in the same binary builds its window after the loop has been reaped and
-//! dies with "Gtk has to be initialized".
-//!
-//! The seam each scenario drives is the program's own: `cut_suggest_*::press` re-reads the settings per
-//! request (`settings::from_environment()`) and `services::llm_endpoint` builds the URL from
-//! `Conf::server`, the field the Settings box writes — so pointing the config folder at a loopback port
-//! makes the program telephone the fake server instead of a canned reply standing in for it.
+//! F2.14's press scenarios, shared by the one-scenario-per-binary files `f2_14_press_{words,model,dead}.rs`:
+//! GTK allows one `run_with_args` per process.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::layout::Tree;
@@ -68,8 +57,7 @@ impl Fixture {
         self.with_words_on("cam0", spoken)
     }
 
-    /// Usable words for one recording's lane, filed under the lane the recording's own file names (its stem),
-    /// which is where Prepare files a real recording's words and where `runs_of` looks them up.
+    /// Words filed under the lane the recording's own file names (its stem), where `runs_of` looks them up.
     pub fn with_words_on(self, lane: &str, spoken: &[(&str, f64)]) -> Self {
         let words: Vec<Word> = spoken
             .iter()
@@ -120,17 +108,14 @@ pub fn retake(s: f64, e: f64) -> Retake {
     }
 }
 
-/// The WORDS arm's starting point (§S2a): nothing marked, no `final.txt`, so `no_model` has real work
-/// to do, and the page's own cut as its base — the fixture's is a multi-scene session, which gives the
-/// walk something to trim.
+/// §S2a's start: nothing marked, no `final.txt`, the page's multi-scene cut as the base.
 pub fn words_cut() -> Cut {
     let text =
         std::fs::read_to_string(fixture_dir().join("cut/cut.json")).expect("fixture cut.json");
     serde_json::from_str(&text).expect("the fixture cut parses")
 }
 
-/// One scene plus room beyond it: what the model is asked about in §S2b and what a dead dial must not
-/// change on screen.
+/// One scene plus room beyond it: what the model is asked about in §S2b.
 pub fn one_scene_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -143,11 +128,7 @@ pub fn one_scene_cut() -> Cut {
     }
 }
 
-/// Point the settings folder at a throwaway config/data pair and answer the LLM address the fake
-/// listens on — the same field a person edits in Settings, and the one the press re-reads per request.
-///
-/// The env is process-wide, which is fine here: one scenario per binary pins it once, before any window
-/// is built, and then only rewrites `server` in the file.
+/// Points the settings at a throwaway config/data pair and the fake LLM; the press re-reads it per request.
 pub fn point_llm_at(url: &str) {
     let root = temp_dir("press-env");
     std::fs::create_dir_all(&root).expect("scenario root");
@@ -162,9 +143,7 @@ pub fn point_llm_at(url: &str) {
     settings::save(&paths, &conf).expect("settings written");
 }
 
-/// Where a write lands: `save_insert_cut` writes to `startup::session_dir(current_dir())`, i.e. the
-/// `session.naivepost` beside the process's working directory (§1's working copy), NOT the folder the
-/// session was opened from — so the tree a test built in a temp folder is not the file to read back.
+/// `save_insert_cut` writes to the `session.naivepost` beside the working directory, not the folder opened.
 pub fn run_tree() -> Tree {
     crate::common::pin_private_cwd();
     let root = std::env::current_dir().expect("the process has a working directory");
@@ -172,9 +151,7 @@ pub fn run_tree() -> Tree {
         .expect("the working copy is a .naivepost folder")
 }
 
-/// The model's answer, framed the way a real server frames it: `choices[0].message.tool_calls`, each
-/// with `function.name` and `function.arguments`. The program parses this through
-/// `llm_request::reply_from`, so nothing here is shaped for the test's convenience.
+/// The model's answer framed as a real server frames it (`choices[0].message.tool_calls`).
 pub fn tool_turn(calls: &[(&str, serde_json::Value)]) -> String {
     let list: Vec<serde_json::Value> = calls
         .iter()

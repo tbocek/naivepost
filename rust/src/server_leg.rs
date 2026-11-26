@@ -16,23 +16,19 @@ use crate::services::{self, Endpoint, Kind, Server};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How often a request on the wire asks whether it has been let go (F0.3 S3: ⏹ reaches the call in flight). A
-/// few looks a second keep the press felt at once without spinning a core, and they cost nothing against a reply.
+/// F0.3 S3: how often a request on the wire asks whether it has been let go; a few looks a second spin no core.
 pub const LET_GO_POLL: Duration = Duration::from_millis(100);
 
-/// The words a request stopped by ⏹ ends with, before or on the wire. `llm_retry` reads them as a stop rather than a
-/// server fault, and `call_dialed` files the row as `cancelled`.
+/// `llm_retry` reads these words as a stop rather than a server fault; `call_dialed` files the row as `cancelled`.
 pub fn stopped_before_sending(path: &str) -> String {
     format!("{path}: cancelled before sending")
 }
 
-/// [`stopped_before_sending`]'s twin for a request already out: waiting for its first byte or reading its reply.
 pub fn stopped_on_the_wire(path: &str) -> String {
     format!("{path}: cancelled mid-reply")
 }
 
-/// The switch a request on the wire obeys: set it and the socket is closed within [`LET_GO_POLL`], whatever the
-/// read was waiting for, so the server sees the client go and gives its slot to the next request (§02 §1).
+/// Set, the socket closes within [`LET_GO_POLL`], so the server sees the client go and frees its slot (§02 §1).
 #[derive(Debug, Clone, Default)]
 pub struct LetGo(Arc<AtomicBool>);
 
@@ -41,7 +37,6 @@ impl LetGo {
         LetGo::default()
     }
 
-    /// Let go of the request: its next look (within [`LET_GO_POLL`]) drops the connection.
     pub fn now(&self) {
         self.0.store(true, Ordering::SeqCst);
     }
@@ -51,13 +46,10 @@ impl LetGo {
     }
 }
 
-/// What a transport asks before each wait: true = drop the connection now.
 pub type Check = Arc<dyn Fn() -> bool + Send + Sync>;
 
-/// An HTTP client whose every connection asks `check` at least every [`LET_GO_POLL`] — while it waits for the reply's
-/// first byte, between the reply's reads, and before each piece of the body it sends — and closes itself the moment
-/// `check` says so. Every leg dials through one (`ureq`'s own wait blocks until the server speaks, which for an hour
-/// of audio or a thinking model is minutes).
+/// Every connection asks `check` at least every [`LET_GO_POLL`] while waiting, reading or sending, and closes when
+/// it says so; `ureq`'s own wait blocks until the server speaks, minutes for a thinking model.
 pub fn agent_letting_go(check: Check) -> ureq::Agent {
     ureq::Agent::with_parts(
         ureq::Agent::config_builder().build(),
@@ -66,7 +58,6 @@ pub fn agent_letting_go(check: Check) -> ureq::Agent {
     )
 }
 
-/// The last link of the connector chain: wraps whatever transport the chain made (plain TCP, or TLS over it).
 struct LetGoConnector(Check);
 
 impl std::fmt::Debug for LetGoConnector {
@@ -106,9 +97,10 @@ impl std::fmt::Debug for LetGoTransport {
     }
 }
 
+/// Not `Interrupted`: `read_to_end` and friends retry that kind, so a stop mid-body would spin forever.
 fn let_go_error() -> ureq::Error {
     ureq::Error::Io(std::io::Error::new(
-        std::io::ErrorKind::Interrupted,
+        std::io::ErrorKind::ConnectionAborted,
         "let go: the run was stopped",
     ))
 }
@@ -126,8 +118,7 @@ impl Transport for LetGoTransport {
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
-        // The wait ureq asked for, cut into looks: each slice that passes quietly is a chance to see ⏹, and only the
-        // wait's own end (when it has one) is reported as its timeout.
+        // The wait cut into looks, each a chance to see ⏹; only the wait's own end is reported as its timeout.
         let started = Instant::now();
         loop {
             if (self.check)() {
@@ -162,18 +153,13 @@ impl Transport for LetGoTransport {
 pub struct Sent {
     pub status: u16,
     pub body: String,
-    /// The response's `content-type` header, lower-cased, empty when the server sent none. §09 §1
-    /// routes the answer on it: only a `text/event-stream` reply is read as an event stream,
-    /// anything else as one JSON object.
+    /// Lower-cased, empty when none was sent; §09 §1 reads only `text/event-stream` as an event stream.
     pub content_type: String,
     pub sent_bytes: Option<i64>,
     pub received_bytes: i64,
-    /// Milliseconds waiting its turn before going out. 0 for a leg that never queued.
     pub wait_ms: i64,
     pub first_byte_ms: Option<i64>,
     pub on_wire_ms: Option<i64>,
-    /// For a thinking model that STREAMS its reasoning before its answer: how much of the trip was
-    /// reasoning.
     pub thinking_ms: Option<i64>,
 }
 
@@ -183,13 +169,11 @@ impl Sent {
     }
 }
 
-/// The error text for a leg that never got an answer.
 fn down(server: Server, url: &str, why: &str) -> String {
     format!("{} ({}) is not answering: {why}", server_label(server), url)
 }
 
-/// §09 §2 S8: whether a failure is [`down`]'s, a server no request reached, so a pass stops asking it rather than
-/// dialling the same dead address once per line.
+/// §09 §2 S8: a server no request reached, so a pass stops asking it rather than dialling once per line.
 pub fn is_down(why: &str) -> bool {
     why.contains(") is not answering: ")
 }
@@ -210,7 +194,6 @@ fn service_of(server: Server) -> Service {
     }
 }
 
-/// Milliseconds since the epoch, for the row's `started` column.
 pub fn epoch_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -218,8 +201,6 @@ pub fn epoch_ms() -> i64 {
         .unwrap_or_default()
 }
 
-/// The machine's offset from UTC in seconds, shared with the exchange page's stamp so a page and a
-/// `requests.tsv` row cannot disagree about what time it was.
 pub fn local_offset_secs() -> i32 {
     0
 }
@@ -280,15 +261,8 @@ pub fn send_named(
     )
 }
 
-/// [`send_named`] with the §4 probe: every byte this read comes off the wire is a heartbeat's
-/// evidence, so the reader pings here rather than anywhere the event parser would have to be
-/// involved.
-///
-/// ⏹ reaches the request on the wire (F0.3 S3): the send runs on a worker of this call's own while this thread
-/// reads `cancelled` every [`LET_GO_POLL`] — while the request waits for its first byte and while its reply arrives —
-/// and on a stop lets go of the connection and answers at once, as stopped. The worker is scoped, so the body is
-/// lent rather than copied (an upload is a whole recording); it ends within one [`LET_GO_POLL`] of being let go,
-/// because its connection asks the same switch before every wait ([`agent_letting_go`]).
+/// [`send_named`] with §4's byte ping. ⏹ reaches the request on the wire (F0.3 S3): a scoped worker sends while
+/// this thread reads `cancelled` every [`LET_GO_POLL`], and on a stop lets go and answers at once.
 fn send_pinged(
     server: Server,
     endpoint: &Endpoint,
@@ -301,7 +275,6 @@ fn send_pinged(
     delta: Option<&Delta>,
     budget: Option<std::time::Duration>,
 ) -> Result<Sent, String> {
-    // The eighth argument is §4's byte ping, which only a watched leg has.
     #![allow(clippy::too_many_arguments)]
     let rides = services::rides_cancel_context(kind);
     if rides && cancelled() {
@@ -343,7 +316,6 @@ fn send_pinged(
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
             if rides && cancelled() {
-                // The scope waits for the worker, which its connection lets go of within one look.
                 let_go.now();
                 return Err(stopped_on_the_wire(&kind.path(job)));
             }
@@ -351,8 +323,6 @@ fn send_pinged(
     })
 }
 
-/// One request on the wire, start to end, obeying `let_go` at every wait. The calling thread decides WHEN to let
-/// go ([`send_pinged`], [`crate::llm_watch_leg::guarded`]); this only reads the switch.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn send_wire(
     server: Server,
@@ -375,11 +345,8 @@ pub(crate) fn send_wire(
         agent_letting_go(Arc::new(move || switch.is_set()))
     };
 
-    // The timeouts come straight out of §1's table. A caller with a bound of its own (a Settings
-    // row a person is watching) supplies one through [`send_budget`].
     let overall = services::timeout_for(kind).or(budget);
-    // Timeouts straight out of §1's table, and deliberately nothing about silence: a chat ask has
-    // no whole-call ceiling (§1), and §4's silence rule is NOT the socket's business.
+    // Nothing about silence: a chat ask has no whole-call ceiling (§1), and §4's silence rule is not the socket's.
     let builder = match kind.method() {
         "POST" => agent.post(&url),
         _ => agent.get(&url).force_send_body(),
@@ -389,9 +356,7 @@ pub(crate) fn send_wire(
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_body(overall)
         .timeout_global(overall)
-        // 4xx/5xx come back as a response we read, not as an error: §1's upload rule
-        // (`services::upload_refused`) needs the status AND the server's own message, which a
-        // status-as-error path would throw away.
+        // 4xx/5xx come back as a response: §1's upload rule needs the status and the server's own message.
         .http_status_as_error(false)
         .build();
 
@@ -402,15 +367,10 @@ pub(crate) fn send_wire(
     if let Some(bearer) = services::authorization(&endpoint.key) {
         builder = builder.header("Authorization", bearer);
     }
-    // audio.cpp's upload names the file it carries in a header, not in a multipart envelope
-    // (§1: `POST /v1/ui/upload` raw body with `X-Audiocpp-Filename`). The name arrives as an
-    // extension of `body`: every other kind passes `None` and sends no such header.
     if let Some(name) = filename {
         builder = builder.header("X-Audiocpp-Filename", name);
     }
-    // Every other body is JSON and says so (§1). ureq sends a string body with no content type at all; the
-    // llama.cpp router reads it anyway, but a FastAPI proxy in front of a model answers 400 "body: Input should
-    // be a valid dictionary or object" to the very same bytes.
+    // Every other body is JSON and says so (§1): a FastAPI proxy answers 400 to a body with no content type.
     if body.is_some() && filename.is_none() {
         builder = builder.header("Content-Type", "application/json");
     }
@@ -433,21 +393,12 @@ pub(crate) fn send_wire(
         .map(|value| value.to_str().unwrap_or_default().trim().to_string())
         .unwrap_or_default();
     let mut reader = response.into_body().into_reader();
-    // §7's live half: a caller that wants the words as they arrive hands over somewhere to put
-    // them, and the read loop below becomes a pump instead of a drain.
     let on_chunk = delta;
     let mut buf = Vec::new();
-    // The first byte's moment, kept separately because the loop must run to the END of the body:
-    // breaking on the first read (the shape this had) truncates any reply that arrives over more
-    // than one read to its first chunk, which is exactly what cut a streamed answer off after its
-    // first word.
     let mut first: Option<i64> = None;
-    // §10's thinking column, for the one reply that can say where its reasoning ended: an event
-    // stream carries `reasoning_content` deltas before its `content` deltas, so the first read that
-    // brings answer text after reasoning text is the moment the model stopped thinking.
+    // §10's thinking column: the first read bringing answer text after reasoning text is when thinking stopped.
     let mut saw_reasoning = false;
     let mut thinking: Option<i64> = None;
-    // How far into `buf` the event lines have been read for the heartbeat's counts (§4): up to the last full line.
     let mut counted_to = 0usize;
     let total_reads = loop {
         let mut chunk = [0u8; 8192];
@@ -455,8 +406,7 @@ pub(crate) fn send_wire(
             Ok(0) => break started.elapsed().as_millis() as i64,
             Ok(n) => {
                 let elapsed = started.elapsed().as_millis() as i64;
-                // Any byte counts (§4), except a stream of nothing but blank text: a model stuck on
-                // newlines is not answering, and only the stall watch can end it.
+                // Any byte counts (§4), except only blank text: a model stuck on newlines is not answering.
                 if let Some(probe) = probe {
                     if crate::llm_liveness::says_something(&chunk[..n]) {
                         probe.byte();
@@ -483,7 +433,6 @@ pub(crate) fn send_wire(
                         thinking = Some(elapsed);
                     }
                 }
-                // §7's live half, part 1: hand the sink everything received so far.
                 if let Some(sink) = &on_chunk {
                     sink(&buf);
                 }
@@ -503,8 +452,6 @@ pub(crate) fn send_wire(
     };
     let total = total_reads;
     let text = String::from_utf8_lossy(&buf).to_string();
-    // The header was read off the response before its body reader was taken; keep it for §1's
-    // routing rule.
     let content_type = header.to_ascii_lowercase();
 
     // A reply that finished in the same moment ⏹ landed still belongs to a stopped run.
@@ -578,33 +525,21 @@ pub struct Dial<'a> {
     pub endpoint: &'a Endpoint,
     pub kind: Kind,
     pub job: Option<&'a str>,
-    /// The request's bytes as they go on the wire: JSON for every kind but the upload, whose body is the
-    /// file itself. Bytes, not text: a WAV pushed through a lossy UTF-8 string arrives with every invalid
-    /// byte replaced (audio.cpp answered 500 "invalid WAV RIFF header" to a chunk 1.9 times its size).
+    /// Bytes, not text: a WAV pushed through a lossy UTF-8 string arrives with every invalid byte replaced.
     pub body: Option<&'a [u8]>,
     pub filename: Option<&'a str>,
     pub cancelled: &'a dyn Fn() -> bool,
-    /// §4's watch for this call: `Some` puts the request under the stall rule and the heartbeat. Only a chat ask
-    /// sets it — an audio or image job has no silence bound of its own (§1 bounds those by kind).
+    /// §4's watch: `Some` puts the request under the stall rule and the heartbeat; only a chat ask sets it.
     pub liveness: Option<crate::llm_watch_leg::Liveness>,
-    /// Milliseconds this request spent waiting its turn before the caller got here, 0 when it never
-    /// queued.
     pub waited_ms: i64,
-    /// §7's live reply, seen WHILE it arrives: called after every read with EVERY byte of the body
-    /// received so far, so the caller only decodes what it has not seen.
+    /// §7's live reply: called after every read with every byte so far; the caller decodes only what is new.
     pub delta: Option<Delta>,
-    /// A per-call ceiling on the whole exchange, `Some` only when § bounds this request tighter
-    /// than §1's table does ([`Kind::ListModels`] at fifteen seconds is that case).
     pub budget: Option<std::time::Duration>,
-    /// Which try of this request the row says: 1 is the first, and §10 gives every retry a line of
-    /// its own with its own number, so [`crate::llm_retry_leg`] passes its own count rather than
-    /// letting the leg guess.
     pub attempt: u32,
 }
 
 pub type Delta = std::sync::Arc<dyn Fn(&[u8]) + Send + Sync>;
 
-/// [`call`] from a [`Dial`], so a caller names each leg instead of counting positions.
 pub fn call_dialed(
     tree: &crate::layout::Tree,
     base: &Request,
@@ -612,19 +547,12 @@ pub fn call_dialed(
 ) -> (Request, Result<Sent, String>) {
     let attempt = dial.attempt.max(1);
     let timer_start = epoch_ms();
-    // Set when this call goes out under §4's watch, so the outcome can ask the watch whether it
-    // ended the call.
     let mut watched: Option<std::sync::Arc<crate::llm_watch_leg::Probe>> = None;
     let result = match &dial.liveness {
-        // Under §4's watch: the send runs where a blocked read cannot stop the ticker, and the
-        // probe is what tells the ticker that bytes are arriving.
+        // Under §4's watch: the send runs where a blocked read cannot stop the ticker.
         Some(liveness) => {
             let probe = crate::llm_watch_leg::Probe::new();
-            // Remembered so the outcome below can tell §4's give-up from every other failure: the
-            // watch marks its own probe when it ends a call, and nothing else writes that flag.
             watched = Some(probe.clone());
-            // The worker is detached (see `guarded`), so it must OWN everything: the endpoint, and
-            // copies of the two borrowed strings it sends.
             let ping = Some(probe.clone());
             let cancelled_now = crate::cancel_leg::cancel_check_now();
             let server = dial.server;
@@ -633,11 +561,8 @@ pub fn call_dialed(
             let job = dial.job.map(str::to_owned);
             let body = dial.body.map(<[u8]>::to_vec);
             let filename = dial.filename.map(str::to_owned);
-            // A watched send runs detached, so the live-reply sink crosses into it by clone,
-            // exactly as the two owned strings above do.
             let delta = dial.delta.clone();
-            // ⏹ and §4's give-up both end the call from the watching thread; the switch is how the detached
-            // read hears it and closes its socket rather than reading on for a client that has gone.
+            // ⏹ and §4's give-up end the call from the watching thread; the switch makes the detached read close.
             let let_go = LetGo::new();
             let worker_let_go = let_go.clone();
             let rides = services::rides_cancel_context(kind);
@@ -662,7 +587,6 @@ pub fn call_dialed(
                         delta.as_ref(),
                         None,
                     );
-                    // A reply that finished in the same moment ⏹ landed still belongs to a stopped run.
                     match sent {
                         Ok(_) if rides && cancelled_now() => {
                             Err(stopped_on_the_wire(&kind.path(job.as_deref())))
@@ -694,7 +618,6 @@ pub fn call_dialed(
             if let Some(total) = reply.on_wire_ms {
                 timer.finished(timer_start + total);
             }
-            // §10's thinking column, measured where the bytes were read.
             if let Some(thinking) = reply.thinking_ms {
                 timer.thought(thinking);
             }
@@ -705,7 +628,6 @@ pub fn call_dialed(
     let outcome = match &result {
         Ok(reply) if reply.ok() => Outcome::Ok,
         Ok(reply) => Outcome::Error(format!("{}", reply.status)),
-        // §4 ended this call for silence.
         Err(_) if watched.as_ref().is_some_and(|probe| probe.gave_up()) => Outcome::Stalled,
         Err(reason) if reason.contains("cancelled") => Outcome::Cancelled,
         Err(reason) => Outcome::Error(reason.clone()),
@@ -715,32 +637,22 @@ pub fn call_dialed(
         request_timing::finish_row(base, &timer, outcome, attempt),
         dial.body,
     );
-    // What came back, off the wire rather than guessed: §10 wants the size of the reply beside the
-    // size of the request.
     if let Ok(reply) = &result {
         if row.received_bytes.is_none() {
             row.received_bytes = Some(reply.received_bytes);
         }
-        // "tokens in and out when the server says": read back off the body that arrived, empty when
-        // the server never spoke about tokens (§10), which is why nothing here estimates them.
         if row.tokens_in.is_none() && row.tokens_out.is_none() {
             let (taken, made) = request_timing::usage_of(&reply.body);
             row.tokens_in = taken;
             row.tokens_out = made;
         }
     }
-    // §10's run column: the run's `llm/` page name, empty outside a run. Every call site leaves it
-    // blank because only the exchange recorder knows the page, so it is stamped here instead.
     request_timing::stamp_run(&mut row);
-    // This dial's own moment: a retry rides the first try's base row, and every try said the first one's time
-    // (first rewrite).
     row.started = requests::format_started(timer_start, local_offset_secs());
-    // Written first, used after.
     let _ = requests::record(tree, &row);
     (row, result)
 }
 
-/// The two size columns §09 §5 asks for, on whatever [`request_timing::finish_row`] built.
 pub fn fill_sizes(mut row: Request, body: Option<&[u8]>) -> Request {
     let Some(text) = body else { return row };
     if row.sent_bytes.is_none() {

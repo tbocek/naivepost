@@ -1,22 +1,11 @@
-// F2.13 (Undo, Redo, Revert, Clear) — the RULES. spec/05-cut.md F2.13 spells four verbs and the sentence
-// each one answers with; `naivepost::cut` holds those rules and those sentences so the Cut page only prints
-// what a rule returned (spec/00-principles.md §5). The wire — real clicks on `undo-button`, `redo-button`,
-// `revert-button` and `clear-cut-button` reaching these same results — is proven by
-// tests/suite/history_undo_revert_clear_widgets.rs.
-//
-//! S1 Undo/Redo walk the snapshots ("undone — N segment(s) left"), depth 50 (`P.layout.undoDepth`).
-//! S2 Revert goes back to the base — the last suggestion or what the page opened with — and refuses when
-//!    nothing changed since it.
-//! S3 Clear takes every scene and every effect off in one step while sources, rows and shifts stay.
-//! S4 Only a real change reaches the stack: a write that changed none of the seven snapshot things records
-//!    no step, which is what keeps a fold toggle from becoming an Undo that visibly does nothing.
+//! F2.13 Undo, Redo, Revert, Clear — the rules and sentences `naivepost::cut` gives the Cut page to print.
+//! S1 walk the snapshots (depth 50), S2 Revert to the base, S3 Clear scenes and effects, S4 only real changes step.
 
 use std::collections::BTreeMap;
 
 use naivepost::cut::{Cut, Fx, History, Seg};
 
-/// A cut with one of every editable thing in it, in the style of `tests/suite/cut_history_model.rs`: scenes, an
-/// effect, an aspect, a shift, a row pin, a lane and a floor under the row count.
+/// A cut with one of every editable thing: scenes, an effect, an aspect, a shift, a row pin, a lane, a row floor.
 fn full_cut(segs: usize) -> Cut {
     Cut {
         segs: (0..segs)
@@ -40,8 +29,7 @@ fn full_cut(segs: usize) -> Cut {
     }
 }
 
-/// S1: after a step back the line says how much of the cut is left on screen — the segments of the state
-/// arrived at, not of the one just left.
+/// The count is of the state arrived at, not of the one just left.
 #[test]
 fn f2_13_s1_undone_says_what_is_left() {
     let mut history = History::open(&full_cut(2));
@@ -57,8 +45,6 @@ fn f2_13_s1_undone_says_what_is_left() {
     );
 }
 
-/// S1: Redo prints the same sentence for the direction it moved, because the spec gives the pair one line —
-/// what matters after either press is what the timeline now holds.
 #[test]
 fn f2_13_s1_redo_prints_the_same_walk_sentence() {
     let mut history = History::open(&full_cut(2));
@@ -75,7 +61,6 @@ fn f2_13_s1_redo_prints_the_same_walk_sentence() {
     );
 }
 
-/// S1: at the bottom there is nothing behind the pointer, and the refusal names where the floor is.
 #[test]
 fn f2_13_s1_at_the_bottom_undo_refuses_by_name() {
     let mut history = History::open(&full_cut(3));
@@ -87,7 +72,6 @@ fn f2_13_s1_at_the_bottom_undo_refuses_by_name() {
     );
 }
 
-/// S2: Revert goes to the base, and the sentence names whose seconds those are.
 #[test]
 fn f2_13_s2_revert_goes_to_the_last_suggestion() {
     let mut history = History::open(&full_cut(3));
@@ -108,8 +92,6 @@ fn f2_13_s2_revert_goes_to_the_last_suggestion() {
     assert!(history.can_undo(), "↶ brings the edits back");
 }
 
-/// S2: with an empty base everything that vanishes was hand-made, and the sentence says so instead of
-/// quoting a suggestion that never happened.
 #[test]
 fn f2_13_s2_an_empty_base_calls_the_work_hand_made() {
     let mut history = History::open(&Cut::default());
@@ -125,8 +107,7 @@ fn f2_13_s2_an_empty_base_calls_the_work_hand_made() {
     );
 }
 
-/// S2: nothing changed since the base means the button is greyed AND a press that got through anyway answers
-/// the refusal without touching anything.
+/// The button is greyed, and a press that gets through anyway refuses without touching anything.
 #[test]
 fn f2_13_s2_no_change_since_the_base_is_a_refusal_not_a_revert() {
     let opened = full_cut(3);
@@ -140,7 +121,6 @@ fn f2_13_s2_no_change_since_the_base_is_a_refusal_not_a_revert() {
         "nothing to revert \u{2014} the cut is as it was",
         "S2's refusal, verbatim"
     );
-    // The refusal is taken BEFORE any revert runs, so the stack is still the opened single state.
     assert_eq!(
         history.depth(),
         1,
@@ -148,8 +128,6 @@ fn f2_13_s2_no_change_since_the_base_is_a_refusal_not_a_revert() {
     );
 }
 
-/// S3: Clear empties the scenes and the effects and leaves every recording-side thing exactly where it was —
-/// the shift, the row pins and the row-count floor are all still there.
 #[test]
 fn f2_13_s3_clear_takes_scenes_and_effects_not_recordings() {
     let before = full_cut(3);
@@ -168,7 +146,6 @@ fn f2_13_s3_clear_takes_scenes_and_effects_not_recordings() {
     assert_eq!(after.aspect, before.aspect, "aspect stays too");
 }
 
-/// S3: the count is said apart per kind, because the two kinds are lost apart.
 #[test]
 fn f2_13_s3_the_cleared_count_names_scenes_and_effects_apart() {
     assert_eq!(
@@ -178,8 +155,6 @@ fn f2_13_s3_the_cleared_count_names_scenes_and_effects_apart() {
     );
 }
 
-/// S3: with no cut on the timeline there is nothing to clear, and the refusal says the timeline holds none
-/// rather than blaming the button.
 #[test]
 fn f2_13_s3_no_cut_at_all_is_a_refusal() {
     let bare = Cut::default();
@@ -192,12 +167,11 @@ fn f2_13_s3_no_cut_at_all_is_a_refusal() {
         "nothing to clear \u{2014} the timeline holds no cut yet",
         "S3's refusal, verbatim"
     );
-    // And clearing a bare cut really does produce the same bare cut, so the refusal is true rather than polite.
+    // Clearing a bare cut gives the same bare cut, so the refusal is true.
     assert_eq!(naivepost::cut::cleared(&bare), bare);
 }
 
-/// S4: a write that changed none of the seven snapshot things records no step — the answer the greying needs
-/// and the reason a fold toggle cannot become an Undo that visibly does nothing.
+/// A write that changed none of the seven snapshot things records no step, so a fold toggle is no Undo.
 #[test]
 fn f2_13_s4_only_a_real_change_reaches_the_stack() {
     let opened = full_cut(3);
@@ -217,7 +191,6 @@ fn f2_13_s4_only_a_real_change_reaches_the_stack() {
         "so Undo still has nothing to take back"
     );
 
-    // A changed scene list DOES reach it.
     assert!(
         history.note_change(&full_cut(4)),
         "one more scene is a change"
@@ -226,8 +199,6 @@ fn f2_13_s4_only_a_real_change_reaches_the_stack() {
     assert!(history.can_undo(), "which is exactly why the button lights");
 }
 
-/// S4: the difference is measured over every editable thing, not only the scenes — a shift or the aspect is
-/// a change someone made and must be undoable.
 #[test]
 fn f2_13_s4_shift_and_aspect_are_changes_too() {
     let opened = full_cut(2);
@@ -250,7 +221,6 @@ fn f2_13_s4_shift_and_aspect_are_changes_too() {
 
     assert_eq!(history.depth(), 3, "two changes over the opened state");
 
-    // And repeating one of them changes nothing, so it is refused again.
     assert!(
         !history.note_change(&rebranched),
         "the same state twice is still not an edit"
@@ -258,11 +228,9 @@ fn f2_13_s4_shift_and_aspect_are_changes_too() {
     assert_eq!(history.depth(), 3, "the stack did not grow");
 }
 
-/// S4: the bound is real under the door every app write uses — sixty distinct changes leave fifty states
-/// plus the one on screen, and the earliest edits are what falls off.
+/// Sixty distinct changes through the door every app write uses leave fifty states plus the one on screen.
 #[test]
 fn f2_13_s4_sixty_writes_still_leave_fifty_states_behind() {
-    // P.layout.undoDepth 50 — cut::UNDO_DEPTH is the bound the walk respects.
     let mut history = History::open(&Cut::default());
     for n in 0..60 {
         let changed = full_cut(n + 1);

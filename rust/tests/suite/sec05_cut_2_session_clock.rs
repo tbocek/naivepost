@@ -1,13 +1,5 @@
-//! §05-cut#2 §2 — the session clock, and the hand correction it carries.
-//!
-//! §05 §B spells the conversion (`at(t) = t − start + off`, `sessionAt(local) = start + local − off`) and
-//! says a slid recording moves every lane of its base; §2 names the session clock as part of the model.
-//! The two halves here:
-//! * PURE — [`timeline::local_at`] / [`timeline::session_at`] round-trip around a file's own offset, with
-//!   the shift from [`timeline::shift_of`] folded in;
-//! * THE WIRE — seed a cut whose camera row carries `shift = -19 s`, press nothing, and read the boxes the
-//!   band paints: they sit 19 s to the left of the same cut unshifted, because the page applies the
-//!   correction rather than storing it.
+//! §05-cut#2 §2 — the session clock and its hand correction: `at(t) = t − start + off` round-trips, and a
+//! cut whose camera row carries `shift = -19 s` paints its boxes 19 s to the left.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,8 +18,7 @@ static RAN_WIRE: AtomicBool = AtomicBool::new(false);
 
 const PPS: f64 = 4.0;
 
-/// A scene on the camera row named `cam<N>` — the naming `timeline::kept_footage_recordings` uses, which is
-/// what makes a shift entry find the scenes it belongs to.
+/// A scene on camera row `cam<N>`, the naming `timeline::kept_footage_recordings` matches a shift entry by.
 fn scene(s: f64, e: f64, cam: i32) -> Seg {
     Seg {
         s,
@@ -56,11 +47,8 @@ fn cut_with(shift: Option<f64>) -> cut::Cut {
     out
 }
 
-/// S2 (pure): the two directions are exact inverses around a file's own start and offset, for real values
-/// including a source that starts off the band and one already corrected by hand.
 fn check_the_conversion_round_trips() {
-    // (start, off, shift, local) — a lecture from 0, a lane windowing a file at 20 s, a slid take, and a
-    // negative-shifted second camera.
+    // (start, off, shift, local): from 0, a lane windowing a file at 20 s, a slid take, a negative-shifted camera.
     let cases = [
         (0.0f64, 0.0, 0.0, 0.0),
         (0.0, 0.0, 0.0, 137.5),
@@ -75,7 +63,6 @@ fn check_the_conversion_round_trips() {
             (back - local).abs() < 1e-9,
             "sessionAt({local}) = {session} must come back to {local}, got {back}"
         );
-        // And §B's shape holds literally for the plain case: sessionAt(local) = start + local − off.
         if shift == 0.0 {
             assert!(
                 (session - (start + local - off)).abs() < 1e-9,
@@ -83,7 +70,6 @@ fn check_the_conversion_round_trips() {
             );
         }
     }
-    // shift_of answers 0.0 for a source nobody slid, and the stored number for one that was.
     let shifted = cut_with(Some(-19.0));
     assert_eq!(timeline::shift_of(&shifted, "cam0"), -19.0);
     assert_eq!(
@@ -94,8 +80,6 @@ fn check_the_conversion_round_trips() {
     RAN_ROUNDTRIP.store(true, Ordering::SeqCst);
 }
 
-/// S1: the same cut with and without a hand correction puts its clips 19 s apart, converted through
-/// `session_at` — the map is not decoration, it moves coordinates.
 fn check_a_shift_moves_the_coordinates() {
     let flat = naivepost::cut_trim::clip_boxes(&cut_with(None).segs, PPS);
     let shifted = naivepost::cut_trim::clip_boxes(&cut_with(Some(-19.0)).segs, PPS);
@@ -104,7 +88,6 @@ fn check_a_shift_moves_the_coordinates() {
         "the raw box rule knows nothing about shifts \u{2014} that is the point"
     );
 
-    // The page's own answer: the boxes as `cut_tracks` paints them (`band_boxes`), the corrections applied.
     let painted = |cut: &cut::Cut| {
         ui::cut_tracks::band_boxes(&crate::common::band_scene(
             cut.segs.clone(),
@@ -119,7 +102,6 @@ fn check_a_shift_moves_the_coordinates() {
         plain[0].0,
         moved[0].0
     );
-    // Widths survive a slide: the clip is the same length wherever it sits.
     assert_eq!(plain[0].1, moved[0].1, "a slide changes place, not length");
     RAN_SHIFTED.store(true, Ordering::SeqCst);
 }
@@ -140,8 +122,7 @@ fn cut_page(app: &adw::Application, seeded: &cut::Cut) -> adw::ApplicationWindow
     window
 }
 
-/// S3 wire: seed a cut whose row carries a -19 s correction and read the geometry the band paints from.
-/// Nothing else was pressed: the correction alone must move the clips.
+/// S3 wire: nothing pressed; the correction alone must move the painted clips.
 fn check_a_slided_recording_shows_at_its_new_place(app: &adw::Application) {
     let _plain = cut_page(app, &cut_with(None));
     let before = ui::window::band_clip_boxes_for_test();

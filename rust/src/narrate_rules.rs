@@ -1,23 +1,15 @@
-//! §07-narrate#5-rules — the standing rules of the Narrate page, `spec/07-narrate.md` §5.
-//!
-//! Like [`crate::effect_rules`] and [`crate::cut_rules`], this states the clauses nothing else had written
-//! down and points at the owning module for the rest: sorting ([`crate::narration::Narration::sort`]), refit
-//! ([`crate::shell::refit`]), the preview rules in [`crate::narrate_preview`], and the voice picker
-//! ([`narrator_slot`], [`picker_row`], [`missing_voice`]). It owns no widget, the record, speaking or the render.
+//! §07-narrate#5 — the Narrate page's standing rules no other module owns (`spec/07-narrate.md` §5).
 
 use crate::narrate_data::OWN_VOICE;
 use crate::narrate_screen::{VoiceOption, CAPTIONS};
 use crate::run::NARRATOR_SLOTS;
 
-/// §5 (`captions-only short-circuits everything that speaks`): is the chosen voice the one that speaks nothing?
-/// `captions` is the picker's first row and an **id**, so every step checks it rather than matching words. It
-/// joins a run and never shortens it (F4.6 S1: the speaking job still opens and closes so the bar finishes).
+/// §5: `captions` (an id, the picker's first row) speaks nothing; it joins a run, never shortens it (F4.6 S1).
 pub fn voice_is_captions(voice: &str) -> bool {
     voice == CAPTIONS
 }
 
-/// §5 (`a voice not on offer leaves the picker empty`): which narrator slot does this id name? `own` is slot 1
-/// and `narrator2`..`narratorN` are 2..=N; anything else, including a number past [`NARRATOR_SLOTS`], names none.
+/// `own` is slot 1, `narrator2`..`narratorN` are 2..=N; anything else, or past [`NARRATOR_SLOTS`], is `None`.
 pub fn narrator_slot(id: &str) -> Option<usize> {
     if id == OWN_VOICE {
         return Some(1);
@@ -26,11 +18,8 @@ pub fn narrator_slot(id: &str) -> Option<usize> {
     (1..=NARRATOR_SLOTS).contains(&number).then_some(number)
 }
 
-/// The row the dropdown should show for the stored voice, or `None` when nothing on offer is that voice; the
-/// page then shows **no** row rather than the first, which would silently pick the wrong speaker.
-///
-/// Narrator 1's row is `own` (the frozen id); a `narrator1` in `voice.txt` names the same slot. A file's name
-/// matches its own row exactly.
+/// The dropdown row for the stored voice; `None` shows no row rather than silently picking the wrong speaker.
+/// `narrator1` names `own`'s row.
 pub fn picker_row(options: &[VoiceOption], stored: &str) -> Option<usize> {
     let wanted = if narrator_slot(stored) == Some(1) {
         OWN_VOICE
@@ -40,8 +29,7 @@ pub fn picker_row(options: &[VoiceOption], stored: &str) -> Option<usize> {
     options.iter().position(|option| option.id == wanted)
 }
 
-/// Which of the two sentences to show when [`picker_row`] found nothing: a narrator slot is tagged on Prepare,
-/// a file lives in the voices folder. EM DASH (U+2014) as §F4.6 S1 writes both, the id quoted as the prototype's `%q`.
+/// The sentence for a voice [`picker_row`] did not find (F4.6 S1).
 pub fn missing_voice(stored: &str, voices_dir: &str) -> String {
     if let Some(slot) = narrator_slot(stored) {
         return format!(

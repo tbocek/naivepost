@@ -1,9 +1,4 @@
-//! F1.10 S3's live half over a socket, one scenario per binary.
-//!
-//! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so a
-//! fixture that re-points them cannot share a test binary with another: the shared env would
-//! make the second pass read the first one's settings and project folder. One binary each,
-//! sharing the harness in `tests/suite/join_live_harness.rs`.
+//! F1.10 S3's live half over a socket, one scenario per binary (the fixture re-points process-wide env).
 
 use crate::suite::join_live_harness as harness;
 
@@ -14,9 +9,8 @@ use joined_answer::chat;
 #[test]
 fn f1_10_s3_a_live_answer_is_matched_back_and_both_files_are_written() {
     let fixture = fixture("applied");
-    // The answer quotes take-a's tail "is live today": three words off BEFORE, one stretch at the join (§3.5).
-    // Dedupe then finds "the network" said again straight across the cut and takes the EARLIER copy too (spec
-    // step 4), which empties take-a, so the join carries the whole-take marker rather than a bare count.
+    // "is live today": three words off BEFORE (§3.5); dedupe then takes the earlier "the network" too, emptying
+    // take-a, so the join carries the whole-take marker.
     let llm = FakeLlm::start(vec![chat("is live today", "")]);
     let addr = point_at(&llm.url());
     let lines = press(&fixture.tree, &fixture.project);

@@ -1,16 +1,6 @@
-//! F6.1 S5 over the wire: a server that refuses the `tools` field is asked the identical request again without
-//! it, the line is said once, the refusal is remembered (never re-offered, never re-said), and a dead server is
-//! not a refusal. The rule lives in ONE leg, [`naivepost::llm_tool_refusal_leg::dial_honouring_refusal`], which
-//! every step that offers tools dials through (the retake pool, the cut, captions, speeds, effects); these checks
-//! drive that leg with the retake job's tools against a fake that answers 400 to any body carrying a `tools` key,
-//! and assert on the bodies the fake ACTUALLY received. The transcript fixer offers no tools any more (one call,
-//! the rows answered back, as the prototype asked it), so a refusing server costs it nothing: pinned last.
-//!
-//! One scenario per test function, each with its own fake port and its own settings folder handed to the door
-//! explicitly (`tree`/`paths`), so no thread touches the process env.
+//! F6.1 S5 over the wire: a server that refuses `tools` gets the identical request again without it, the line is
+//! said once, the refusal is remembered, and a dead server is not a refusal. Scenes avoid the process env.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -18,11 +8,10 @@ use naivepost::settings::{self, Conf, Paths};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// Wording a real llama.cpp-style server answers with. It must contain "tool" (that is
-/// `degraded::tools_refused`'s test) and must not contain "stop"/"end of turn", which say the model finished.
+/// Must contain "tool" (`degraded::tools_refused`'s test) and not "stop"/"end of turn" (the model finished).
 const REFUSAL: &str = "the requested tools field is not supported by this server";
 
-/// The four ASR rows a fix scene starts from — the same shape `tests/suite/fix_call.rs` uses.
+/// The four ASR rows a fix scene starts from.
 const SOURCE_ROWS: [(&str, &str, &str, &str); 4] = [
     ("0.00", "1.50", "S1", "so the algorithum recieves the input"),
     ("1.50", "3.25", "S1", "and writes it down again"),
@@ -31,7 +20,6 @@ const SOURCE_ROWS: [(&str, &str, &str, &str); 4] = [
 ];
 const LANE: &str = "lecture";
 
-/// The fixer's answer: the four rows back with line 1 respelled, as the content of a chat reply.
 fn rows_answer() -> String {
     let rows: Vec<String> = SOURCE_ROWS
         .iter()
@@ -48,100 +36,20 @@ fn rows_answer() -> String {
     serde_json::json!({ "choices": [ { "message": { "content": rows.join("\n") } } ] }).to_string()
 }
 
-/// A plain answer for the retake-tool asks below.
 fn plain_answer() -> String {
     serde_json::json!({ "choices": [ { "message": { "content": "{\"abandoned\":[]}" } } ] })
         .to_string()
 }
 
-// ---- the refusing fake ---------------------------------------------------------------------------
-
-/// A loopback chat server that answers 400 to any request whose body carries a `tools` key and 200 otherwise,
-/// recording every body it saw. Replies are framed `Connection: close` and the socket is shut: ureq reads to EOF.
-struct RefusingLlm {
-    url: String,
-    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-}
-
-impl RefusingLlm {
-    fn start(answer: String) -> RefusingLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let recorder = seen.clone();
-        let held = answer.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let held = held.clone();
-                std::thread::spawn(move || {
-                    if let Some(body) = serve(stream, &held) {
-                        if let Ok(mut row) = recorder.lock() {
-                            row.push(body);
-                        }
-                    }
-                });
-            }
-        });
-        RefusingLlm {
-            url: format!("http://127.0.0.1:{port}"),
-            seen,
+/// Answers 400 to any body carrying a `tools` key, and `answer` otherwise.
+fn refusing_llm(answer: String) -> crate::common::Fake {
+    crate::common::Fake::answering(move |seen| {
+        if offers_tools(&seen.body) {
+            crate::common::Reply::status(400, refusal_body())
+        } else {
+            answer.as_str().into()
         }
-    }
-
-    /// Every body recorded, waiting for at least `count` to arrive.
-    fn waited(&self, count: usize) -> Vec<String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = self.seen.lock().expect("the record lock").clone();
-            if seen.len() >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).ok()? == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let text = String::from_utf8_lossy(&body).to_string();
-    let refuses = offers_tools(&text);
-    let (status, reason, payload) = if refuses {
-        (400u16, "Bad Request", refusal_body())
-    } else {
-        (200u16, "OK", answer.to_string())
-    };
-    let framed = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-        payload.len()
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(text)
+    })
 }
 
 fn refusal_body() -> String {
@@ -164,10 +72,7 @@ fn messages_of(body: &str) -> String {
         .unwrap_or_default()
 }
 
-// ---- the scene ----------------------------------------------------------------------------------
-
-/// One recording, its transcript on disk, and its own settings folder aimed at one fake. Nothing here touches
-/// the process env, so the scenarios can run as threads of one binary.
+/// One recording, its transcript, and its own settings folder aimed at one fake; nothing touches the process env.
 struct Scene {
     root: PathBuf,
     paths: Paths,
@@ -222,7 +127,6 @@ impl Scene {
         conf
     }
 
-    /// Fix this scene's transcript the way the Prepare stage does.
     fn fix(&self, log: &mut impl FnMut(&str)) -> Result<usize, String> {
         naivepost::fix_call::stage_chunk(
             &self.tree(),
@@ -235,8 +139,7 @@ impl Scene {
         )
     }
 
-    /// One ask through the shared refusal leg, offering the retake job's tools, as every tool-offering step
-    /// dials: the body built by `llm_request`, sent by `llm_retry_leg`.
+    /// Offers the retake job's tools, as every tool-offering step dials.
     fn ask(&self) -> Result<naivepost::server_leg::Sent, String> {
         let tree = self.tree();
         let conf = self.conf();
@@ -282,16 +185,13 @@ impl Scene {
 }
 
 thread_local! {
-    /// What the leg said on this thread when these checks drove it directly.
     static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The log the leg is handed in these checks.
 fn say(line: &str) {
     SAID.with(|said| said.borrow_mut().push(line.to_string()));
 }
 
-/// Every refusal line said on this thread: by the leg these checks drive, and by the program's own log.
 fn refusals() -> Vec<String> {
     SAID.with(|said| said.borrow().clone())
         .into_iter()
@@ -300,23 +200,18 @@ fn refusals() -> Vec<String> {
         .collect()
 }
 
-// ---- S5 for the steps that never honoured it -----------------------------------------------------
-
-/// The step the requests are made for: one that offers tools.
 const STEP: &str = "retake";
 
-/// A tool-offering step: the refusal costs the identical request again WITHOUT the field, the line is said once,
-/// and the step gets its answer: the job survives a server that cannot take tools.
 #[test]
 fn f6_1_s5_a_step_asks_again_without_the_tools_field() {
-    let llm = RefusingLlm::start(plain_answer());
-    let scene = Scene::new("resend", &llm.url);
+    let llm = refusing_llm(plain_answer());
+    let scene = Scene::new("resend", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     scene
         .ask()
         .expect("a refused tools field does not lose the answer");
 
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert_eq!(
         asked.len(),
         2,
@@ -345,12 +240,11 @@ fn f6_1_s5_a_step_asks_again_without_the_tools_field() {
     scene.drop_root();
 }
 
-/// The remembering half: a SECOND call to the same server neither re-offers the field nor says the line again.
-/// This is what the prototype could not do, and what §5 says the rewrite SHOULD.
+/// A second call to the same server neither re-offers the field nor says the line again.
 #[test]
 fn f6_1_s5_a_step_that_already_heard_the_refusal_is_asked_silently() {
-    let llm = RefusingLlm::start(plain_answer());
-    let scene = Scene::new("silent", &llm.url);
+    let llm = refusing_llm(plain_answer());
+    let scene = Scene::new("silent", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     scene.ask().expect("the first call survived the refusal");
     let after_first = refusals().len();
@@ -362,7 +256,7 @@ fn f6_1_s5_a_step_that_already_heard_the_refusal_is_asked_silently() {
         after_first,
         "the remembered refusal is silent from then on"
     );
-    let asked = llm.waited(3);
+    let asked: Vec<String> = llm.wait_for(3).into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 3, "the second call costs one request, not two");
     assert!(
         !offers_tools(&asked[2]),
@@ -371,10 +265,9 @@ fn f6_1_s5_a_step_that_already_heard_the_refusal_is_asked_silently() {
     scene.drop_root();
 }
 
-/// A dead server is NOT a refusal: nothing about the server is remembered, so a later call still offers the field.
 #[test]
 fn f6_1_s5_a_dead_server_is_not_a_refusal() {
-    // Port 1: nothing listens, so the dial dies in the connect rather than being answered.
+    // Port 1: nothing listens, so the dial dies in the connect.
     let scene = Scene::new("dead", "http://127.0.0.1:1");
     naivepost::ui::window::clear_logs_for_test();
     assert!(scene.ask().is_err(), "a dead server answers nothing");
@@ -384,12 +277,12 @@ fn f6_1_s5_a_dead_server_is_not_a_refusal() {
         refusals()
     );
 
-    // The same scene's endpoint comes alive: the next call offers the field again, because nothing was remembered.
-    let llm = RefusingLlm::start(plain_answer());
-    let back = Scene::at(scene.root.clone(), &llm.url);
+    // The endpoint comes alive: the next call offers the field again.
+    let llm = refusing_llm(plain_answer());
+    let back = Scene::at(scene.root.clone(), &llm.url());
     back.ask()
         .expect("with a server answering, the step answers");
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert!(
         offers_tools(&asked[0]),
         "the field is offered again to a server that never refused it"
@@ -397,16 +290,15 @@ fn f6_1_s5_a_dead_server_is_not_a_refusal() {
     back.drop_root();
 }
 
-/// The transcript fixer offers no tools (one call, the block's rows answered back, as the prototype asked it), so
-/// a server that refuses the `tools` field fixes its block in ONE request and nothing is refused or said.
+/// The fixer offers no tools, so a refusing server fixes its block in one request and nothing is said.
 #[test]
 fn f6_1_s5_the_fix_step_offers_no_tools_to_refuse() {
-    let llm = RefusingLlm::start(rows_answer());
-    let scene = Scene::new("fix", &llm.url);
+    let llm = refusing_llm(rows_answer());
+    let scene = Scene::new("fix", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     let blocks = scene.fix(&mut |_: &str| {}).expect("the fix ran");
     assert_eq!(blocks, 1, "one block");
-    let asked = llm.waited(1);
+    let asked: Vec<String> = llm.wait_for(1).into_iter().map(|seen| seen.body).collect();
     assert_eq!(asked.len(), 1, "one request for one block");
     assert!(!offers_tools(&asked[0]), "with no `tools` field in it");
     assert!(
@@ -424,7 +316,7 @@ fn f6_1_s5_the_fix_step_offers_no_tools_to_refuse() {
 }
 
 impl Scene {
-    /// Re-point an existing scene's settings at a different address (the seam the program re-reads per request).
+    /// Re-points the scene's settings at another address (the program re-reads them per request).
     fn at(root: PathBuf, llm_url: &str) -> Scene {
         let paths = Paths {
             config_dir: root.join("cfg/naivepost"),
@@ -442,15 +334,14 @@ impl Scene {
     }
 }
 
-/// §2 S5 for translate: a server that refuses the `tools` field gets the batch again without it, and the numbered
-/// answer §3.10's prompt asks for is read (first rewrite: the field went out on every batch, and every batch failed).
+/// §2 S5 for translate: the numbered answer §3.10's prompt asks for is read from the request without the field.
 #[test]
 fn f6_1_s5_translate_asks_again_without_the_tools_field() {
     let answer =
         serde_json::json!({ "choices": [ { "message": { "content": "1\tHallo Welt\n2\tZweite Zeile" } } ] })
             .to_string();
-    let llm = RefusingLlm::start(answer);
-    let scene = Scene::new("translate", &llm.url);
+    let llm = refusing_llm(answer);
+    let scene = Scene::new("translate", &llm.url());
     let got = naivepost::produce_translate_ask::ask_at(
         &scene.tree(),
         &scene.conf(),
@@ -461,7 +352,7 @@ fn f6_1_s5_translate_asks_again_without_the_tools_field() {
     .expect("a server without tools still translates the batch");
     assert_eq!(got.get(&1).map(String::as_str), Some("Hallo Welt"));
     assert_eq!(got.get(&2).map(String::as_str), Some("Zweite Zeile"));
-    let asked = llm.waited(2);
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
     assert!(
         offers_tools(&asked[0]),
         "the first ask offered translate_line and finish"

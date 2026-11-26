@@ -12,27 +12,23 @@ pub const CTX_WINDOW_SECONDS: f64 = 10.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Batch {
-    /// Session seconds of the frames in this batch, oldest first. The model numbers them 1..=n.
+    /// Oldest first; the model numbers them 1..=n.
     frames: Vec<f64>,
     interval: f64,
-    /// What has been recorded so far, in the order it arrived.
     events: Vec<Event>,
-    /// The running STATE, if any.
     state: Option<String>,
     has_history: bool,
 }
 
-/// One recorded event: which frame of the batch it landed on and what was said about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    /// 1..=n as stamped — the number the model sent, not an index.
+    /// 1..=n as stamped: the number the model sent, not an index.
     pub frame: usize,
     pub text: String,
     pub calm: bool,
 }
 
 impl Batch {
-    /// A batch of `count` frames starting at session second `start`, `interval` apart.
     pub fn new(start: f64, interval: f64, count: usize) -> Batch {
         Batch {
             frames: (0..count).map(|i| start + i as f64 * interval).collect(),
@@ -43,15 +39,13 @@ impl Batch {
         }
     }
 
-    /// A batch that continues a recording with EVENT lines already behind it.
     pub fn with_history(mut self) -> Self {
         self.has_history = true;
         self
     }
 
     pub fn record_event(&mut self, frame: usize, text: &str, calm: bool) -> String {
-        // A frame named by its stamped second ("frame": 1680 for "[+1680.0s] FRAME 1 of 4") is that frame: the number is
-        // out of the batch's 1..=n, so it cannot be mistaken for one (10-interview, the chunk at 1680 s).
+        // A frame named by its stamped second is that frame: out of 1..=n, it cannot be mistaken for one.
         let frame = if frame > self.frames.len() {
             self.frames
                 .iter()
@@ -72,8 +66,7 @@ impl Batch {
             .iter()
             .position(|event| event.frame == frame)
             .inspect(|_| {
-                // Replacing is the documented behaviour, so say it happened: a model that recorded
-                // twice and gets a plain ok has no reason to think its first words were dropped.
+                // Replacing is documented, so say it: a plain ok gives no hint the first words were dropped.
             });
         let text = flatten(text);
         let event = Event {
@@ -104,24 +97,20 @@ impl Batch {
         crate::tools::ok(&json!({"state": text}))
     }
 
-    /// The running STATE, if one is set.
     pub fn state(&self) -> Option<&str> {
         self.state.as_deref()
     }
 
-    /// What has been recorded, in the order it arrived.
     pub fn events(&self) -> &[Event] {
         &self.events
     }
 
-    /// What has been recorded, ordered by frame — how `events.tsv` is written.
     pub fn events_sorted(&self) -> Vec<&Event> {
         let mut out: Vec<&Event> = self.events.iter().collect();
         out.sort_by_key(|event| event.frame);
         out
     }
 
-    /// `speech_around(from, to)` — every line spoken in that stretch, from EVERY recording.
     pub fn speech_around<'a>(
         &self,
         from: f64,
@@ -152,8 +141,7 @@ impl Batch {
                 },
             })
             .collect();
-        // A first frame that WAS answered with "same" and has no history is the same problem: the
-        // word points at nothing. §3.2 asks for it either way, so it is named here too.
+        // A first frame answered "same" with no history points at nothing either (§3.2).
         if let Some(first) = self.frames.first() {
             let said_same = self
                 .events
@@ -181,7 +169,6 @@ pub const SPEECH_HEADINGS: [&str; 3] = [
     "--- context after (do not describe) ---",
 ];
 
-/// What a section with nothing in it says, in the two places that use `(none)`.
 pub const NO_SPEECH: &str = "(none)";
 
 pub const NO_SPEECH_DURING: &str = "(no speech during these frames)";
@@ -206,17 +193,14 @@ pub fn speech_block(before: &[String], during: &[String], after: &[String]) -> S
     out
 }
 
-/// One line of transcript from any recording, as `speech_around` sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spoken {
-    /// Which recording said it — the field the brief's extract threw away by taking two per side.
     pub source: String,
     pub start: f64,
     pub end: f64,
     pub text: String,
 }
 
-/// A frame `finish` is still asking about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Missing {
     pub frame: usize,
@@ -224,7 +208,6 @@ pub struct Missing {
     pub reason: MissingReason,
 }
 
-/// Why a frame is missing: an ordinary gap, or the batch's opening second with nothing before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingReason {
     NoEvent,

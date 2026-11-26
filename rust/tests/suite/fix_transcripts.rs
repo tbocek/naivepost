@@ -1,6 +1,5 @@
-//! F1.8 Fix the transcripts (spec/04-prepare.md) — blocks of P.machine.fixBlockLines = 25, asked
-//! through the §3 fixer's tools (fix_line, flag_line, get_lines, finish), with the marking pass
-//! P.policy.markingPass = retakes.
+//! F1.8 Fix the transcripts (04-prepare): blocks of P.machine.fixBlockLines = 25 through the §3 fixer's tools,
+//! then the marking pass P.policy.markingPass names.
 
 use std::cell::Cell;
 
@@ -14,8 +13,6 @@ const BASE: &str = "lecture";
 const OTHER: &str = "crowd";
 
 fn tree(tag: &str) -> Tree {
-    // A project is a folder ending in .naivepost (spec/01-project-and-files.md §2), so that is what
-    // `Tree::new` insists on.
     let dir = std::env::temp_dir().join(format!(
         "naivepost-fix-{tag}-{}-{}.naivepost",
         std::process::id(),
@@ -72,12 +69,9 @@ fn session(start: f64, end: f64, source: &str, who: &str, text: &str) -> Session
     }
 }
 
-// --- S1: every source on the session clock, offsets.tsv written first -----------------------------
-
 #[test]
 fn f1_8_s1_the_earliest_stamped_name_is_second_nought() {
-    // P.machine.fixBlockLines has nothing to do with placement, but the clock does: an unstamped name
-    // sits at the session's start rather than at its mtime.
+    // An unstamped name sits at the session's start, not at its mtime.
     let starts = fix::placement(&[
         "2026-09-18_14-00-10_crowd.wav",
         "2026-09-18_14-00-00_lecture.mkv",
@@ -97,7 +91,6 @@ fn f1_8_s1_the_earliest_stamped_name_is_second_nought() {
         ">>> offset: lecture starts -10 s into crowd"
     );
 
-    // An all-audio session has nothing to pair.
     assert!(fix::offsets_rows(&[source(OTHER, "crowd.wav", 0.0, 60.0, false)]).is_empty());
 }
 
@@ -114,16 +107,13 @@ fn f1_8_s1_offsets_tsv_is_written_before_any_block_goes_out() {
         "lecture\tcrowd\t-10.00\n"
     );
 
-    // Nothing to pair: no file, and the one the run before left is gone (§3: a file exists only when it says
-    // something; a 0-byte one looked like finished work).
+    // Nothing to pair: no file, and an earlier run's is removed (§3: a file exists only when it says something).
     let audio_only = [source(OTHER, "crowd.wav", 0.0, 60.0, false)];
     assert_eq!(fix::write_offsets(&tree, &audio_only).unwrap(), 0);
     assert!(!tree.offsets_tsv().exists(), "no pairs, no offsets.tsv");
 }
 
-/// §3 Data written: a session where nothing was heard writes no 0-byte transcript, subtitles, timeline or
-/// session text, and removes the empty ones an earlier run left. 07-news (videos only, never transcribed)
-/// ended with every one of them at 0 bytes.
+/// §3 Data written: a session where nothing was heard writes no 0-byte file and removes those an earlier run left.
 #[test]
 fn sec_04_prepare_3_data_written_nothing_heard_writes_no_empty_files() {
     let tree = tree("nothing-heard");
@@ -162,8 +152,7 @@ fn sec_04_prepare_3_data_written_nothing_heard_writes_no_empty_files() {
 #[test]
 fn f1_8_s1_no_transcript_is_nothing_heard_not_a_crash() {
     let tree = tree("absent");
-    // A source with no transcript is a recording with no speech in it, not a failure: the step asks
-    // nothing of it and moves on.
+    // A source with no transcript has no speech: the step asks nothing of it and moves on.
     assert_eq!(
         fix::load_transcript(&tree, BASE).unwrap(),
         Vec::<Line>::new()
@@ -184,8 +173,6 @@ fn f1_8_s1_no_transcript_is_nothing_heard_not_a_crash() {
     .unwrap();
     assert_eq!(fix::load_events(&tree, BASE).len(), 1);
 }
-
-// --- S2: blocks of P.machine.fixBlockLines with five seconds of context --------------------------
 
 #[test]
 fn f1_8_s2_blocks_of_p_machine_fixblocklines_twentyfive() {
@@ -242,11 +229,8 @@ fn f1_8_s2_the_grounding_is_every_other_source_and_this_one_s_events() {
         "SPEAKER_01 (crowd): the crowd agrees\nEVENT (lecture): a slide changes\n"
     );
 
-    // A solo recording has nothing beside it, and that is normal rather than a problem.
     assert!(fix::context_text(10.0, 20.0, BASE, &placed[..1], &rows[..1], &[]).is_empty());
 }
-
-// --- S3: the fixer's tools, two asks per block, a refusal that never ends the flow ----------------
 
 #[test]
 fn f1_8_s3_the_ask_lists_its_rows_and_carries_the_grounding() {
@@ -256,8 +240,7 @@ fn f1_8_s3_the_ask_lists_its_rows_and_carries_the_grounding() {
         ask.contains("EVENT (lecture): a slide changes"),
         "the grounding is shown with the block"
     );
-    // The prototype's rows: start, end, speaker, text. The job says "no line numbers", and the first rewrite put
-    // one in front of every row.
+    // The prototype's rows: start, end, speaker, text — no line numbers.
     assert!(ask.contains("\n0.00\t9.00\tSPEAKER_00\tuh number 0 about the thing\n"));
     assert!(ask.contains("\n10.00\t19.00\tSPEAKER_00\tuh number 1 about the thing\n"));
     assert!(!ask.contains("\n1\t0.00"), "{ask}");
@@ -287,8 +270,6 @@ fn f1_8_s3_the_fixer_answers_its_rows_and_times_survive() {
         }))
     })
     .unwrap();
-    // The grounding rides the question the model is asked: the first rewrite built it and asked without it,
-    // and the model was shown "Context around these lines:" over nothing.
     assert!(
         shown.contains("Context around these lines:\nEVENT (lecture): a slide changes"),
         "{shown}"
@@ -303,8 +284,7 @@ fn f1_8_s3_the_fixer_answers_its_rows_and_times_survive() {
     assert_eq!(outcome.lines[2].speaker, "SPEAKER_00");
 }
 
-/// The prototype's strict check: an answer with a moved time, another speaker or a missing row is refused, the
-/// model is told why on its one retry, and a block refused twice keeps its ASR lines.
+/// A refused answer is told why on its one retry; a block refused twice keeps its ASR lines.
 #[test]
 fn f1_8_s3_a_moved_time_or_a_missing_row_is_refused() {
     let mut asked: Vec<String> = Vec::new();
@@ -431,9 +411,8 @@ fn f1_8_s3_apply_reply_goes_through_the_tool_surface() {
 fn f1_8_s3_a_block_is_cached_under_its_own_rows() {
     let tree = tree("cache");
     let rows = lines(2);
-    // The key is the block's own text: one changed row asks a different question.
+    // §6: the key is sha256 hex over the block's own text, so one changed row asks a different question.
     let key = fix::block_key("", &rows);
-    // §6's format, not this module's own hash any more: sha256 hex over the deciding parts.
     assert_eq!(
         key.len(),
         64,
@@ -444,8 +423,7 @@ fn f1_8_s3_a_block_is_cached_under_its_own_rows() {
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
         "lowercase hex: {key}"
     );
-    // And it IS the shared digest: the same rule `llm_cache` applies to every caching job, over the
-    // block's rows spelled as `ask_text` spells them.
+    // It is the shared `llm_cache` digest, over the rows spelled as `ask_text` spells them.
     let request = naivepost::llm_cache::Request {
         system: "",
         user: &fix::ask_text("", &rows),
@@ -487,10 +465,7 @@ fn f1_8_s3_a_block_is_cached_under_its_own_rows() {
     assert!(fix::cached_block(&tree, "", &changed).is_none());
 }
 
-/// The fixer's cache is keyed on its input, the block's own rows: an answer accepted on the RETRY is filed too,
-/// so a second run over the same rows asks nothing, and changed rows ask again. The first rewrite filed only a
-/// first-try answer (§6's old "second irregularity"), and the user's model, which often answers a block's first
-/// ask with the text alone, paid two asks per such block on every run (08-dex, 2026-10-29).
+/// An answer accepted on the retry is filed too: the same rows again ask nothing, changed rows ask again.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_whichever_try_earned_it()
 {
@@ -501,7 +476,7 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
     let refuse_then_fix = |_: &str| {
         asks.set(asks.get() + 1);
         if asks.get() == 1 {
-            // Refused: a number outside the block is what `Block::fix_line` refuses by name.
+            // Refused: a number outside the block.
             return Ok(vec![fix::Reply::Fix {
                 n: 99,
                 text: "not a row of this block".into(),
@@ -561,9 +536,7 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
     );
     assert_eq!(again.get(), 1, "a changed block is asked again");
 
-    // The same rows under another prompt (a rule added to the profile's `## fix` section, a changed User
-    // Context) are another question too: asked again. The first rewrite keyed on the rows alone, so the new rule
-    // never reached a block already answered.
+    // The same rows under another prompt (a `## fix` rule, a changed User Context) are another question too.
     let reworded = Cell::new(0);
     run_with(
         &tree,
@@ -579,10 +552,7 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
     assert_eq!(reworded.get(), 1, "a changed prompt asks again");
 }
 
-/// A block refused on every try keeps its ASR lines, and that outcome is filed under its input too: the next
-/// run over the same rows and prompt asks nothing and keeps the same lines. The first rewrite filed nothing for
-/// it, so such a block was asked again, every try of it, on every run although nothing had changed (08-dex
-/// 18-41-59: a first answer with no columns, then a retry that miscopied one speaker label).
+/// A block refused on every try keeps its ASR lines, and that outcome is filed too: the next run asks nothing.
 #[test]
 fn sec_09_llm_and_tools_6_cache_s6_a_block_refused_on_every_try_is_not_asked_again() {
     let tree = tree("refused-for-good");
@@ -596,7 +566,6 @@ fn sec_09_llm_and_tools_6_cache_s6_a_block_refused_on_every_try_is_not_asked_aga
         "the fix wording",
         |_: &str| {
             asks.set(asks.get() + 1);
-            // Refused every time: a number outside the block.
             Ok(vec![fix::Reply::Fix {
                 n: 99,
                 text: "not a row of this block".into(),
@@ -621,8 +590,6 @@ fn sec_09_llm_and_tools_6_cache_s6_a_block_refused_on_every_try_is_not_asked_aga
         "and it keeps the same ASR lines"
     );
 }
-
-// --- S4: transcript.fixed.tsv (+ subtitles.srt) or commentary.fixed.tsv ---------------------------
 
 #[test]
 fn f1_8_s4_a_video_writes_its_fixed_text_and_subtitles() {
@@ -665,8 +632,6 @@ fn f1_8_s4_a_recorder_writes_commentary_and_nothing_to_caption() {
         rows
     );
 }
-
-// --- S5: session.tsv, sorted by start, events labelled EVENT --------------------------------------
 
 #[test]
 fn f1_8_s5_the_merged_timeline_is_ordered_and_labels_events() {
@@ -717,8 +682,6 @@ fn f1_8_s5_the_merged_timeline_is_ordered_and_labels_events() {
     );
 }
 
-// --- S6: the marking pass P.policy.markingPass names ---------------------------------------------
-
 #[test]
 fn f1_8_s6_p_policy_markingpass_none_asks_for_nothing() {
     let marks = fix::marks_for(MarkingPass::None, || {
@@ -757,8 +720,6 @@ fn f1_8_s6_a_marking_pass_that_cannot_run_is_named_by_pass() {
     );
 }
 
-// --- S7: session.txt exactly as the cut model sees it --------------------------------------------
-
 #[test]
 fn f1_8_s7_a_row_is_labelled_by_voice() {
     assert_eq!(fix::label(BASE, "EVENT", ""), "EVENT");
@@ -785,8 +746,6 @@ fn f1_8_s7_session_txt_is_written_as_the_cut_reads_it() {
     );
 }
 
-// --- S1-S7 together -------------------------------------------------------------------------------
-
 fn run_with<F, M>(
     tree: &Tree,
     sources: &[fix::Source],
@@ -806,7 +765,6 @@ fn no_marks() -> Result<Vec<fix::Mark>, String> {
     Ok(Vec::new())
 }
 
-/// A fixer that respells every row it is shown, answering the rows as the model does.
 fn respeller() -> impl FnMut(&str) -> Result<Vec<fix::Reply>, String> {
     |message: &str| {
         Ok(answered(message, |text| {
@@ -835,7 +793,6 @@ fn f1_8_s7_a_run_places_fixes_merges_and_writes_every_file() {
         "number 0 about the widget"
     );
 
-    // S5's log line ends the list, and S7's file is what the cut reads.
     assert_eq!(
         outcome.logs.last().unwrap(),
         &fix::timeline_log(outcome.rows, outcome.sources)
@@ -847,7 +804,6 @@ fn f1_8_s7_a_run_places_fixes_merges_and_writes_every_file() {
     );
     assert!(!outcome.marked);
 
-    // Every file this step wrote is named.
     for path in &outcome.files {
         assert!(path.exists(), "{}", path.display());
     }
@@ -878,7 +834,6 @@ fn f1_8_s7_two_sources_count_once_each_and_the_narrator_is_named() {
     )
     .unwrap();
     assert_eq!(outcome.sources, 2);
-    // Each source's rows are asked about separately, so each gets its own checkpoints.
     assert_eq!(outcome.blocks, 2);
 
     let text = std::fs::read_to_string(tree.session_txt()).unwrap();
@@ -945,7 +900,6 @@ fn f1_8_s7_a_marking_failure_leaves_the_timeline_unmarked_not_lost() {
         .logs
         .contains(&fix::marking_log("the marker is off", MarkingPass::Retakes)));
     assert!(!outcome.marked);
-    // The fixes it just paid for are still there, unmarked.
     assert_eq!(
         textfmt::read_lines(&tree.transcript_fixed_tsv(BASE)).unwrap()[0].text,
         "number 0 about the widget"

@@ -6,7 +6,6 @@ use gtk4 as gtk;
 
 use crate::server_entries::{self, Entry, Section, Servers};
 
-/// The section's widgets, built under its heading and wired once the dialog exists.
 #[derive(Clone)]
 struct Controls {
     dropdown: gtk::DropDown,
@@ -17,47 +16,38 @@ struct Controls {
     delete: gtk::Button,
 }
 
-/// Fills a section's boxes from an entry.
 type Fill = Rc<dyn Fn(Section, &Entry)>;
 
-/// What the dialog lends: filling a section's boxes from an entry, the section's values as the boxes stand, and
-/// one line to its log.
 pub(crate) struct Lent {
     pub fill: Fill,
     pub values_now: Rc<dyn Fn(Section) -> Entry>,
     pub note: Rc<dyn Fn(&str)>,
 }
 
-/// The open dialog's entries: the file's contents, whether they changed since the last write, and the controls.
 struct State {
     paths: Option<crate::settings::Paths>,
     servers: Servers,
     dirty: bool,
     controls: Vec<(Section, Controls)>,
-    /// Set while a pick fills the boxes, so their change signals do not count as typing into the entry.
+    /// Set while a pick fills the boxes, so their change signals do not count as typing.
     filling: bool,
-    /// Set while the dropdowns are being repainted, so `set_selected` is not taken for a pick.
+    /// Set while the dropdowns are repainted, so `set_selected` is not taken for a pick.
     painting: bool,
-    /// The "a run is open" sentence, said once per dialog.
     said_run_open: bool,
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
-    /// The newest 🗑 question, so a test answers the very dialog a person would.
     static LAST_CONFIRM: RefCell<Option<adw::MessageDialog>> = const { RefCell::new(None) };
-    /// The controls built for the dialog being built, taken by [`wire`].
     static BUILT: RefCell<Vec<(Section, Controls)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The section a heading belongs to, if it has entries.
 pub(crate) fn section_of(heading_key: &str) -> Option<Section> {
     Section::ALL
         .into_iter()
         .find(|section| section.key() == heading_key)
 }
 
-/// The row under a section's heading: the entries dropdown, ＋ New (a popover asking for the name) and 🗑.
 pub(crate) fn row(section: Section) -> gtk::Widget {
     let key = section.key();
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -116,7 +106,6 @@ pub(crate) fn row(section: Section) -> gtk::Widget {
     line.upcast()
 }
 
-/// The line for a settings file that cannot be read: the server entries are left as they are on disk.
 pub fn unreadable_conf_line(paths: &crate::settings::Paths, why: &str) -> String {
     format!(
         "!!! {} could not be read ({why}) -- the server entries are left as they are, and nothing is written until it reads again",
@@ -139,8 +128,7 @@ pub(crate) fn wire(lent: Lent, conf: &crate::settings::Conf) {
     if let Some(line) = said {
         (lent.note)(&line);
     }
-    // An llm.conf that cannot be read hands this dialog the DEFAULT conf: copied into the active entries and saved, it
-    // wiped every server entry (first rewrite, silently). Said once, and nothing is taken from it or written.
+    // An unreadable llm.conf hands over the DEFAULT conf: say so once, take and write nothing, or every entry is lost.
     let unreadable = paths
         .as_ref()
         .and_then(|paths| crate::settings::read(paths).err().map(|why| (paths, why)));
@@ -303,7 +291,6 @@ fn pick(section: Section, name: &str, lent: &Lent) {
     }
 }
 
-/// What a pick says once while a run is open.
 pub const RUN_OPEN_LINE: &str =
     "the new server is used from the next request; \u{23f9} and \u{25b6} to restart the run now";
 
@@ -351,13 +338,11 @@ pub(crate) fn persist(note: &dyn Fn(&str)) {
     }
 }
 
-/// The dialog closed: land what is owed and forget the controls.
 pub(crate) fn close(note: &dyn Fn(&str)) {
     persist(note);
     STATE.with(|state| *state.borrow_mut() = None);
 }
 
-/// Repaint every dropdown from the entries: names in order, the active one chosen, 🗑 greyed at one entry.
 fn paint() {
     let rows: Vec<(Controls, Vec<String>, String)> = with_state(|state| {
         state.painting = true;
@@ -399,12 +384,10 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
     STATE.with(|state| state.borrow_mut().as_mut().map(f))
 }
 
-/// The entries as the open dialog holds them, for a test.
 pub fn servers_for_test() -> Option<Servers> {
     STATE.with(|state| state.borrow().as_ref().map(|state| state.servers.clone()))
 }
 
-/// The newest 🗑 question, for a test to answer through its own response.
 pub fn confirm_for_test() -> Option<adw::MessageDialog> {
     LAST_CONFIRM.with(|last| last.borrow().clone())
 }

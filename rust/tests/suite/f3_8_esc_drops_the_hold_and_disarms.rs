@@ -1,15 +1,6 @@
-// F3.8 S3 (`Esc drops the hold and disarms ("cancelled" for a bare disarm)`) — the half `band_hold_widgets.rs`
-// could not reach: it proves Esc takes the HOLD down, but an armed hand-drag was still up when that press
-// returned, because the door claimed the key and no other Esc handler ran after it. Both halves live in ONE
-// call now (`ui::press_band_esc`), so both are asserted here, and one test fires the real Escape key through
-// the page's own controller to prove the wiring reaches it (window.rs wires the band's controller FIRST among
-// the Esc controllers; GTK stops at the first handler that claims the key).
-//
-// One application, one `connect_activate`, exactly one `Application::run`: `g_application_run` refuses a second
-// claimant of the default main context. The arm slots (`ZOOM_ARMED`, `TEXT_ARMED`, `SVG_ARMED`) and the held
-// effect are process-wide, so the three scenarios run IN SEQUENCE inside that single activate, each closing its
-// window and taking back down whatever it raised. No sleeps: `settle()` pumps the glib context, and anything a
-// repaint timer writes is awaited with `common::wait_until`.
+// F3.8 S3 (`Esc drops the hold and disarms`): one call, `ui::press_band_esc`, drops the hold and every armed hand-drag,
+// and the real Escape key reaches it through the page's band controller, wired first among the Esc handlers.
+// One application, one `Application::run`: the arm slots and the held effect are process-wide.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,12 +19,10 @@ static RAN_DISARM: AtomicBool = AtomicBool::new(false);
 static RAN_REAL_KEY: AtomicBool = AtomicBool::new(false);
 static RAN_BARE_HOLD: AtomicBool = AtomicBool::new(false);
 
-/// The second the checks stand their red line on, and the start of the wide record they pick up: kept equal so
-/// arming a hand-drag at the line and holding a band at its start are the same moment on the tape.
+/// The line's second and the wide record's start: arming at the line and holding the band are one moment.
 const LINE_SECOND: f64 = 20.0;
 
-/// A window on the Cut tab with one wide zoom record at `LINE_SECOND` — wide enough (10 s at the lane's px/s)
-/// that a middle press is a hold rather than a click.
+/// One zoom record at `LINE_SECOND`, wide enough that a middle press is a hold rather than a click.
 fn cut_page_with_a_bar(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -58,7 +47,7 @@ fn cut_page_with_a_bar(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Pick up bar 0 through the seam the bar's own gesture hands to: a middle press with travel is a hold.
+/// Through the seam the bar's own gesture hands to: a middle press with travel is a hold.
 fn pick_up_bar_zero(window: &adw::ApplicationWindow) {
     let width = ui::cut_bar_width_px(10.0);
     let answer = ui::press_effect_bar(window, 0, width / 2.0, width, 8.0, false);
@@ -76,7 +65,6 @@ fn pick_up_bar_zero(window: &adw::ApplicationWindow) {
     settle();
 }
 
-/// Arm ⊕ Zoom through the dropdown's own door, with a line standing where the spec says a zoom needs one.
 fn arm_zoom(window: &adw::ApplicationWindow) {
     ui::note_place(true);
     ui::note_zoom_place(true);
@@ -89,8 +77,7 @@ fn arm_zoom(window: &adw::ApplicationWindow) {
     settle();
 }
 
-/// Fire a key through a controller the way the toolkit does: emit its own `key-pressed` signal, which is what
-/// GTK's event delivery runs (`band_hold_widgets.rs` fires keys the same way).
+/// Emit the controller's own `key-pressed` signal, which is what GTK's event delivery runs.
 fn fire_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
@@ -99,19 +86,16 @@ fn fire_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
     settle();
 }
 
-/// S3, both halves at the logic seam: a hold plus an armed drag, and one Esc answering for both.
 fn esc_drops_hold_and_disarms(app: &adw::Application) {
     let window = cut_page_with_a_bar(app);
 
-    // First: with nothing in hand the door does NOT claim the key — that `None` is what leaves the per-kind
-    // controllers their job on a page that holds nothing (and `band_hold_widgets.rs` pins it too).
+    // With nothing in hand the door does not claim the key, leaving the per-kind controllers their job.
     assert_eq!(
         ui::press_band_esc(&window),
         None,
         "with no hold Esc travels on to the form/arm controllers"
     );
 
-    // Hold + armed zoom: the state §F3.8 S3 names. Esc must drop the hold AND take the arm down.
     pick_up_bar_zero(&window);
     arm_zoom(&window);
     assert_eq!(
@@ -128,7 +112,7 @@ fn esc_drops_hold_and_disarms(app: &adw::Application) {
         "S3: and the armed drag disarmed -- this is what used to stay up"
     );
 
-    // Repeatable: a second hold + arm, answered the same way (no slot left sticky from the first press).
+    // Repeatable: no slot left sticky from the first press.
     pick_up_bar_zero(&window);
     arm_zoom(&window);
     assert_eq!(
@@ -151,16 +135,14 @@ fn esc_drops_hold_and_disarms(app: &adw::Application) {
     settle();
 }
 
-/// S3 through the real widget: the page's own band-Esc controller answers a fired Escape, prints on the status
-/// row, and drops BOTH the hold and every arm that was up (zoom and caption together).
+/// The page's own band-Esc controller answers a fired Escape and drops the hold and every arm that was up.
 fn real_escape_key_drops_hold_and_disarms(app: &adw::Application) {
     let window = cut_page_with_a_bar(app);
     let controller = ui::band_esc_controller().expect("the page wired a band Esc controller");
 
     pick_up_bar_zero(&window);
     arm_zoom(&window);
-    // ❝ Text armed too, through its own dropdown door: one Esc must clear every hand waiting on the picture,
-    // not just the kind whose controller happens to be wired first.
+    // ❝ Text armed too: one Esc clears every hand waiting on the picture.
     ui::note_place(true);
     let said = ui::press_effect_item(&window, EffectKind::Text);
     assert!(
@@ -170,8 +152,7 @@ fn real_escape_key_drops_hold_and_disarms(app: &adw::Application) {
     settle();
 
     fire_key(&controller, gtk::gdk::Key::Escape);
-    // The row is written by the controller's own handler, i.e. on the main context this emission returns into;
-    // wait for the word rather than reading it once.
+    // The controller's handler writes the row on the main context: wait for the word.
     common::wait_until("the status row to read cancelled", || {
         status_text(&window) == fx_band::CANCELLED
     });
@@ -192,8 +173,7 @@ fn real_escape_key_drops_hold_and_disarms(app: &adw::Application) {
     settle();
 }
 
-/// The half that must not regress: a hold with NOTHING armed still answers `cancelled` and drops the hold, and
-/// the heading's ✕ (which forwards to this same door) does too.
+/// A hold with nothing armed still answers `cancelled`, and so does the heading's ✕, which forwards to the same door.
 fn bare_hold_still_answers_cancelled(app: &adw::Application) {
     let window = cut_page_with_a_bar(app);
     assert!(
@@ -211,8 +191,7 @@ fn bare_hold_still_answers_cancelled(app: &adw::Application) {
         "a bare hold still drops, with no arm to take down"
     );
 
-    // And through the cross the pinned heading draws: `cut_form_frame::press_close` forwards a held band to
-    // this same door, so the button has to keep working after the reorder.
+    // `cut_form_frame::press_close` forwards a held band to this same door.
     pick_up_bar_zero(&window);
     let close = widget_in(&window, "cut-form-close").expect("the form column drew its cross");
     close.emit_by_name::<()>("clicked", &[]);
@@ -236,12 +215,8 @@ fn round(app: &adw::Application) {
     bare_hold_still_answers_cancelled(app);
 }
 
-/// ONE application, ONE `connect_activate`, ONE scenario: every check lives inside it in sequence, which is what
-/// `band_hold_widgets.rs` and `f0_5_bookkeeping_live.rs` do for the same reason -- `app.run()` may only be
-/// claimed once per process, and a second claimant aborts rather than failing politely. That rules out three
-/// `#[test]` functions each driving a round: libtest runs them on threads in an order this file cannot control
-/// (`--test-threads=1` runs them one after another, so a "whoever claims first" scheme leaves the other two
-/// waiting on work that will never come). So there is a single `#[test]` below, and it asserts all three flags.
+/// One application, one scenario: `app.run()` may be claimed once per process, so a single `#[test]` asserts all three
+/// flags.
 fn run_round() {
     let root = std::env::temp_dir().join(format!("np-f38esc-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");

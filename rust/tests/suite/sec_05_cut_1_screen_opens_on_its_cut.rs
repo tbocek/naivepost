@@ -1,8 +1,5 @@
-//! §05-cut#1-screen on a project that already has a cut: the page opens on it. The first port opened such a
-//! project with an empty picture, `Segments: 0`, no thumbnails and one phantom `cam0` row, because the readings
-//! and the picture were painted only after an edit, the recordings were named `….mkv` while Prepare files their
-//! frames by stem, the picture indexed the recording list by row number, a frame was looked up by its second in
-//! the file rather than its instant, and the live tape never decoded a thumbnail.
+//! §05-cut §1 Screen on a project that already has a cut: the page opens on it, readings, picture, thumbnails
+//! and rows included.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -43,8 +40,7 @@ fn frame(dir: &Path, name: &str) {
         .expect("a frame written");
 }
 
-/// The project: both recordings as footage, A's frames under the old whole-second names, B's under today's
-/// millisecond names, a cut of two scenes, and the red line saved inside B.
+/// Both recordings as footage (A's frames under whole-second names, B's in ms), two scenes, the line inside B.
 fn project(root: &Path) -> PathBuf {
     let dir = root.join("news.naivepost");
     std::fs::create_dir_all(dir.join("sources")).unwrap();
@@ -90,7 +86,7 @@ fn readout(window: &adw::ApplicationWindow, row: &str) -> String {
 }
 
 fn shown_name() -> String {
-    ui::cut_picture::frame_shown_for_test()
+    ui::cut_picture::frame_shown()
         .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default()
 }
@@ -132,15 +128,13 @@ fn sec_05_cut_1_screen_a_project_opens_on_its_cut() {
             "2026-10-18_19-22-48.500.jpg",
             "the picture at the restored line: B, 1.6 s into its file"
         );
-        // §1's ONE red line: the restored second is the preview's playhead too, so ▶ plays from it and the band
-        // paints the line where the picture is.
         assert_eq!(
             ui::preview_player().playhead,
             Some(56.6),
             "the restored line is the preview's playhead"
         );
         ui::cut_picture::note_line_moved(&window, 1.4);
-        // The frame decodes on a worker (§03-shell §1, §05-cut §1 Pictures): it is up once it lands.
+        // The frame decodes on a worker: it is up once it lands.
         assert!(naivepost::ui::background::settle_for_test(
             std::time::Duration::from_secs(60)
         ));
@@ -154,7 +148,6 @@ fn sec_05_cut_1_screen_a_project_opens_on_its_cut() {
             Some(1.4),
             "a line moved by a press moves the playhead with it"
         );
-        // And the other way: what ▶'s tick writes (`set_playhead`) is the line, and the picture follows it.
         ui::set_playhead(&window, 56.6);
         assert_eq!(ui::line_position().t, 56.6, "the tick moved the line");
         assert_eq!(

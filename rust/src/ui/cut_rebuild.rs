@@ -14,13 +14,10 @@ pub fn fingerprint(tree: &layout::Tree) -> Option<(u64, u64)> {
     Some((meta.len(), secs))
 }
 
-/// Has Prepare's output changed since the page last looked? True the first time there is output (or none), false
-/// while the file stays as it was, true again the moment its size or mtime moves or it disappears and returns.
+/// True the first time, and again whenever the file's size or mtime moves or it disappears and returns.
 pub fn output_changed(tree: &layout::Tree) -> bool {
     let now = fingerprint(tree);
-    // One slot rather than a map keyed by window: the page this guards belongs to the newest window, which is
-    // how `window.rs` keeps every one of its own thread-locals (newest slot wins), and a rebuild is asked for at
-    // most once per refresh of whichever window is up. A map would only accumulate folders whose window closed.
+    // One slot, not a map keyed by window: the page belongs to the newest window, as all of `window.rs`'s slots do.
     CUT_PAGE.with(|CutPage { seen, .. }| {
         let previous = *seen.borrow();
         *seen.borrow_mut() = Some(now);
@@ -28,9 +25,7 @@ pub fn output_changed(tree: &layout::Tree) -> bool {
     })
 }
 
-/// Forget what was seen: the next [`output_changed`] answers true whatever the file looks like. Used when a
-/// folder is taken over wholesale (an open, a rescan) and the page must redraw even if tonight's `session.tsv`
-/// happens to match the last project's byte for byte.
+/// For a folder taken over wholesale (an open, a rescan), whose `session.tsv` might match the last one byte for byte.
 pub fn forget() {
     CUT_PAGE.with(|CutPage { seen, .. }| *seen.borrow_mut() = None);
 }

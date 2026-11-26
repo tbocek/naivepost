@@ -1,15 +1,5 @@
-//! §08-produce#6-details-confirmed-against-the-code (verification pass), bullet 1: the CLIP PLANNING
-//! refusals and log lines §6 spells are said by the render itself.
-//!
-//! Before this round every one of those wordings sat spelled-out in `produce_details` with nothing reaching
-//! them, so a person reading a render log could not tell a clip the plan refused from a clip that never
-//! existed. The sentences arrive through the real plan: each check drives `produce_exec::plan` over a scratch
-//! session and reads `Plan::plan_logs`, which is the list `walk` prints and `Ran::logs` hands back — so what
-//! is asserted here is the line a run actually says, in the order the clips play.
-//!
-//! Determinism: no socket, no clock. Recordings are made here (a `Recording` is a span plus a name), the
-//! session folder is a scratch dir, and the "take exists" door is the program's own `wav_of` door pointed at a
-//! file this test writes or does not write.
+//! §08-produce#6 Details confirmed against the code, bullet 1: the clip-planning refusals and log lines §6 spells
+//! are said by the real plan (`produce_exec::plan` → `Plan::plan_logs`), in play order.
 
 use naivepost::cut::{Fx, Seg};
 use naivepost::narration::Entry;
@@ -18,21 +8,12 @@ use naivepost::produce_exec as exec;
 use naivepost::produce_render as render;
 use naivepost::project::{Produce, Publish};
 
-const ITEM: &str = "§08-produce#6-details-confirmed-against-the-code";
-
 use crate::common;
+use crate::common::seg;
 use common::produce_project as project;
 
 /// Tape that covers the whole session, so a check about "no recording" can take it away.
 const TAPE: &[(f64, f64)] = &[(0.0, 600.0)];
-
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
 
 fn copy_seg(s: f64, e: f64) -> Seg {
     Seg {
@@ -62,8 +43,7 @@ fn line(s: f64, e: f64, text: &str) -> Entry {
 }
 
 fn zoom_at(t: f64) -> Fx {
-    // A rectangle of its own, so the camera really travels: a zoom that lands where the settled frame already
-    // is moves nothing and the render correctly says no word about a fixed grid.
+    // A rectangle of its own, so the camera really travels: a zoom onto the settled frame moves nothing.
     Fx {
         kind: "zoom".to_string(),
         t,
@@ -86,8 +66,7 @@ fn stop_at(t: f64) -> Fx {
     }
 }
 
-/// One planned run's log lines, over the tape the check names. `runs` is the filmed spans — the same list the
-/// produce page answers `footage_left` from — and `fx` the cut's own effect list.
+/// One planned run's log lines; `runs` is the filmed spans the produce page answers `footage_left` from.
 struct Planned {
     logs: Vec<String>,
 }
@@ -101,11 +80,9 @@ fn planned(
     take_on_disk: bool,
 ) -> Planned {
     let (root, tree) = common::tree_in(tag);
-    // A card the plan can find: §6's insert sentences are about a card that EXISTS and has nothing under it,
-    // and `plan_clips` drops a missing one with its own line first, so the asset has to be on disk here.
+    // `plan_clips` drops a missing card with its own line first, so the asset has to be on disk.
     let asset = root.join("card.png");
     std::fs::write(&asset, b"fake png").expect("a card can be staged");
-    // The take door is the program's own: a real file on disk, or nothing to find.
     let take = if take_on_disk {
         Some(root.join("take.wav"))
     } else {
@@ -119,8 +96,6 @@ fn planned(
         fx: fx.clone(),
         ..Default::default()
     };
-    // The one door `plan_clips` and this walk both ask per segment; the cut carries the same list, so the
-    // render's own answer and the planning answer are the same list, not two opinions about it.
     fx.sort_by(|a, b| a.t.total_cmp(&b.t));
     let fx_for = move |_seg: &Seg| fx.clone();
     let run = crate::common::produce_run(
@@ -135,9 +110,7 @@ fn planned(
     let wav_of = move |_entry: &Entry| take.clone();
     let exists =
         move |file: &str| file.ends_with("card.png") || std::path::Path::new(file).exists();
-    // The same arithmetic the produce page's own `footage_left` door answers with: the run covering the
-    // segment's start, less the segment's end — so each clip gets its OWN leftover, and a clip no run covers
-    // gets the page's "I do not know" (0.0), which is never read as a shortening.
+    // As the page's `footage_left`: the covering run's end less the segment's end; no run covers = 0.0 (unknown).
     let left = move |seg: &Seg| {
         runs.iter()
             .filter(|(start, _end)| *start <= seg.s)
@@ -160,7 +133,6 @@ fn planned(
         translate: static_refuse(),
         probe: &|_file| None,
         filmed_runs: runs,
-        // The asset door answers with the staged card's real path, which is what §6's insert sentences read.
         base_of: &move |seg: &Seg| {
             if seg.ins.is_empty() || seg.ins.starts_with("copy:") {
                 "cam0.mp4".to_string()
@@ -179,16 +151,14 @@ fn project_sources() -> Vec<naivepost::project::Source> {
     project().sources
 }
 
-/// A translation leg nothing here asks: the plan never dials it, the walk does, and these checks stop at the
-/// plan. Leaked once for the process, which is what `Materials::translate`' `&'static` shape asks for.
+/// The plan never dials translation; leaked once for `Materials::translate`'s `&'static` shape.
 fn static_refuse() -> &'static naivepost::produce_translate::Ask {
     Box::leak(Box::new(|_m: &str, _n: &[usize]| {
         Err("a planning check never translates".to_string())
     }))
 }
 
-/// The clip-planning lines only: `plan_clips` also says its own fit logs, and the checks below read what
-/// §6's sentences look like, so everything else is filtered out by the detail module's own wording.
+/// The clip-planning lines only, filtered by the detail module's own wording.
 fn says(logs: &[String], line: &str) -> bool {
     logs.iter().any(|l| l == line)
 }
@@ -196,7 +166,6 @@ fn says(logs: &[String], line: &str) -> bool {
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_copy_in_no_recording_is_said(
 ) {
-    assert_eq!(ITEM, "§08-produce#6-details-confirmed-against-the-code");
     let got = planned(
         "p6-s1-copy-nowhere",
         vec![copy_seg(10.0, 20.0)],
@@ -265,8 +234,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_soun
         "{:?}",
         short.logs
     );
-    // Tape that runs on 12 s past the clip: nothing ran out, so nothing is said. The first rewrite said
-    // "shortened to 12 s" here, of every clip longer than the tape left after it.
+    // Tape that runs on 12 s past the clip: nothing ran out, so nothing is said.
     let covered = planned(
         "p6-s1-sound-covered",
         vec![seg(10.0, 40.0)],
@@ -317,7 +285,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_st
         "{:?}",
         got.logs
     );
-    // The same stop with tape under it says nothing: the still has a frame to hold.
     let on_tape = planned(
         "p6-s1-stop-tape",
         vec![seg(200.0, 210.0)],
@@ -336,7 +303,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_st
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_card_with_no_line_keeps_its_own_audio(
 ) {
-    // §6's exact-bounds half: the line carries the CARD's bounds, so nothing was ever written for it.
+    // The line carries the card's bounds exactly, so nothing was ever written for it.
     let got = planned(
         "p6-s1-no-entry",
         vec![card_seg(30.0, 36.0)],
@@ -345,7 +312,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_ca
         TAPE,
         false,
     );
-    // An empty line is silence by choice and counts as nothing written for the clip.
     assert!(
         says(&got.logs, &details::no_entry_keeps_own_audio_log(1, 30.0)),
         "{:?}",
@@ -403,7 +369,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_mo
         "{:?}",
         got.logs
     );
-    // A parked camera (no zoom at all) says nothing: only a moving one needs the grid.
     let still = planned(
         "p6-s1-no-camera",
         vec![seg(0.0, 20.0)],
@@ -425,15 +390,12 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_mo
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_clip_numbers_follow_the_same_list_as_every_other_line(
 ) {
-    // Three clips, the second one the one that runs out of tape: the number in the line has to be 2, the
-    // same number the Cut page's rows and the plan's other lines use.
     let got = planned(
         "p6-s1-numbers",
         vec![seg(0.0, 10.0), seg(10.0, 40.0), seg(40.0, 50.0)],
         Vec::new(),
         Vec::new(),
-        // The first run stops at 15 s and the next starts at 40 s: only clip 2 (10→40) starts inside a run AND
-        // runs past its end, so it is the one clip §6 says a word about, and the number in the line is 2.
+        // Only clip 2 (10→40) starts inside a run and runs past its end.
         &[(0.0, 15.0), (40.0, 50.0)],
         false,
     );
@@ -442,7 +404,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_clip
         "{:?}",
         got.logs
     );
-    // The `probe`/`plan_clips` path also keeps its own numbering: clip 2 is the only one named.
     let named = got.logs.iter().filter(|l| l.contains("cam0.mp4")).count();
     assert_eq!(
         named, 1,
@@ -454,8 +415,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_clip
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s1_a_walk_prints_these_lines_too(
 ) {
-    // The wire from the plan to the log: `walk` prints `Plan::plan_logs` and `Ran::logs` carries them back,
-    // so the sentence a person reads after ▶ is the one asserted above.
+    // `walk` prints `Plan::plan_logs` and `Ran::logs` carries them back.
     let (root, tree) = common::tree_in("p6-s1-walk");
     let _ = root;
     let cut = naivepost::cut::Cut {

@@ -27,8 +27,7 @@ impl Silence {
     }
 }
 
-/// S1: how much audio one request may carry, which is a property of the model rather than of the
-/// machine.
+/// S1: how much audio one request may carry, a property of the model, not the machine.
 pub fn chunk_limit(model_family: &str) -> f64 {
     if model_family.contains("qwen3") {
         CHUNK_QWEN
@@ -37,7 +36,6 @@ pub fn chunk_limit(model_family: &str) -> f64 {
     }
 }
 
-/// S1: the limit after one halving, and what to say about it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Halved {
     pub limit: f64,
@@ -70,9 +68,8 @@ pub fn fits(duration: f64, limit: f64) -> bool {
     duration <= limit
 }
 
-/// S2: the edges between the pieces, `0.0` and `duration` included so `n` pieces are `n + 1` edges.
-/// The count comes from `limit - 2 * seek` because each cut may slide that far and the piece
-/// between two of them would grow by both.
+/// S2: the edges between the pieces, `0.0` and `duration` included. Pieces aim at `limit - 2 * seek`, since
+/// each cut may slide `seek` and a piece would grow by both.
 pub fn cut_points(duration: f64, silences: &[Silence], limit: f64, seek: f64) -> Vec<f64> {
     if fits(duration, limit) || limit <= 0.0 {
         return vec![0.0, duration];
@@ -101,8 +98,7 @@ pub fn cut_points(duration: f64, silences: &[Silence], limit: f64, seek: f64) ->
                     .partial_cmp(&(b - want).abs())
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
-            // An edge that would swallow the piece before it, or make this one longer than the
-            // ceiling, is worse than a cut in mid-sentence: the nominal time stands.
+            // An edge that would swallow the previous piece or overrun the ceiling is worse than a mid-sentence cut.
             .filter(|mid| *mid > previous && *mid - previous <= limit)
             .unwrap_or(want);
         edges.push(at);
@@ -120,8 +116,7 @@ pub fn progress(index: usize, total: usize) -> String {
     format!("recognising speech {}/{}", index + 1, total)
 }
 
-/// S3: ffmpeg's arguments for one chunk, `-ss` before `-i` because on the pcm this stage wrote that
-/// seek is exact rather than a keyframe away.
+/// S3: ffmpeg's arguments for one chunk; `-ss` before `-i` is exact on this stage's pcm.
 pub fn cut_plan(from: f64, to: f64) -> Vec<String> {
     vec![
         "-ss".into(),
@@ -131,8 +126,7 @@ pub fn cut_plan(from: f64, to: f64) -> Vec<String> {
     ]
 }
 
-/// A number without a tail of `.0`, which is what makes the logged command line readable and keeps
-/// ffmpeg's own parsing out of it.
+/// A number without a tail of `.0`, so the logged command line reads well.
 pub(crate) fn trim_number(value: f64) -> String {
     if value == value.trunc() {
         return format!("{}", value as i64);
@@ -186,8 +180,7 @@ pub struct Piece {
     pub words: Vec<Word>,
 }
 
-/// What one pass produced: what to log, what the progress bar was told (`steps`, since F0.5 owns
-/// the bar), the rows of `asrchunks.json`, and the joined answer.
+/// What one pass produced: log lines, progress `steps`, the rows of `asrchunks.json`, and the joined answer.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     pub logs: Vec<String>,
@@ -315,9 +308,7 @@ fn write_transcript_txt(tree: &Tree, source: &str, text: &str) -> Result<(), Str
     Ok(())
 }
 
-/// The scratch file for one chunk, written so a failed pass leaves something to look at: the cut's
-/// arguments and the request body beside the audio that was uploaded, which is how `asr/c03.wav`
-/// gets compared against its answer without asking the server again.
+/// One chunk's scratch: the cut's arguments and the request body beside the uploaded audio, for a failure to show.
 fn make_scratch(
     tree: &Tree,
     source: &str,

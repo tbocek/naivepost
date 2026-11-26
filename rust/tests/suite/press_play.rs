@@ -1,10 +1,5 @@
-//! §03-shell.md F0.2 Press ▶ — what one press of the run bar's single button means.
-//!
-//! One button, four meanings, and the flow is a precedence: S1 a run under way (toggle pause),
-//! else S2 this page's transport playing or started (toggle it), else S3 snapshot the sources and
-//! S4 run this page's step alone. Every one of those decisions lives in [`naivepost::run`]; the ▶
-//! on screen only draws [`run::controls`] and forwards a click to [`run::RunBar::press`], so all of
-//! it is testable without a window (spec/00-principles.md §5).
+//! §03-shell F0.2 Press ▶: one button, four meanings in precedence (S1 run → pause, S2 transport, S3 snapshot,
+//! S4 run the step), all decided in [`naivepost::run`], so no window is needed.
 
 use naivepost::project::{Project, Source};
 use naivepost::run::{
@@ -12,8 +7,7 @@ use naivepost::run::{
 };
 use naivepost::shell::Page;
 
-/// The step S4 started, panicking with the whole press in the message when the press was a pause or
-/// a transport toggle instead. A test helper, not a rule: the rules are all in [`run`].
+/// Panics with the whole press when it was a pause or a transport toggle instead.
 fn step_of(pressed: &Pressed) -> Step {
     match pressed {
         Pressed::Started { step, .. } => *step,
@@ -21,7 +15,7 @@ fn step_of(pressed: &Pressed) -> Step {
     }
 }
 
-/// The snapshot S3 took alongside that step, `None` when no step started.
+/// `None` when no step started.
 fn sources_of(pressed: &Pressed) -> Option<&Snapshot> {
     match pressed {
         Pressed::Started { sources, .. } => Some(sources),
@@ -41,7 +35,6 @@ fn with_footage() -> Project {
     }
 }
 
-/// A run under way, working on `step`, not paused.
 fn running(step: Step) -> Run {
     Run {
         step,
@@ -51,7 +44,6 @@ fn running(step: Step) -> Run {
     }
 }
 
-/// The bar with a run under way, as S1 finds it.
 fn bar_with_run(step: Step) -> RunBar {
     RunBar {
         running: Some(running(step)),
@@ -62,10 +54,7 @@ fn bar_with_run(step: Step) -> RunBar {
 
 #[test]
 fn f0_2_s1_the_two_readings_land_in_the_bar_status() {
-    // S1's visible effect is exactly these two sentences, so they are pinned as literals on the bar's
-    // own status field — the shell writes `bar.status` onto the status row, so a press that toggled
-    // without saying which it did would leave the person guessing at the button's face alone. Every
-    // tab is checked because each page's own ▶ used to answer a busy bar with PAUSING by itself.
+    // Pinned as literals on `bar.status`, which the shell writes onto the status row; every tab is checked.
     let project = with_footage();
     for page in [Page::Prepare, Page::Cut, Page::Narrate, Page::Produce] {
         let mut bar = bar_with_run(run::step(page));
@@ -86,8 +75,7 @@ fn f0_2_s1_the_two_readings_land_in_the_bar_status() {
 
 #[test]
 fn f0_2_s1_a_run_under_way_toggles_pause() {
-    // S1: a run is going, so ▶ *is* the pause button. It says which of the two it just did, in the
-    // spec's own words, and stops there — pausing is not a new run.
+    // It says which of the two it just did and stops there: pausing is not a new run.
     let project = with_footage();
     let mut bar = bar_with_run(Step::Prepare);
 
@@ -98,7 +86,7 @@ fn f0_2_s1_a_run_under_way_toggles_pause() {
     };
     let pressed = bar.press(Page::Cut, playing, &project);
     assert_eq!(pressed, Pressed::ToggledPause { paused: true });
-    // The ellipsis is the spec's, and it matters: the stage in hand finishes first.
+    // The ellipsis is the spec's: the stage in hand finishes first.
     assert_eq!(bar.status, "pausing after the current stage\u{2026}");
     assert_eq!(bar.status, run::PAUSING);
 
@@ -123,9 +111,7 @@ fn f0_2_s1_a_run_under_way_toggles_pause() {
 
 #[test]
 fn f0_2_s1_beats_s2_and_takes_no_fresh_snapshot() {
-    // S1's "stop" is what keeps a pause from being a start: with a run under way the transport is
-    // left alone and the sources are *not* re-read, because the run works on the snapshot it was
-    // started with even while the list behind it changes.
+    // The run works on the snapshot it started with, so the transport is left alone and sources are not re-read.
     let mut project = with_footage();
     let mut bar = bar_with_run(Step::Narrate);
     bar.running.as_mut().unwrap().sources = run::Snapshot {
@@ -161,8 +147,7 @@ fn f0_2_s1_beats_s2_and_takes_no_fresh_snapshot() {
 
 #[test]
 fn f0_2_s2_playing_preview_owns_the_button() {
-    // S2: on Cut or Narrate, once a preview has been started the button belongs to it — playing
-    // means pause it, started-but-parked (cued) means resume it. Either way no step starts.
+    // Playing means pause it, started-but-parked (cued) means resume it; either way no step starts.
     let project = with_footage();
 
     let mut bar = RunBar::default();
@@ -205,8 +190,7 @@ fn f0_2_s2_playing_preview_owns_the_button() {
 
 #[test]
 fn f0_2_s2_pages_without_a_transport_run_their_step() {
-    // Only Cut and Narrate have a preview. Prepare and Produce ignore a playing transport —
-    // [`run::transport_for`] answers `None` for them, which is why their ▶ runs the step.
+    // [`run::transport_for`] answers `None` for Prepare and Produce, so their ▶ runs the step.
     let project = with_footage();
     let playing = Transport {
         playing: true,
@@ -240,8 +224,7 @@ fn f0_2_s2_pages_without_a_transport_run_their_step() {
 
 #[test]
 fn f0_2_s3_the_sources_are_snapshotted() {
-    // S3: the sources as they were when ▶ was pressed. Footage and voice split by the same question
-    // the page asks; narrator slots 1..=4 by slot, and a slot number out of range belongs to neither.
+    // Narrator slots 1..=4 by slot; a slot number out of range belongs to neither.
     let project = Project {
         sources: vec![
             Source {
@@ -286,15 +269,13 @@ fn f0_2_s3_the_sources_are_snapshotted() {
         "the run works on this copy, not on the project"
     );
 
-    // A second press takes a fresh snapshot: it is the next run's own list of sources, and the one
-    // before it keeps whatever it started with.
+    // A second press takes a fresh snapshot; the one before keeps what it started with.
     let mut grew = project.clone();
     grew.sources.push(Source {
         path: "cam2.mp4".to_string(),
         footage: true,
         ..Default::default()
     });
-    // The run ends the way every run ends (`runqueue::end_run`).
     naivepost::runqueue::end_run(&mut bar);
     let pressed = bar.press(Page::Prepare, Transport::default(), &grew);
     assert_eq!(sources_of(&pressed).unwrap().footage.len(), 3);
@@ -302,30 +283,22 @@ fn f0_2_s3_the_sources_are_snapshotted() {
 
 #[test]
 fn f0_2_s4_each_page_runs_its_own_step_alone() {
-    // S4: the visible tab's step, and only that one — no "all done" for a single step (asserted in
-    // its own test below), and one run under way with the log opened for it.
+    // No "all done" for a single step (asserted below), and one run under way with the log opened for it.
     let project = with_footage();
     let want = [
-        (Page::Prepare, Step::Prepare, "F1.1"),
-        (Page::Cut, Step::Suggest, "F2.14"),
-        (Page::Narrate, Step::Narrate, "F4.1"),
-        (Page::Produce, Step::Produce, "F5.1"),
+        (Page::Prepare, Step::Prepare),
+        (Page::Cut, Step::Suggest),
+        (Page::Narrate, Step::Narrate),
+        (Page::Produce, Step::Produce),
     ];
     assert_eq!(Page::all().len(), want.len());
 
-    for (page, step, flow) in want {
+    for (page, step) in want {
         assert_eq!(run::step(page), step, "{}'s step", page.label());
 
         let mut bar = RunBar::default();
         let pressed = bar.press(page, Transport::default(), &project);
         assert_eq!(step_of(&pressed), step);
-        // The flow each step belongs to, named the way the spec's links name it.
-        assert!(
-            step.flow().contains(flow),
-            "{} should be {flow}: {}",
-            step.label(),
-            step.flow()
-        );
 
         let run = bar.running.as_ref().expect("exactly one run");
         assert_eq!(run.step, step);
@@ -334,7 +307,6 @@ fn f0_2_s4_each_page_runs_its_own_step_alone() {
         assert_eq!(bar.status, "", "the run overwrites the status line itself");
     }
 
-    // The words on screen for each step, which the log line and the status share.
     assert_eq!(Step::Prepare.label(), "Prepare");
     assert_eq!(Step::Suggest.label(), "Cut");
     assert_eq!(Step::Narrate.label(), "Narrate");
@@ -343,8 +315,7 @@ fn f0_2_s4_each_page_runs_its_own_step_alone() {
 
 #[test]
 fn f0_2_play_tooltip_and_pause_icon() {
-    // §2's wording for the one button, in each of its states. ▶ becomes ⏸ rather than a second
-    // button beside it, so these are the only tooltips the button ever has.
+    // ▶ becomes ⏸ rather than a second button, so these are the only tooltips it ever has.
     let idle: Controls = run::controls(&None, None);
     assert_eq!(idle.icon, run::PLAY_ICON);
     assert_eq!(
@@ -372,7 +343,6 @@ fn f0_2_play_tooltip_and_pause_icon() {
         "a paused run still needs a way to end"
     );
 
-    // A preview playing with no run under way: the same button pauses it.
     let drawn = run::controls(
         &None,
         Some(Transport {

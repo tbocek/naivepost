@@ -1,6 +1,5 @@
-//! The F3 effect screens (`06-svg` ... `06-lane`), each staged through the doors its own widgets fire rather
-//! than by poking state, so the shot shows what a press earned. Split out of `snapshot.rs`, which is past the
-//! size another staging block fits in; every rule below lives in the module whose screen it draws.
+//! The F3 effect screens (`06-svg` ... `06-lane`), each staged through the doors its widgets fire, so the
+//! shot shows what a press earned.
 
 use adw::prelude::*;
 
@@ -8,37 +7,26 @@ use crate::cut;
 use crate::cut_line;
 use crate::ui;
 
-/// Paint one of the effect screens onto `window`.
 pub fn paint(
     window: &adw::ApplicationWindow,
     dir: &std::path::Path,
     _out: &std::path::Path,
     screen: &str,
 ) -> bool {
-    // F3.5's screen is the drawing form OPEN, so the shot must drive the same doors the widgets use
-    // (`tests/suite/svg_drawing_widgets.rs` fires exactly these) rather than poke state: a picture painted
-    // from a shortcut would not be the picture the app draws.
     if screen == "06-svg" {
-        // A line exists and points at 81 s, so the heading reads `Image at 1:21` -- spelled by
-        // `fx_svg::form_title`, never hardcoded here.
+        // A line at 81 s, so the heading reads `Image at 1:21` (`fx_svg::form_title`).
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
-        // File first, as S1/S2 order it; then a DRAWN box (not the click default) lands and opens the
-        // form, which is the state the spec's FORM node describes.
+        // File first, as S1/S2 order it; then a drawn box (not the click default) opens the form.
         ui::svg_chosen(window, Some("assets/logo.svg"));
         ui::svg_drag_ended(window, (24.0, 24.0), (150.0, 96.0));
-        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
+        // As a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
         crate::ui::cut_form_frame::set_pinned(window, Some("new Image"));
         return true;
     }
 
-    // F2.12 S3/S5 + F3.5 + §2 (2026-11-19): a see-through logo picked in Insert lands as an ▨ Image overlay in the
-    // top-right corner (its form open, the preview paused inside it); an opaque picture picked the same way over a
-    // selection FILLS the frame — an ▨ Image bar on the effects lane across two scenes and the gap between, no scene
-    // cut (second rewrite: it was a violet block laid over the footage); a video laid OVER two scenes is a violet frame
-    // with its name plate, the thumbnails showing through; the pointer stands on the overlay's bar, outlined white.
-    // Every step through the doors the widgets fire: the chooser's answer (which places it), the pinned ✕, the bar's
-    // form, the band's own motion controller.
+    // F2.12 S3/S5 + F3.5: a see-through logo lands as a top-right overlay; an opaque picture over a selection
+    // fills the frame; a video over two scenes is a violet frame with its name plate.
     if screen == "06-image" {
         let assets = dir.join("assets");
         let _ = std::fs::create_dir_all(&assets);
@@ -50,8 +38,6 @@ pub fn paint(
             ui::press_zoom(window, true);
         }
         ui::note_place(true);
-        // The chooser's answer places each at once (2026-11-19: the insert form is live); the pinned ✕ closes its form.
-        // The slide over 26–44 s: the end of the second scene, the gap 30–40 s and the start of the third.
         ui::draw_selection(
             window,
             crate::cut_select::Surface::PictureRow(0),
@@ -61,7 +47,6 @@ pub fn paint(
         );
         let over = ui::insert_chosen_with_length(window, &shot, 26.0, None);
         let kept = crate::ui::cut_form_frame::press_close(window);
-        // A video laid OVER 4–14 s, across the first scene's end, the short gap and the second scene's start.
         let video = assets.join("sting-card.mp4");
         if video.is_file() {
             ui::draw_selection(
@@ -78,7 +63,6 @@ pub fn paint(
         ui::set_line_position(window, cut_line::LinePos { t: 12.0 });
         let overlay = ui::insert_chosen_with_length(window, &logo, 12.0, None);
         let laid_kept = crate::ui::cut_form_frame::press_close(window);
-        // The Image form opens on the overlay as a click on its bar opens it ("edit Image").
         let placed = crate::ui::window_preview::newest_review_cut()
             .fx
             .iter()
@@ -88,7 +72,7 @@ pub fn paint(
             ui::open_effect_form(window, &fx);
             crate::ui::cut_form_frame::set_pinned(window, Some("edit Image"));
         }
-        // The overlay's preview copy is made on a worker; the shot waits for it as a person would.
+        // The overlay's preview copy is made on a worker; the shot waits for it.
         let _ = crate::ui::background::settle_for_test(std::time::Duration::from_secs(20));
         ui::set_line_position(window, cut_line::LinePos { t: 13.0 });
         crate::ui::cut_view::repaint_page(window);
@@ -112,9 +96,6 @@ pub fn paint(
         return true;
     }
 
-    // F3.1's screen is the zoom form OPEN (`spec/img/06-zoom.png`), and like `06-volume`/`06-svg` the shot
-    // must reach it through the doors the widgets fire — arm (⊕ Zoom), a box on the preview, the form that
-    // lands — rather than by poking state.
     if screen == "06-zoom" {
         ui::note_place(true);
         ui::note_zoom_place(true);
@@ -128,9 +109,7 @@ pub fn paint(
             ui::zoom_gesture().is_some(),
             "snapshot: the page wired a drag onto the preview panel"
         );
-        // The window is not laid out at the shot's size yet, so the box goes in where the gesture hands it on
-        // once the pointer is on the picture (`cut_preview_frame::pointer_on_picture`): picture px of a 640 x 360
-        // picture, a box over the right half of the frame's middle.
+        // Not laid out at the shot's size yet, so the box goes in as picture px of a 640 x 360 picture.
         let picture = (640.0, 360.0);
         crate::ui::cut_zoom_hand::zoom_drag_ended_with_source(
             window,
@@ -141,21 +120,17 @@ pub fn paint(
         let Some(form) = ui::zoom_form_open() else {
             panic!("snapshot: 06-zoom drew no form");
         };
-        // The line into the zoom's hold, so the paused preview strokes the drawn box itself (at its first second
-        // the camera has not glided in yet and the rect is the whole picture).
+        // Into the zoom's hold, so the paused preview strokes the drawn box (at its first second the rect is whole).
         ui::set_playhead(window, form.at + form.trans + 0.5);
-        // The screen §F3.1 names IS the form, open; its answers land as they are given (no Apply).
+        // The form is the screen; its answers land as they are given (no Apply).
         return true;
     }
 
-    // §F3.3's screen is the speed form OPEN (`spec/img/06-speed.png`): with only a line and no marked
-    // band the answer is a stop at the line (§F3.2 S1), so the shot places a line and presses the
-    // dropdown row, which is what `tests/suite/speed_form_widgets.rs` presses.
+    // F3.3: with only a line and no band the answer is a stop at the line (§F3.2 S1).
     if screen == "06-speed" {
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
         let said = ui::press_speed_item(window);
-        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
         crate::ui::cut_form_frame::set_pinned(window, Some("new Speed"));
         assert!(
             ui::speed_form_open().is_some(),
@@ -164,11 +139,8 @@ pub fn paint(
         return true;
     }
 
-    // §06-effects#3's own screen: the Cut page after all THREE post-cut passes have placed what the model was
-    // answered with — ✐ Captions (F3.9), ⏩ Speeds (F3.10) and ✨ Decorations (F3.11) — so the one shot shows the
-    // run's three pass jobs having each done its job (no buttons: §F2.14 S2b gives the passes none), and the
-    // lane showing a caption, a fast stretch
-    // and a zoom together.
+    // §06-effects §3: the page after all three post-cut passes (✐ Captions, ⏩ Speeds, ✨ Decorations) placed
+    // what the model answered; no buttons start them (§F2.14 S2b).
     if screen == "06-flows" {
         let two = cut::Cut {
             segs: vec![
@@ -220,17 +192,12 @@ pub fn paint(
             .iter()
             .map(|fx| format!("{}@{:.0}", fx.kind, fx.t))
             .collect();
-        // Three passes, three records — a pass that silently placed nothing would otherwise print a shot of the
-        // bare page and still exit 0, which is how a broken wire hides from a snapshot recipe.
+        // A pass that silently placed nothing would otherwise print a bare page and still exit 0.
         assert_eq!(
             landed.len(),
             3,
             "snapshot: 06-flows placed {landed:?}, expected a caption, a speed and a zoom"
         );
-        // The three job buttons themselves: this screen exists to show THEM working, so a shot where one of
-        // The three passes ran as jobs of the cut, so what this screen records is what they PLACED: no control
-        // starts them (§2's run bar holds only ▶ / ⏹ / the bar and the readouts), and a pass that placed
-        // nothing would otherwise print a bare page and still exit 0.
         let shown = ui::find_status(window.upcast_ref())
             .map(|row| row.text().to_string())
             .unwrap_or_default();
@@ -242,8 +209,6 @@ pub fn paint(
         return true;
     }
 
-    // §F3.10's own screen: the Cut page AFTER a ⏩ Speeds pass placed what the model asked for, with that
-    // pass's sentence on the status row.
     if screen == "06-speeds" {
         let two = cut::Cut {
             segs: vec![
@@ -279,8 +244,6 @@ pub fn paint(
         return true;
     }
 
-    // §F3.11's pass screen, beside `06-speeds` and built exactly as it is: no `spec/img/06-decorations.png`
-    // exists, so this is a program-side screen driven through the page's own doors — never by poking state:
     if screen == "06-decorations" {
         let two = cut::Cut {
             segs: vec![
@@ -346,9 +309,7 @@ pub fn paint(
     }
 
     if screen == "06-volume" {
-        // A marked stretch, which is what §F3.6's own heading reads: the spec's picture says
-        // `Volume 1:21 – 1:25`, four seconds, and a band is how a person gets exactly that (a bare line
-        // gives the form `LINE_SECONDS` from the line instead).
+        // A marked stretch: the spec's heading reads `Volume 1:21 – 1:25`, which a bare line would not give.
         ui::draw_selection(
             window,
             crate::cut_select::Surface::SelectionBand,
@@ -357,15 +318,12 @@ pub fn paint(
             85.0,
         );
         let said = ui::press_volume_item(window);
-        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
         crate::ui::cut_form_frame::set_pinned(window, Some("new Volume"));
-        // The screen §F3.6 names IS the form, open; its answers land as they are given (no Apply).
         let _ = said;
         return true;
     }
 
     if screen == "06-audioshift-lane" {
-        // F3.13's bar on the lane: a shift over every scene of the camera, placed through the form's own answer.
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
         let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
@@ -380,7 +338,6 @@ pub fn paint(
     }
 
     if screen == "06-audioshift-hover" {
-        // §2 Badges: the shift's badge on the band under the pointer — ringed white, as every band badge is hovered.
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
         let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
@@ -401,8 +358,6 @@ pub fn paint(
     }
 
     if screen == "06-audioshift" {
-        // F3.13's form as a ✚ Effect pick opens it: the line in a scene, the form in the column under its
-        // pinned heading, the readings out of the way.
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
         let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
@@ -411,23 +366,16 @@ pub fn paint(
     }
 
     if screen == "06-label" {
-        // A placed line 81 s in, so the heading names that moment -- spelled by `fx_label::form_title`,
-        // never hardcoded here.
         ui::note_place(true);
         ui::set_line_position(window, cut_line::LinePos { t: 81.0 });
         let said = ui::press_label_item(window);
-        // The form as a ✚ Effect pick opens it: under its pinned heading, the readings out of the way.
         crate::ui::cut_form_frame::set_pinned(window, Some("new Label"));
-        // The screen §F3.7 names IS the form, open; its answers land as they are given (no Apply).
         let _ = said;
         return true;
     }
 
-    // §06-effects#2's Effect-menu screen (`spec/img/06-effect-menu.png`): the ✚ Effect dropdown OPEN, showing
-    // its six rows in `fx_lane::MENU_ORDER`.
     if screen == "06-effect-menu" {
-        // §06 answer 3(b) is a picture of the PAGE with the menu over it — thumbnails, waveforms and a framed
-        // preview all visible around the popup.
+        // The page shows around the popup: thumbnails, waveforms and a framed preview (§06 answer 3(b)).
         let menu_cut = crate::cut::Cut {
             segs: vec![crate::cut::Seg {
                 s: 0.0,
@@ -448,8 +396,7 @@ pub fn paint(
         ui::cut_picture::set_preview_camera_base("session-tape");
         ui::cut_picture::set_snapshot_dir(dir);
         ui::refresh_camera_rows(window);
-        // The envelope cache, so the row's wave strip has peaks to draw rather than a flat baseline (the same
-        // door `06-lane` stages through; harmless when the wave build cannot run).
+        // The envelope cache, so the wave strip has peaks to draw; harmless when the wave build cannot run.
         if let Err(why) = crate::snapshot_lane::stage_envelope(dir, "session-tape") {
             eprintln!("snapshot: 06-effect-menu wave cache | {why}");
         }
@@ -458,7 +405,6 @@ pub fn paint(
         let _ = ui::cut_picture::refresh(window);
         let rows = crate::snapshot_effect_menu::stage(window);
         let want = crate::snapshot_effect_menu::labels_in_menu_order();
-        // Compare the ORDER of the labels, read off the widget tree, against the order the spec gives.
         let got: Vec<String> = rows
             .iter()
             .skip(1)
@@ -473,8 +419,7 @@ pub fn paint(
         return true;
     }
 
-    // §F3.4's own picture (`spec/img/06-text.png`) is TWO things at once: the caption ON the preview, across the
-    // lower third, and the `Text at m:ss` form beside it with the words in its field.
+    // §F3.4's picture is two things: the caption on the preview's lower third, and the form with its words.
     if screen == "06-text" {
         let said = crate::snapshot_text::stage(window, dir);
         println!("snapshot: 06-text | {}", said.join(" | "));
@@ -482,10 +427,8 @@ pub fn paint(
     }
 
     if screen == "06-lane" {
-        // One staging for both images of this screen — the window shot and the 1240 x 200 lane beside it: §2's
-        // list (a zoom, a staying zoom, a ×0.5 scene-sound speed, a caption, a volume, a label) at the same
-        // 4 px/s the spec's own lane is drawn with, so every bar is wide enough to carry its mark, its caption
-        // and its grips/✕ (`fx_band::GRIP_MIN_PX` / `KILL_MIN_PX`).
+        // One staging for the window shot and the 1240 x 200 lane beside it, at the spec lane's 4 px/s so every
+        // bar carries its mark, caption and grips (`fx_band::GRIP_MIN_PX` / `KILL_MIN_PX`).
         let lane = crate::snapshot_lane::staged_cut();
         ui::seed_review_cut(&lane);
         ui::set_line_position(window, cut_line::LinePos { t: 140.0 });
@@ -499,18 +442,14 @@ pub fn paint(
             end: 300.0,
         }]);
         ui::set_playhead(window, 5.0);
-        // §2's picture is the TRACK STACK as a user sees it, and its gutter controls are widgets, so the asked
-        // file is cropped from the page (`spec/QUESTIONS.md` answer 3(a)) rather than repainted on a bare cairo
-        // surface.
+        // The gutter controls are widgets, so the lane is cropped from the page, not repainted (QUESTIONS 3(a)).
         if let Err(why) = crate::snapshot_lane::stage_envelope(dir, "session-tape") {
             eprintln!("snapshot: 06-lane wave cache | {why}");
         }
-        // THIS is the shot asking for film, not the live page: §7 forbids a decode inside a draw because a person
-        // would feel it, and a one-shot snapshot process has nobody waiting.
+        // A one-shot snapshot may decode inside a draw: §7 forbids it only because a person would feel it.
         ui::cut_tracks::allow_frame_decoding();
         ui::cut_view::repaint_page(window);
-        // §2's gutter shows a round 🔊 sound switch at each lane's left edge, and those are built by the ROW
-        // pass (`refresh_camera_rows`), which the band repaint above does not run.
+        // The 🔊 switches are built by the row pass, which the band repaint above does not run.
         ui::refresh_camera_rows(window);
         let painted = ui::cut_picture::refresh(window);
         println!(
@@ -523,7 +462,6 @@ pub fn paint(
     false
 }
 
-/// `06-image`'s logo: a round mark with a word on it, on a fully transparent ground (a see-through PNG).
 fn write_logo(path: &std::path::Path) {
     let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, 400, 200) else {
         return;
@@ -547,7 +485,6 @@ fn write_logo(path: &std::path::Path) {
     }
 }
 
-/// `06-image`'s slide: an opaque picture (every pixel's alpha 255, as a screenshot's).
 fn write_slide(path: &std::path::Path) {
     let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, 320, 180) else {
         return;

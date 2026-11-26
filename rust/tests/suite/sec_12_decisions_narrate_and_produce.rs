@@ -1,10 +1,5 @@
-//! §12-decisions.md · **Narrate and Produce** — the decisions the narration call makes, checked on the
-//! live path rather than in prose.
-//!
-//! The round's finding was that ▶ Write and speak answered through `narrate_call::drive`, the old prose
-//! matcher with echoed ±0.5 s bounds, so a writer that answered with `write_line` calls had its clip
-//! numbers thrown away and re-guessed from seconds. Entries 22/23/25/26/27/31 are now what decides that
-//! answer: `narrate_call::drive_by_clips` takes the tool calls' CLIP NUMBERS, in any order, one per clip.
+//! §12-decisions · **Narrate and Produce**: the decisions the narration, upload and translation calls make, on
+//! the live path; `narrate_call::drive_by_clips` takes the tool calls' clip numbers, in any order.
 
 use naivepost::cut::Seg;
 use naivepost::narrate_call;
@@ -13,7 +8,7 @@ use naivepost::narrate_run::Written;
 
 use crate::common;
 
-/// The two clips every scenario uses: ten seconds each, camera down so nothing is "over a drawing".
+/// Ten seconds each, camera down so nothing is "over a drawing".
 fn two_clips() -> Vec<Seg> {
     vec![
         Seg {
@@ -35,7 +30,6 @@ fn fits(_: &[Written]) -> Vec<u32> {
     Vec::new()
 }
 
-/// One round's worth of tool picks, in the order given, as `narrate_live` hands them over.
 fn picks(list: &[(u32, f64, &str, &str)]) -> Vec<naivepost::narrate_live::Picked> {
     list.iter()
         .map(
@@ -58,8 +52,7 @@ fn tool_round(list: &[(u32, f64, &str, &str)]) -> naivepost::narrate_live::Round
     }
 }
 
-/// Entry 22: one clip skipped rejects the WHOLE reply, and the refusal names the clip — thirty-nine good
-/// clips are no longer lost for the fortieth without saying which one was missing.
+/// Entry 22: one skipped clip rejects the whole reply.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s22_a_skipped_clip_is_named_not_mysteriously_rejected() {
     let mut refusals: Vec<String> = Vec::new();
@@ -108,8 +101,7 @@ fn sec_12_decisions_narrate_and_produce_s22_a_skipped_clip_is_named_not_mysterio
     );
 }
 
-/// Entry 23: `write_line` answers where the line lands AND whether it will be squeezed, and `finish` names
-/// the clips whose lines will not fit, so they get rewritten instead of sped up by the render.
+/// Entry 23: and `finish` names the clips whose lines will not fit, so they get rewritten, not sped up.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s23_the_answer_says_where_it_lands_and_whether_it_is_squeezed(
 ) {
@@ -131,19 +123,16 @@ fn sec_12_decisions_narrate_and_produce_s23_the_answer_says_where_it_lands_and_w
         "an over-long line near the clip's end says so: {body}"
     );
 
-    // And `finish` names the unfitted clip, in words that tell the writer what to do about it.
     let verdict = narrate_pass::finish(&[1, 2], &[2]);
     assert!(verdict.contains("clip(s) 2"), "{verdict}");
     assert!(verdict.contains("rewrite shorter"), "{verdict}");
 }
 
-/// Entry 25: the emotion comes back RESOLVED into its weights — one intent, one performance — and
-/// `list_emotions` publishes the table the writer is held to.
+/// Entry 25: one intent, one performance; `list_emotions` publishes the table the writer is held to.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s25_the_emotion_comes_back_resolved() {
     let clips = two_clips();
-    // A weighted tag is the case §12 #25 is about: one intent must make ONE performance, so the answer
-    // states the weights the engine will be sent rather than echoing the word back.
+    // A weighted tag: the answer states the weights the engine will be sent, not the word back.
     let answer = narrate_pass::write_line(
         &clips,
         1,
@@ -174,7 +163,7 @@ fn sec_12_decisions_narrate_and_produce_s25_the_emotion_comes_back_resolved() {
         bare["weights"].is_null(),
         "a bare tag has no weights to report: {bare}"
     );
-    // An unknown name is refused outright rather than routed elsewhere (§12 #25's second half).
+    // An unknown name is refused outright (§12 #25's second half).
     let bad = narrate_pass::write_line(&clips, 1, 1.0, "x", "not-an-emotion", "");
     assert!(
         bad.contains("error"),
@@ -190,7 +179,6 @@ fn sec_12_decisions_narrate_and_produce_s25_the_emotion_comes_back_resolved() {
     }
 }
 
-/// Entry 26: a `pos` outside the known words is an ERROR on `write_line`, not a silent bottom.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s26_an_unknown_pos_is_refused_not_silently_bottom() {
     let clips = two_clips();
@@ -203,7 +191,6 @@ fn sec_12_decisions_narrate_and_produce_s26_an_unknown_pos_is_refused_not_silent
         answer.contains("middle-ish"),
         "the refusal quotes what was sent: {answer}"
     );
-    // The three real placements still land, and bottom stays the default.
     for (word, stored) in [("top", "top"), ("center", "center"), ("bottom", "")] {
         let ok = narrate_pass::write_line(&clips, 1, 1.0, "A line.", "", word);
         let body: serde_json::Value = serde_json::from_str(&ok).expect("ok answer");
@@ -211,8 +198,7 @@ fn sec_12_decisions_narrate_and_produce_s26_an_unknown_pos_is_refused_not_silent
     }
 }
 
-/// Entry 27: ONE policy — the tool takes any order. Three clips answered 3, 1, 2 land in clip order, and
-/// writing the same clip twice is refused by name instead of silently keeping one of the two.
+/// Entry 27: and writing the same clip twice is refused by name.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s27_one_policy_the_tool_takes_any_order() {
     let clips = vec![
@@ -258,7 +244,7 @@ fn sec_12_decisions_narrate_and_produce_s27_one_policy_the_tool_takes_any_order(
     assert_eq!(got[0].text, "then the first");
     assert_eq!(got[2].text, "third clip first");
 
-    // Two answers for one clip: refused, and named — the opposite of the old re-sort-and-hope.
+    // Two answers for one clip: refused, and named.
     let mut said: Vec<String> = Vec::new();
     let twice = narrate_call::drive_by_clips(
         &clips,
@@ -285,7 +271,6 @@ fn sec_12_decisions_narrate_and_produce_s27_one_policy_the_tool_takes_any_order(
     );
 }
 
-/// Entry 31: the word ceiling is COUNTED, not advised — the answer states the line's words against it.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s31_the_word_ceiling_is_counted_in_the_answer() {
     let clips = two_clips();
@@ -301,8 +286,7 @@ fn sec_12_decisions_narrate_and_produce_s31_the_word_ceiling_is_counted_in_the_a
     );
 }
 
-/// The live wire: a server answering with TOOL CALLS has its `write_line`/`leave_silent` calls matched by
-/// clip number, not re-guessed from echoed bounds. Loopback fake, the `narrate_live_harness` arrangement.
+// The live wire: tool calls are matched by clip number, not re-guessed from echoed bounds.
 use crate::suite::narrate_live_harness as harness;
 
 #[test]
@@ -310,11 +294,8 @@ fn sec_12_decisions_narrate_and_produce_s27_the_live_call_answers_through_write_
     use harness::*;
     use serde_json::json;
     let fixture = fixture("sec12live");
-    // Clip 2 answered FIRST, then clip 1 — the order §12 #27 says the tool must take. Bounds are NOT echoed
-    // at all: only clip numbers, which is what makes any order safe. The second ask is the loop's FINISH
-    // nudge (the writer never calls `finish` itself here), and the fake answers it with the LAST reply,
-    // so both rounds of one attempt see these two calls — hence "written twice" below if the driver ever
-    // re-counts a round.
+    // Clip 2 first, then clip 1, no bounds echoed. The fake answers the loop's finish nudge with the last reply
+    // too, so a driver that re-counts a round says "written twice".
     let llm = FakeLlm::start(vec![
         tool_calls_answer(&[
             (
@@ -357,16 +338,11 @@ fn sec_12_decisions_narrate_and_produce_s27_the_live_call_answers_through_write_
     assert!(refusals.is_empty(), "nothing was refused: {refusals:?}");
 }
 
-/// Entry 28: an inserted card is described by what the app DREW on it — its text, its parameters and its
-/// length — not by its file name.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s28_describe_insert_reports_the_rendered_card() {
     let root = common::temp_dir_created("card28");
-    // A card written the way the app's own seed writes one (a stamped tier board), then filled through the
-    // same door the render uses, so the words below are the words a frame would show.
+    // A tier board as the app draws one (`new=` is a real hole), filled through the render's own door.
     let card_path = root.join("tier.svg");
-    // A board drawn the way the app draws one, with an arrival named: `new=` is a real hole on this card, so
-    // filling it through the render's own door is what proves the words come from the DRAWN document.
     std::fs::write(&card_path, naivepost::cut_cards::tier_svg(&[], &[])).expect("card written");
     let raw = std::fs::read_to_string(&card_path).expect("card read back");
     let drawn = naivepost::produce_cards::draw("tier.svg?new=Dust%20II", &raw);
@@ -376,7 +352,6 @@ fn sec_12_decisions_narrate_and_produce_s28_describe_insert_reports_the_rendered
         "the answer reads the card's own text out of the drawn document: {shown:?}"
     );
 
-    // The tool's answer for a clip holding that insert.
     let clips = vec![Seg {
         s: 0.0,
         e: 6.0,
@@ -390,7 +365,7 @@ fn sec_12_decisions_narrate_and_produce_s28_describe_insert_reports_the_rendered
         body["seconds_on_screen"], 6.0,
         "the length is stated: {body}"
     );
-    // §12 #39's second half: the answer says WHERE the app placed the card, in the spelling the cut carries.
+    // §12 #39: the answer says where the app placed the card, in the cut's spelling.
     assert_eq!(
         body["placed_at"].as_str(),
         Some("1.50s from the clip's start"),
@@ -405,8 +380,7 @@ fn sec_12_decisions_narrate_and_produce_s28_describe_insert_reports_the_rendered
             .any(|p| p.as_str().is_some_and(|p| p.starts_with("new="))),
         "the path's arguments come back as parameters: {body}"
     );
-    // §12 #38: a card is not footage, and the answer says so — the description writer is told this clip is a
-    // still, which is the difference between "the screen shows the scoreboard" and "the player drives on".
+    // §12 #38: a card is a still, and the description writer is told so.
     assert_eq!(
         body["still"].as_bool(),
         Some(true),
@@ -430,14 +404,12 @@ fn sec_12_decisions_narrate_and_produce_s28_describe_insert_reports_the_rendered
             .any(|w| w.as_str().is_some_and(|w| w.contains("Dust II"))),
         "what the viewer sees is named, not just the file: {body}"
     );
-    // Footage is refused rather than answered with an empty card.
     let footage = narrate_pass::describe_insert(&two_clips(), 1);
     assert!(footage.contains("not an insert"), "{footage}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Entry 29: the narration brief carries EVERY effect kind, in the dropdown's own words — a zoom, a burned-in
-/// graphic and a mute are invisible to the writer otherwise.
+/// Entry 29: in the dropdown's own words; a zoom, a burned-in graphic and a mute are otherwise invisible.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s29_the_brief_lists_every_effect_kind() {
     use naivepost::cut::Fx;
@@ -476,8 +448,7 @@ fn sec_12_decisions_narrate_and_produce_s29_the_brief_lists_every_effect_kind() 
     }
 }
 
-/// Entry 30: the upload brief prints each clip's RATE, so a 4x clip's stamps are on a clock the writer is told
-/// about, and carries the decorations standing on the clip.
+/// Entry 30: so a 4x clip's stamps are on a clock the writer is told about, with the clip's decorations.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s30_the_upload_brief_prints_the_rate() {
     use naivepost::cut::Fx;
@@ -522,17 +493,16 @@ fn sec_12_decisions_narrate_and_produce_s30_the_upload_brief_prints_the_rate() {
     );
 }
 
-// ---- the upload side's answers (entries 32-36) ---------------------------------------------------
+// The upload side's answers (entries 32-36).
 
 use naivepost::project::{Publish, TitleBox};
 
-/// The legs a walk needs, each one a closure that records that it ran. Mirrors `walk_with` in
-/// `tests/suite/produce_upload_flow.rs`: nothing here opens a socket or spawns anything.
+/// The legs a walk needs, each a closure that records that it ran; nothing opens a socket.
 #[derive(Default)]
 struct Legs {
-    /// Which legs ran, in order — `print-title` / `print-texts` are what entries 34 and 36 turn on.
+    /// In order; `print-title` / `print-texts` are what entries 34 and 36 turn on.
     calls: std::cell::RefCell<Vec<String>>,
-    /// The record the publish leg last received, i.e. what `publish.json` would have held.
+    /// What `publish.json` would have held.
     published: std::cell::RefCell<Option<Publish>>,
 }
 
@@ -545,9 +515,8 @@ fn upload_walk(
     log: &mut impl FnMut(&str),
 ) -> naivepost::produce_upload::Outcome {
     use naivepost::produce_upload as up;
-    // Each leg captures ONE borrowed value with a lifetime the compiler can see on its own: a closure that
-    // captured the `&Legs` parameter is inferred `+ 'static` and `Materials` will not take that. The statics
-    // are per-test-call scratch, the same trick `tests/suite/produce_upload_flow.rs` uses with thread_locals.
+    // Each leg captures one borrowed value: a closure capturing `&Legs` is inferred `+ 'static`, which
+    // `Materials` refuses. The statics are per-call scratch.
     type Box2<T> = std::cell::RefCell<T>;
     static CALLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     static PRINTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -573,8 +542,7 @@ fn upload_walk(
             png: vec![1, 2, 3],
         })
     };
-    // A closure with NO captures is the one kind that can be a `&'static dyn Fn`, which is what `Materials`
-    // asks for; the legs that touch `calls` borrow it with the fn's own lifetime (see the mats block below).
+    // A capture-less closure is the one kind that can be a `&'static dyn Fn`, as `Materials` asks.
     let ask_model = |_b: &str| Ok(String::new());
     let save_picture = |_j: &up::DrawnJob, _png: &[u8]| Ok(());
     let print = |kind: &str, _words: &[String]| {
@@ -585,8 +553,7 @@ fn upload_walk(
         calls.lock().unwrap().push("stamp".to_string());
         Ok(())
     };
-    // S4's three frames carry a marker so a test can tell the walk filled the row from them; the marker is
-    // the number the walk logs, not a leg call, so it cannot reorder what `calls` records.
+    // S4's frames carry a marker the walk logs, not a leg call, so `calls` keeps its order.
     let spread = || {
         vec![
             "frame:5.0".to_string(),
@@ -594,8 +561,7 @@ fn upload_walk(
             "frame:25.0".to_string(),
         ]
     };
-    // A frame far from anything extracted resolves to nothing — the case §12 #33 is about, where the request
-    // cannot be honoured. The page's own leg answers this question off the extracted-frame list.
+    // A frame far from anything extracted resolves to nothing (§12 #33).
     let nearest = |at: f64| -> Option<f64> {
         if at > 100.0 {
             return None;
@@ -631,7 +597,6 @@ fn upload_walk(
         own_picture: &own_picture as &(dyn Fn(&Publish) -> Result<(), String> + 'static),
     };
     let out = up::walk("THE BRIEF", publish, answers, &mats, log);
-    // The recording legs wrote into the statics and the leaked cell; hand the test back what they saw.
     legs.calls
         .replace(std::mem::take(&mut *calls.lock().unwrap()));
     for kind in PRINTED.lock().unwrap().iter() {
@@ -642,9 +607,6 @@ fn upload_walk(
     out
 }
 
-/// Entry 32: `pick_frame` answers with the frame ACTUALLY taken and how far it sits from the moment asked
-/// for. The prototype printed the frame's time and never the distance, so "clip 3 +12" could land 20 s away
-/// and read like a hit.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s32_a_named_frame_reports_the_distance_it_landed_at() {
     use naivepost::produce_upload::picked_frame_answer;
@@ -670,8 +632,7 @@ fn sec_12_decisions_narrate_and_produce_s32_a_named_frame_reports_the_distance_i
         "and names what was asked for: {}",
         picked.answer
     );
-    // The same words come out of the walk's own door, which has a moment and no clip number: one rule, two
-    // doors, so neither can print the frame and leave the distance out.
+    // The walk's own door (a moment, no clip number) says the same words: one rule, two doors.
     let said = picked_frame_answer(32.0, 34.0, "the moment the answer named");
     assert!(
         said.contains("from the moment asked for") && said.contains("2"),
@@ -680,20 +641,15 @@ fn sec_12_decisions_narrate_and_produce_s32_a_named_frame_reports_the_distance_i
     );
 }
 
-/// Entry 33: a frame that cannot be resolved is refused by name, and the instruction the person typed is not
-/// thrown away over it.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s33_an_unresolvable_frame_is_refused_and_leaves_the_instruction_alone(
 ) {
-    // No clip 9: refused, and the refusal names the clip rather than picking "the first frame".
     let no_clip = naivepost::produce_upload::pick_frame(9, 0.0, &[0.0, 10.0], &[34.0]);
     assert_eq!(no_clip.err().as_deref(), Some("the cut has no clip 9"));
-    // A real clip, no extracted frames at all: also refused, because a wrong picture on the video's page is
-    // worse than no picture.
+    // No extracted frames: refused too, as a wrong picture is worse than none.
     let none = naivepost::produce_upload::pick_frame(1, 0.0, &[0.0], &[]);
     assert_eq!(none.err().as_deref(), Some("no frames have been extracted"));
-    // And the walk does not lose the instruction over it: the log says the thumbnail is drawn instead, and
-    // the record the walk hands on still carries what the person wrote.
+    // The log says the thumbnail is drawn instead, and the record keeps what the person wrote.
     let legs = Legs::default();
     let publish = Publish {
         frames: vec!["frame:5.0".into(), "frame:15.0".into()],
@@ -738,8 +694,6 @@ fn sec_12_decisions_narrate_and_produce_s33_an_unresolvable_frame_is_refused_and
     );
 }
 
-/// Entry 34: a rewritten title reprints onto the picture every time the WORDS change — until the picture is
-/// edited by hand, after which it is the person's and the app keeps its hands off it.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the_picture_is_hand_edited(
 ) {
@@ -750,7 +704,6 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
         description: Some("the body".into()),
         picked_frame: None,
     };
-    // First run: a title, so the title pass runs.
     let first = Publish {
         prompt: "brighten it".into(),
         ..Default::default()
@@ -764,10 +717,7 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
         out.calls
     );
 
-    // Second run, same words, but this run drew a NEW picture: a picture this run takes or draws carries no words
-    // yet, so its title is printed onto it (the prototype prints onto every picture it takes or draws). Words that
-    // did not change over a picture that was not remade are not printed twice: `reprint_title_on_change`, tested
-    // in `produce_upload_flow`.
+    // Same words over a new picture: a picture this run draws carries no words yet, so the title prints onto it.
     let same = Publish {
         prompt: "brighten it".into(),
         thumb_title: "A win nobody expected".into(),
@@ -783,8 +733,7 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
         out.calls
     );
 
-    // Third run: the words CHANGED, so the picture's words change with them — the prototype printed only the
-    // first title that ever existed and left every rewrite off the thumbnail.
+    // The words changed, so the picture's words change with them.
     let rewritten = Publish {
         thumb_title: "An old title".into(),
         title: "An old title".into(),
@@ -800,10 +749,7 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
         out.calls
     );
 
-    // Fourth: the same rewrite on a hand-edited picture is not a reason to print (`reprint_title_on_change`
-    // answers no); but this run DREW the picture again from the person's own instruction, and a picture drawn this
-    // run carries no words yet, so its title goes onto it. Without the pass, `thumbnail.png` would still be the
-    // previous picture beside a new plain one.
+    // Hand-edited: a rewrite alone is no reason to print, but this run drew the picture anew, so its title goes on.
     assert!(
         !naivepost::produce_upload::reprint_title_on_change(
             "An old title",
@@ -821,8 +767,6 @@ fn sec_12_decisions_narrate_and_produce_s34_a_rewritten_title_reprints_until_the
     );
 }
 
-/// Entry 35: a title too long for its band is NOT refused — it prints and the answer says so — and a title
-/// the band had to shrink gets that said too, so "four to seven words" stops being unenforced advice.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s35_a_title_too_long_for_its_band_answers_with_the_fitted_size_or_the_warning(
 ) {
@@ -865,8 +809,7 @@ fn sec_12_decisions_narrate_and_produce_s35_a_title_too_long_for_its_band_answer
     );
 }
 
-/// Entry 36: a missing TITLE: or THUMBNAIL: keeps the previous run's value — deliberately (an empty box is
-/// easier to notice than a wrong line) — and the log SAYS which value was kept rather than going quiet.
+/// Entry 36 keeps the previous value on purpose, and the log says which value was kept.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s36_a_missing_title_or_instruction_says_it_kept_the_previous_value(
 ) {
@@ -878,8 +821,6 @@ fn sec_12_decisions_narrate_and_produce_s36_a_missing_title_or_instruction_says_
         "{said}"
     );
 
-    // And the walk acts on it: no title in the answer, so the old title survives into the record AND the log
-    // names it as kept — the difference from attributing last run's answer to this one.
     let legs = Legs::default();
     let publish = Publish {
         thumb_title: "Last run's title".into(),
@@ -893,8 +834,7 @@ fn sec_12_decisions_narrate_and_produce_s36_a_missing_title_or_instruction_says_
         title: None,
         instruction: None,
         negative: None,
-        // Empty on purpose: `finish` asks for a title AND a description, so this answer is missing one of
-        // each — the title falls back to last run's, and the blank description is what makes #36's log fire.
+        // Empty on purpose: the blank description is what makes #36's log fire.
         description: Some(String::new()),
         picked_frame: None,
     };
@@ -920,11 +860,8 @@ fn sec_12_decisions_narrate_and_produce_s36_a_missing_title_or_instruction_says_
     assert!(out.published, "the kept values still land: {:?}", out.calls);
 }
 
-// ---- the translation side (entries 37, 38) --------------------------------------------------------
+// The translation side (entries 37, 38).
 
-/// Entry 37: the placement tag never travels as a word, and the model's own line breaks are kept. The
-/// prototype sent `{\an8}` into the translation and re-wrapped every answer at 42 characters on return,
-/// contradicting its own prompt and moving a break the model had deliberately placed.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s37_the_translation_keeps_the_placement_tag_out_of_the_text_and_answers_with_the_wrapped_line(
 ) {
@@ -953,8 +890,6 @@ fn sec_12_decisions_narrate_and_produce_s37_the_translation_keeps_the_placement_
         "first row / second row",
         "one cue is one numbered line, so a row break is folded for the trip"
     );
-    // The numbered request the model is actually shown, then what it answers with: a tag it carried back,
-    // and a break of its own choosing.
     let part = vec![(1usize, sent.clone())];
     let request = format!("{}\n{}", subs::message(1, "de"), subs::numbered(&part));
     assert!(
@@ -963,8 +898,7 @@ fn sec_12_decisions_narrate_and_produce_s37_the_translation_keeps_the_placement_
     );
     let answered = "  oben der\nRand";
     let echoed = format!(" {{\\an8}}{answered}");
-    // Coming back: the app's own tag leads (a leading space would otherwise leave it in the middle), the
-    // model's break survives, and `carried` says the model had echoed a tag of its own.
+    // The app's own tag leads (a leading space would leave it mid-line); `carried` says the model echoed one.
     let (text, carried) = subs::keep_placement(&cue, &echoed);
     assert!(
         carried,
@@ -1002,8 +936,6 @@ fn sec_12_decisions_narrate_and_produce_s37_the_translation_keeps_the_placement_
     assert_eq!(plain, "mitte", "a bottom cue stays a bottom cue: {plain:?}");
 }
 
-/// Entry 38: a line that cannot be translated ships in the original language — one bad line must not drop a
-/// whole track — and it is NAMED, in the log and in what the walk hands back.
 #[test]
 fn sec_12_decisions_narrate_and_produce_s38_an_untranslatable_line_keeps_the_original_but_says_so()
 {
@@ -1029,8 +961,7 @@ fn sec_12_decisions_narrate_and_produce_s38_an_untranslatable_line_keeps_the_ori
         },
     ];
     let ticked = vec!["de".to_string()];
-    // The model answers lines 1 and 3, and hands back an EMPTY line 2 — the shape a refusal takes on the
-    // wire, and the shape `translate_line` refuses. Even the re-ask repeats the miss.
+    // An empty line 2 is the shape a refusal takes on the wire; even the re-ask repeats the miss.
     let ask = |_request: &str, numbers: &[usize]| {
         let mut got = std::collections::BTreeMap::new();
         for number in numbers {
@@ -1065,7 +996,6 @@ fn sec_12_decisions_narrate_and_produce_s38_an_untranslatable_line_keeps_the_ori
             .any(|line| line.contains("came back missing line 2")),
         "the re-ask is explained while it runs: {said:?}"
     );
-    // The track SHIPPED: three cues, the good lines translated, the bad one still in the original language.
     assert_eq!(track.cues.len(), 3, "one bad line does not drop the track");
     assert_eq!(track.cues[0].text, "zeile 1");
     assert_eq!(track.cues[2].text, "zeile 3");
@@ -1074,7 +1004,7 @@ fn sec_12_decisions_narrate_and_produce_s38_an_untranslatable_line_keeps_the_ori
         "the untranslated line keeps its original text rather than vanishing"
     );
     assert!(!track.cached, "a track with a hole in it is never cached");
-    // And the same rule read straight off the merge, which is what `finish`'s answer is built from.
+    // The same rule read straight off the merge, which `finish`'s answer is built from.
     let merged = subs::merge(
         "de",
         &[(1, "first line".into()), (2, "second line".into())],

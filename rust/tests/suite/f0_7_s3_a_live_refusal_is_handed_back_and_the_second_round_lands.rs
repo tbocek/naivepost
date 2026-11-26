@@ -1,8 +1,5 @@
-//! F0.7 S3 over the wire, scenario 3: a refused proposal goes back to the model and its fix lands.
-//!
-//! The refusal is not scripted into anything: `policy::apply` refuses the unknown field, and the second
-//! request carries that sentence because the leg appends it (S3's "error back to the model"). Two
-//! requests reaching the fake is therefore the proof that the loop closed over the socket.
+//! F0.7 S3 over the wire: a refused proposal goes back to the model and its fix lands. Nothing is scripted:
+//! `policy::apply` refuses the unknown field and the leg appends its sentence to the second request.
 
 use crate::suite::policy_live_harness as harness;
 
@@ -24,7 +21,6 @@ fn f0_7_s3_a_live_refusal_is_handed_back_and_the_second_round_lands() {
     let first = llm.next_seen();
     let second = llm.next_seen();
     assert_eq!(llm.drained(), 0, "exactly two requests went out");
-    // Round two differs from round one by the refusal it was handed -- the sentence `policy::apply` wrote.
     assert!(
         !first.body.contains("is not a policy field"),
         "the first ask carried no refusal: {}",
@@ -35,7 +31,6 @@ fn f0_7_s3_a_live_refusal_is_handed_back_and_the_second_round_lands() {
         "the second ask carried the refusal naming the bad field: {}",
         clip(&second.body)
     );
-    // The invented field changed nothing anywhere.
     assert_eq!(
         run.policy.marking_pass.value,
         MarkingPass::Joins,
@@ -46,7 +41,6 @@ fn f0_7_s3_a_live_refusal_is_handed_back_and_the_second_round_lands() {
         CutMode::Model,
         "untouched fields keep their default"
     );
-    // And the derivation reports both halves: one refusal said, one field set.
     assert_eq!(run.derived.refusals.len(), 1, "{:?}", run.derived.refusals);
     assert!(
         run.derived.refusals[0].contains("markingStyle"),

@@ -1,34 +1,24 @@
-//! F5.4 Subtitles — `spec/08-produce.md` §F5.4, steps S1–S3. What cues a clip contributes (S1), how they
-//! land on the produced clock (S2), and how a track is translated one batch of numbered lines at a time (S3).
+//! F5.4 Subtitles (`spec/08-produce.md` §F5.4): a clip's cues (S1), the produced clock (S2), translation (S3).
 
 use std::collections::BTreeMap;
 
 use crate::narration::{self, Entry};
 use crate::transcribe;
 
-// ---- the five numbers of §10 that build a cue ------------------------------------
-
-/// P.policy.subtitleBreakSeconds (§10: 0.6): a pause this long is a breath, and a breath ends a cue — the
-/// reader gets a new caption where the speaker stopped rather than one running across the silence.
+/// P.policy.subtitleBreakSeconds (§10: 0.6): a pause this long ends a cue.
 pub const SUBBREAK_SECONDS: f64 = 0.6;
 
-/// P.policy.subtitleRowChars (§10: 42): characters per row. Two rows is what a player will show, so two
-/// rows' worth of characters is what one cue may carry before it is broken.
+/// P.policy.subtitleRowChars (§10: 42): characters per row; a cue carries two rows.
 pub const ROW_CHARS: usize = 42;
 
-/// P.policy.subtitleMaxSeconds (§10: 6): the longest a cue stays up, however little was said on it. A player
-/// wraps what it is given at its own font size, so a cue longer than this is one nobody finishes reading.
+/// P.policy.subtitleMaxSeconds (§10: 6): the longest a cue stays up.
 pub const MAX_SECONDS: f64 = 6.0;
 
-/// P.policy.subtitleHoldSeconds (§10: 1.2): a gap shorter than this between two cues is not a blank screen —
-/// the caption already up is held across it, which is what an editor would do by hand.
+/// P.policy.subtitleHoldSeconds (§10: 1.2): a shorter gap between cues holds the caption across it.
 pub const HOLD_SECONDS: f64 = 1.2;
 
-/// P.policy.subtitleMinSeconds (§10: 0.8): the shortest a cue may be on screen. Under this a reader sees a
-/// flash rather than words, so its text is folded into the cue that follows instead.
+/// P.policy.subtitleMinSeconds (§10: 0.8): a shorter cue's text folds into the one that follows.
 pub const MIN_SECONDS: f64 = 0.8;
-
-// ---- S1: the cues one clip contributes -------------------------------------------
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Word {
@@ -37,8 +27,7 @@ pub struct Word {
     pub e: f64,
 }
 
-/// One caption: the seconds it is up (recording-relative until [`on_clock`] moves them), its text with the
-/// rows joined by `\n`, and the placement the line asked for (`""` = the bottom).
+/// Seconds recording-relative until [`on_clock`] moves them; rows joined by `\n`; `pos` `""` is the bottom.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cue {
     pub s: f64,
@@ -47,16 +36,14 @@ pub struct Cue {
     pub pos: String,
 }
 
-/// What the clip is, which decides whether it contributes cues at all when nobody wrote a line over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// Footage: its own speech is worth reading.
     Footage,
     Insert,
     NoVideo,
 }
 
-/// S1: the cues a clip contributes — its narration lines if it has any, else (footage only) its own speech.
+/// S1: its narration lines if it has any, else (footage only) its own speech.
 pub fn cues(source: Source, lines: &[Entry], words: &[Word], rate: f64) -> Vec<Cue> {
     let spoken: Vec<Cue> = lines
         .iter()
@@ -103,11 +90,9 @@ fn group(words: &[Word]) -> Vec<Cue> {
     for word in words {
         if !current.is_empty() {
             let last = current[current.len() - 1];
-            // Two rows hold 84 characters of text; the count this adds a joining space to is the one §10's
-            // row describes, so 84 fits and 85 closes the cue.
+            // 84 characters fit two rows; 85 closes the cue.
             let long = chars + word.text.chars().count() > 2 * ROW_CHARS;
-            // Measured to where this word would END: a cue may be up for six seconds, never six plus one
-            // more word's length.
+            // Measured to where this word would end: six seconds, never six plus one more word.
             let over = word.e - current[0].s > MAX_SECONDS;
             if word.s - last.e >= SUBBREAK_SECONDS || long || over {
                 flush(&mut out, &mut current, &mut chars);
@@ -156,10 +141,6 @@ pub fn extend_previous(cues: &mut Vec<Cue>) {
     *cues = kept;
 }
 
-// ---- S2: the produced clock -------------------------------------------------------
-
-/// One cue onto the video's timeline: the clip's start plus each second shrunk by the clip's rate. A clip's cues
-/// arrive relative to the clip.
 pub fn cue_on_clock(cue: &Cue, produced_start: f64, rate: f64) -> Cue {
     Cue {
         s: produced_start + narration::output_seconds(cue.s, rate),
@@ -191,7 +172,6 @@ pub fn tidy(cues: &[Cue]) -> Vec<Cue> {
         }
         out.push(cue);
     }
-    // The last cue has nothing after it to hold against, so it is given the time a reader needs.
     if let Some(last) = out.last_mut() {
         if last.e - last.s < MIN_SECONDS {
             last.e = last.s + MIN_SECONDS;
@@ -225,9 +205,7 @@ pub fn wrap(text: &str) -> String {
         rows.push(current);
     }
     if rows.len() > 2 {
-        // The greedy pass needed three rows or more, so two of the width cannot hold this text. Balance it
-        // over two instead — split at the space nearest the middle, every break still a word boundary. (A
-        // cue whose own words fit two rows never gets here, so no row that could have been 42 wide is longer.)
+        // Three rows or more: balance over two, split at the space nearest the middle.
         let joined = words.join(" ");
         let half = joined.chars().count() / 2;
         let head: String = joined.chars().take(half).collect();
@@ -247,11 +225,7 @@ pub fn placement(pos: &str) -> Option<&'static str> {
     }
 }
 
-/// S2/S9: the cue sheet in SubRip. The timecode is [`transcribe`]'s — one formatter for every `.srt` the app
-/// writes rather than one per module.
-/// The cues moved from the clock the plan worked out onto the one the join really made. A clip's picture ends on a whole
-/// frame, so it runs a little past its planned length and the join starts the next clip after it; over a hundred clips that
-/// is seconds. `planned` is each clip's (start, length), `actual` each encoded file's length; a list that does not match leaves the cues alone.
+/// Cues moved onto the clock the join really made (frame-rounded clips drift); a mismatched list leaves them.
 pub fn onto_measured(cues: &[Cue], planned: &[(f64, f64)], actual: &[f64]) -> Vec<Cue> {
     if planned.is_empty() || planned.len() != actual.len() {
         return cues.to_vec();
@@ -278,8 +252,7 @@ pub fn onto_measured(cues: &[Cue], planned: &[(f64, f64)], actual: &[f64]) -> Ve
         .collect()
 }
 
-/// [`srt_text`] read back: each block's two timecodes and its text (its rows joined by a line break, kept as written),
-/// a leading `{\an8}`/`{\an5}` read as the placement it writes. A block that does not read is skipped.
+/// [`srt_text`] read back; a leading `{\an8}`/`{\an5}` is the placement, and a block that does not read is skipped.
 pub fn parse_srt(text: &str) -> Vec<Cue> {
     let stamp = |field: &str| -> Option<f64> {
         let (clock, millis) = field.trim().split_once(',')?;
@@ -337,8 +310,7 @@ pub fn srt_text(cues: &[Cue]) -> String {
     out
 }
 
-/// The same cues as WebVTT — the format a browser reads and the only one it will show beside a `<video>`,
-/// which is why §1 writes it on every render. Its timecode separates milliseconds with a dot.
+/// WebVTT, the one format a browser shows beside a `<video>` (§1 writes it every render).
 pub fn vtt_text(cues: &[Cue]) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for cue in cues {
@@ -352,7 +324,6 @@ pub fn vtt_text(cues: &[Cue]) -> String {
     out
 }
 
-/// A cue's text line: the placement tag when it has one, then the wrapped words.
 fn cue_line(cue: &Cue) -> String {
     match placement(&cue.pos) {
         Some(tag) => format!("{tag}{}", wrap(&cue.text)),
@@ -364,12 +335,9 @@ fn vtt_timecode(secs: f64) -> String {
     transcribe::timecode(secs).replace(',', ".")
 }
 
-// ---- S3: translation, one batch of numbered lines at a time -----------------------
-
 pub const BATCH: usize = 150;
 
-/// S3: the cues split into requests of [`BATCH`] lines, half-open `[first, last)` ranges numbered from 1 — so
-/// `(0, 150)` holds lines 1 to 150. Empty input costs no request.
+/// S3: half-open `[first, last)` ranges numbered from 1, so `(0, 150)` holds lines 1 to 150.
 pub fn batches(count: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut first = 0;
@@ -381,8 +349,7 @@ pub fn batches(count: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// S3's message, §F5.4's sentence verbatim. The numbered lines follow the colon: the numbers are the whole
-/// contract, which is why they are the track's own numbers rather than 1..n of what was sent.
+/// S3's sentence verbatim; the lines carry the track's own numbers, the whole contract.
 pub fn message(n: usize, language: &str) -> String {
     format!("TRANSLATE THESE {n} LINES INTO {language}. Answer with {n} lines, numbered as they are here:")
 }
@@ -401,14 +368,12 @@ pub fn numbered(original: &[(usize, String)]) -> String {
         .join("\n")
 }
 
-/// What goes into the message for one cue: its text with the row breaks folded, and **no placement tag**.
 pub fn sent_text(cue: &Cue) -> String {
     sent_line(&cue.text)
 }
 
 fn sent_line(text: &str) -> String {
-    // The row breaks are folded to ` / ` so one cue is one numbered entry, and the tag never travels (see
-    // [`sent_text`]). A tab in somebody's text would end the numbered line early, so it goes too.
+    // One cue is one numbered entry; a tab would end the numbered line early.
     strip_tag(text).replace('\n', " / ").replace('\t', " ")
 }
 
@@ -424,7 +389,6 @@ pub struct Batch {
 }
 
 impl Batch {
-    /// The batch for one `[first, last)` range of the track.
     pub fn new(range: (usize, usize)) -> Self {
         Batch {
             first: range.0,
@@ -433,8 +397,7 @@ impl Batch {
         }
     }
 
-    /// §3.10's `translate_line(n, text)`: ok with the line as it will sit in its cue, or an error naming what
-    /// was wrong — a number this batch never asked for (the caller keeps that line's original), or no text.
+    /// §3.10: an error names a number this batch never asked for (the caller keeps that line's original) or no text.
     pub fn translate_line(&mut self, n: usize, text: &str) -> Result<(), String> {
         if n < self.first + 1 || n > self.last {
             return Err(format!("no such line number in this batch: {n}"));
@@ -446,14 +409,12 @@ impl Batch {
         Ok(())
     }
 
-    /// §3.10's `finish`: the numbers still without an answer, in order.
     pub fn missing(&self) -> Vec<usize> {
         (self.first + 1..=self.last)
             .filter(|n| !self.got.contains_key(n))
             .collect()
     }
 
-    /// Whether every line of this batch came back — the only answer worth caching ([`cached`]).
     pub fn complete(&self) -> bool {
         self.missing().is_empty()
     }
@@ -473,13 +434,11 @@ impl Batch {
         )
     }
 
-    /// What this batch has collected, for [`merge`].
     pub fn answers(&self) -> &BTreeMap<usize, String> {
         &self.got
     }
 }
 
-/// One language's finished track: the lines in order, which numbers never arrived, and what to say about it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Merge {
     pub lines: Vec<String>,
@@ -516,8 +475,7 @@ pub fn left_in_the_original(language: &str, numbers: &[usize]) -> String {
     )
 }
 
-/// §08 §6's re-ask line: `>>> subtitles: <lang> came back missing line 7, 64, 92 -- asking again for N
-/// line(s)`. Said BEFORE the second call, so a slow second round is explained while it is running rather than after.
+/// §08 §6's re-ask line, said before the second call so a slow round is explained while it runs.
 pub fn came_back_missing(language: &str, numbers: &[usize]) -> String {
     format!(
         ">>> subtitles: {language} came back missing line {} -- asking again for {} line(s)",
@@ -526,15 +484,12 @@ pub fn came_back_missing(language: &str, numbers: &[usize]) -> String {
     )
 }
 
-/// §08 §6's cache line, said when a complete cached track answered instead of the model: the person learns the
-/// minute they expected to wait did not happen, and why.
 pub fn from_cache_log(language: &str) -> String {
     format!(
         ">>> subtitles: {language} came from the cache -- the same lines were translated before"
     )
 }
 
-/// A list of line numbers as §6 writes them inside parentheses: `line 7, 92`.
 fn numbered_inline(numbers: &[usize]) -> String {
     numbers
         .iter()
@@ -543,8 +498,7 @@ fn numbered_inline(numbers: &[usize]) -> String {
         .join(", ")
 }
 
-/// S3 (`cached only when complete`): a partial answer cached is a partial answer forever — the next run sees
-/// a cache hit and never asks for the line that went missing. Only a full batch earns a place in `cache/llm`.
+/// S3: a partial answer cached would be a hit forever, never asking for the missing line again.
 pub fn cached(complete: bool) -> bool {
     complete
 }
@@ -562,10 +516,7 @@ pub fn track_languages(session: &str, ticked: &[String]) -> Vec<String> {
     out
 }
 
-// ---- §3.10's two must-fix behaviours ---------------------------------------------
-
-/// A leading placement tag, as the model may hand one back: `{\an8}` or `{\an5}`, with or without braces left
-/// on. Only a leading one — a brace in somebody's sentence is their punctuation.
+/// A leading `{\an8}`/`{\an5}`, braces or not; a brace later in the sentence is punctuation.
 fn strip_tag(text: &str) -> String {
     let trimmed = text.trim_start();
     for tag in [r"{\an8}", r"{\an5}"] {
@@ -578,8 +529,7 @@ fn strip_tag(text: &str) -> String {
 
 pub fn keep_placement(original: &Cue, translated: &str) -> (String, bool) {
     let carried = translated.trim_start() != strip_tag(translated).trim_start();
-    // Peel until nothing more comes off: one pass left ` {\an8}` standing inside the caption, because the
-    // space hid the tag from `strip_tag` and the app then put ITS tag in front of both.
+    // Peel until nothing more comes off: a space can hide a second tag behind the first.
     let mut rest = strip_tag(translated);
     loop {
         let trimmed = rest.trim_start();

@@ -1,6 +1,5 @@
-//! §03 §2: the run bar's ▶ runs the step; it plays no video. At rest it wears a play with a cog (the app's own symbolic
-//! icon, found by name once the window put its icon folder on the display's search path), not the plain play the
-//! picture's transport wears.
+//! §03 §2: the run bar's ▶ runs the step and plays no video: at rest it wears the app's play-with-cog icon, not
+//! the transport's plain play.
 
 use adw::prelude::*;
 use naivepost::ui;

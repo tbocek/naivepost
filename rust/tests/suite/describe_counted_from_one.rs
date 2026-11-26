@@ -1,4 +1,4 @@
-//! F1.7 (new): an answer that numbers its frames from zero is read as the request numbered them, from one.
+//! F1.7: an answer that numbers its frames from zero is read as the request numbered them, from one.
 
 use naivepost::describe;
 use serde_json::json;

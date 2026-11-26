@@ -1,12 +1,6 @@
-//! §06-effects F3.4 S5, F3.5 and F3.8 S3 by real input (2026-11-19): a caption's and a drawing's box are drawn,
-//! moved and sized on the preview exactly as a zoom's is ([`super::f3_1_zoom_box_by_real_input`]): the pointer is
-//! measured on the PICTURE, past the letterbox bars and at its displayed scale, and the box is kept inside it. The
-//! first build measured both against a pinned 240 x 135 frame at the panel's corner, so on a real 650 px preview a
-//! box landed far from the hand (and a press on a placed box missed it).
-//!
-//! Through xdotool on a preview with letterbox bars, for each kind: the drawn box is the rectangle drawn; with the
-//! form open a move and an edge drag land through the form's door (the form holds the new box, one ↶ takes the
-//! whole visit back); a box pushed past the picture stays inside it; with no form open each gesture is its own ↶.
+//! §06-effects F3.4 S5, F3.5 and F3.8 S3 by real input: a caption's and a drawing's box are drawn, moved and sized on
+//! a letterboxed preview as a zoom's is ([`super::f3_1_zoom_box_by_real_input`]), measured on the picture and kept
+//! inside it; with the form open gestures land through its door, one ↶ taking the visit back.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -87,7 +81,6 @@ fn boxed(fx: &Fx) -> Box_ {
     }
 }
 
-/// Within two pointer px of the picture.
 fn near(what: &str, got: f64, want: f64, size: f64) {
     assert!(
         (got - want).abs() <= 2.0 / size,
@@ -112,7 +105,6 @@ fn inside(what: &str, b: Box_) {
     );
 }
 
-/// The open form's box: the form is the door a gesture with it open lands through.
 fn form_box(kind: &str) -> Option<Box_> {
     match kind {
         "text" => ui::text_form_open().map(|form| form.on),
@@ -126,7 +118,6 @@ fn geometry(window: &adw::ApplicationWindow) -> ((f64, f64), (f64, f64)) {
     (origin, size)
 }
 
-/// Draw, move, size, push and undo one kind's box on the preview, by real input.
 fn one_kind(
     window: &adw::ApplicationWindow,
     preview: &gtk4::Widget,
@@ -158,7 +149,7 @@ fn one_kind(
     );
     let at = |x: f64, y: f64| (ox + x * fit.0, oy + y * fit.1);
 
-    // --- the drawn box is the rectangle drawn (lines kept clear of the snap lines) --------------------------
+    // The drawn box is the rectangle drawn (lines kept clear of the snap lines).
     real_drag(preview, at(0.15, 0.2), at(0.45, 0.5), 1);
     common::settle();
     if kind == "text" {
@@ -186,7 +177,7 @@ fn one_kind(
     let ((ox, oy), fit) = geometry(window);
     let at = |x: f64, y: f64| (ox + x * fit.0, oy + y * fit.1);
 
-    // --- with the form open: the interior slides it, through the form ---------------------------------------
+    // With the form open the interior slides it, through the form.
     real_drag(
         preview,
         at(drawn.cx, drawn.cy),
@@ -208,7 +199,7 @@ fn one_kind(
         "{kind}: the form holds the moved box"
     );
 
-    // --- the right edge travels as far as the hand; the left stays ------------------------------------------
+    // The right edge travels as far as the hand; the left stays.
     let right = (moved.cx + moved.wf / 2.0) * fit.0 - 2.0;
     real_drag(
         preview,
@@ -233,7 +224,7 @@ fn one_kind(
         "{kind}: the form holds the sized box"
     );
 
-    // --- pushed past the picture's corner, it stays inside -------------------------------------------------
+    // Pushed past the picture's corner, it stays inside.
     let panel = (f64::from(preview.width()), f64::from(preview.height()));
     real_drag(
         preview,
@@ -263,7 +254,6 @@ fn one_kind(
         "{kind}: the form holds the pushed box"
     );
 
-    // ONE ↶ takes the whole visit back: the new box and every gesture on it.
     ui::press_undo(window);
     common::settle();
     assert!(
@@ -271,7 +261,7 @@ fn one_kind(
         "{kind}: one ↶ took the visit back"
     );
 
-    // --- with no form open, each gesture is its own ↶ --------------------------------------------------------
+    // With no form open, each gesture is its own ↶.
     ui::line_step_button(window, "redo-button")
         .expect("the Cut page has ↷ Redo")
         .emit_clicked();

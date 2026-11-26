@@ -1,5 +1,5 @@
-//! F2.1 tick: while ▶ runs the line follows the player ten times a second (S4), every second plays cuts and all, a reached folded seam opens, and at a recording's end the line walks on (S3).
-//! Rules stay in [`crate::preview`] (`play_advance`, `walk_on`, `walk_fold`); this only sequences them through the public `ui::` doors.
+//! F2.1 tick: while ▶ runs the line follows the player (S4), plays cuts and all, opens a reached folded seam, and
+//! walks on at a recording's end (S3). The rules stay in [`crate::preview`]; this only sequences them.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use crate::preview::{self, TICK_MS};
 use crate::ui::window::{find_status, log_line};
 use crate::ui::{cut_folds, cut_record_play, window as ui};
 
-/// What the loop needs from the page; mirrors [`crate::cut_play_leg::CutPreviewPage`] so a test table can drive it.
+/// Mirrors [`crate::cut_play_leg::CutPreviewPage`] so a test table can drive it.
 pub trait RecordingPreviewPage {
     fn is_recording_playing(&self) -> bool;
     fn playhead(&self) -> Option<f64>;
@@ -21,36 +21,34 @@ pub trait RecordingPreviewPage {
     fn cut(&self) -> Cut;
     fn unfold_at(&self, at: f64) -> Option<String>;
     fn say(&self, line: &str);
-    /// F2.5: the second reached is heard as the render hears it: its scene's mute and the effects' gain. The
-    /// default hears nothing.
+    /// F2.5: the second reached is heard as the render hears it (its scene's mute, the effects' gain).
     fn hear(&self, _at: f64) {}
-    /// Where the player stands as a session second, when it can say (S4). `None` advances the line by the tick.
+    /// As a session second (S4); `None` advances the line by the tick.
     fn player_second(&self) -> Option<f64> {
         None
     }
 }
 
-/// One tick's work in inventory §D's `followPlayback` order: walk-on, position, fold. Returns what to say, if anything. `runs` are [`crate::timeline::filmed_runs`].
+/// Inventory §D's `followPlayback` order: walk-on, position, fold. `runs` are [`crate::timeline::filmed_runs`].
 pub fn step(
     page: &dyn RecordingPreviewPage,
     runs: &[(f64, f64)],
     elapsed_secs: f64,
 ) -> Option<String> {
     let from = page.playhead()?;
-    // F2.12 S7: a spliced card holds the footage on the wall clock, so the tick asks `cut_card_preview` how far this second may move (0 while one is up). Asked BEFORE the advance.
+    // F2.12 S7: a spliced card holds the footage on the wall clock (0 while one is up); asked before the advance.
     if let Some(held) = crate::ui::card_tick(&page.cut(), from, elapsed_secs, 1.0) {
         if held.advance == 0.0 {
             return held.status;
         }
     }
-    // S3: the advance never skips cuts. One tick at the FLAT rate of the second the line left (§06 §2), so a hand-drawn ×2 moves twice as far.
+    // S3: never skips cuts. At the flat rate of the second the line left (§06 §2): a hand-drawn ×2 moves twice as far.
     let mut at = page
         .player_second()
         .unwrap_or_else(|| crate::cut_speed_play::advance(&page.cut().fx, from, elapsed_secs));
-    // S3: at a recording's end the line walks on; a camera still rolling keeps the line and the player re-cues.
     at = preview::walk_on(runs, at).unwrap_or(at);
     page.set_playhead(at);
-    // F2.5: the sound follows the line, once per tick, after the advance so it is the second reached that is heard.
+    // F2.5: after the advance, so the second reached is the one heard.
     page.hear(at);
     let player = preview::Player {
         transport: crate::run::Transport {
@@ -71,18 +69,15 @@ pub fn step(
     None
 }
 
-/// Start the recording preview's own tick once per window, on the same [`TICK_MS`] cadence as ▶✂'s loop; each stands down when the other's preview shows.
-/// Between ticks the clock face is smoothed with [`preview::live_clock`] (S4).
+/// Once per window, on ▶✂'s [`TICK_MS`] cadence; each stands down when the other's preview shows.
 pub fn start(window: Rc<adw::ApplicationWindow>) {
     let page = Rc::new(WindowPage(window));
     let last = Rc::new(RefCell::new(Instant::now()));
     glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
-        // A closed window's tick ends: Open and New build a new window with a tick of its own.
         if !crate::ui::window::window_alive(&page.0) {
             return glib::ControlFlow::Break;
         }
-        // ▶ plays everything, cuts and all: no stretch end ▶✂ set may silence it, also when ▶ took over mid-play
-        // without a new cue (F2.1 S1). First rewrite: the dropped stretches played silent after a ▶✂.
+        // ▶ plays everything, also when it took over mid-play without a new cue (F2.1 S1).
         if !ui::preview_player().cut_only {
             cut_record_play::silence_after(None, true);
         }
@@ -97,7 +92,6 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
             page.say(&line);
             log_line(&format!(">>> {line}"));
         }
-        // The built-in player ran out of its file and nothing took over: pause there.
         if crate::play_built_in::ended() {
             play_back::halt();
             ui::publish_preview_transport(crate::run::Transport {
@@ -120,7 +114,6 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
     });
 }
 
-/// The status line while ▶ runs: the session clock's face.
 pub fn clock_note(clock: f64) -> String {
     format!(
         ">>> preview: {} \u{b7} the red line, session time \u{b7} the recording, cuts and all",
@@ -132,7 +125,6 @@ struct WindowPage(Rc<adw::ApplicationWindow>);
 
 impl RecordingPreviewPage for WindowPage {
     fn is_recording_playing(&self) -> bool {
-        // S4: the line follows the player; a failed cue moves no line.
         play_back::running() && {
             let player = ui::preview_player();
             player.transport.playing && !player.cut_only && !player.reviewing
@@ -161,7 +153,7 @@ impl RecordingPreviewPage for WindowPage {
         }
     }
     fn hear(&self, at: f64) {
-        // Muted by property, never by stopping the stream (F2.5): a silenced scene is the player at 0.
+        // Muted by property, never by stopping the stream (F2.5).
         let cut = self.cut();
         let mix = ui::apply_mix(&cut.segs, &cut.fx, at);
         play_back::set_volume(if mix.footage_muted { 0.0 } else { mix.gain });

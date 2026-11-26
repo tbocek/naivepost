@@ -1,6 +1,5 @@
-//! §05 F2.11 S1: a fold hides only what the cut dropped. An edit that gives the folded seconds back (✚ Add over
-//! the hole here; a trim, a paste and ⟲ Revert take the same door) leaves no fold over kept footage, which would
-//! sit at zero width with no badge to open it. First rewrite: only ↶ and ↷ re-synced the folds.
+//! §05 F2.11 S1: an edit that gives folded seconds back (✚ Add over the hole, a trim, a paste, ⟲ Revert) leaves no
+//! fold over kept footage.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

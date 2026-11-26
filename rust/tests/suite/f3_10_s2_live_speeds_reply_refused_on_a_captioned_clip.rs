@@ -10,13 +10,12 @@ use naivepost::cut_speed_pass::Call;
 use naivepost::speeds_ask;
 use serde_json::json;
 
-/// Which clips carry a caption: clip 3, with its one caption — `N caption(s) -- runs at 1`, spelled as
-/// §F3.10 spells it.
+/// Clip 3 carries one caption.
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
 }
 
-/// The batch the Cut page hands the pass: three 20 s clips at their session seconds, one caption on clip 3.
+/// Three 20 s clips at their session seconds, one caption on clip 3.
 fn captioned_batch() -> naivepost::tools::clips::Clips {
     let mut batch =
         naivepost::tools::clips::Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)]);
@@ -24,8 +23,7 @@ fn captioned_batch() -> naivepost::tools::clips::Clips {
     batch
 }
 
-/// A real server answers a tool conversation with a whole envelope whose `message` carries the call rather
-/// than prose, so that is the shape this reply has.
+/// The chat envelope a real server answers a tool conversation with, its `message` carrying the call.
 fn tool_answer(clip: u32, rate: f64) -> String {
     json!({
         "choices": [{"message": {"content": null, "tool_calls": [{
@@ -37,14 +35,11 @@ fn tool_answer(clip: u32, rate: f64) -> String {
     .to_string()
 }
 
-/// S2: the refusal reaches the caller. A model that offers `set_clip_speed` over a captioned clip is answered
-/// by the tool's own sentence, not by a silent drop, and the rate that could not be refused is untouched.
+/// S2: the tool's own sentence answers a `set_clip_speed` over a captioned clip, not a silent drop.
 #[test]
 fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     let fixture = fixture("s2-refused");
-    // A tool call is the shape a tool conversation answers with, so this is the reply a live model sends. It
-    // goes in the envelope a server frames it with — a bare `{"tool_calls":…}` is not a chat reply, and §1
-    // reads only `choices[0].message.tool_calls`.
+    // §1 reads only `choices[0].message.tool_calls`, so the call goes in a server's envelope.
     let llm = FakeLlm::start(vec![tool_answer(3, 2.0)]);
     point_at(&llm.url());
 
@@ -59,15 +54,13 @@ fn f3_10_s2_live_speeds_reply_refused_on_a_captioned_clip_is_said() {
     );
     let seen_reply = llm.next_seen().reply;
     assert!(!asked.failed, "the ask was answered: {:?}", asked.reason);
-    // The ask reports what the model ASKED for: the refusal is the tool's judgement, made where the captions
-    // are known, so it is `cut_speed_pass::place` that refuses — not a filter that quietly drops the rate.
+    // The ask reports what the model asked for: `cut_speed_pass::place` refuses, not a filter on the wire.
     assert_eq!(
         asked.calls,
         vec![Call { clip: 3, rate: 2.0 }],
         "the ask reports the model's own call -- the server answered {seen_reply}"
     );
 
-    // The batch the Cut page hands the pass: three 20 s clips, one caption on clip 3.
     let batch = captioned_batch();
     let reply = naivepost::cut_speed_pass::place(&batch, &asked.calls);
     assert!(

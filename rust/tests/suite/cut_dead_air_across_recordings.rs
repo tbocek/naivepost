@@ -1,6 +1,5 @@
-//! Review Cut logic #8: dead air is the seconds none of the recordings running then has sound in. A camera that is
-//! quiet while the recorder beside it hears the speaker is not dead air (first rewrite: every recording's silences
-//! were pooled, and the words cut took the speaker's words out with the quiet camera's silence).
+//! Review Cut logic #8: dead air is the seconds none of the running recordings has sound in; a quiet camera beside a
+//! recorder hearing the speaker is not dead air.
 
 use naivepost::project::{Project, Source};
 use naivepost::wave::Wave;

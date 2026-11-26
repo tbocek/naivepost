@@ -1,13 +1,5 @@
-//! F3.8 S5 (`Forms are live`): the one door every effect form writes through. There is no Apply: each answer —
-//! an entry after its pause, a toggle, a dropdown or a step at once — lands in the cut. A form opened on a placed
-//! effect rewrites THAT record in place; a form opened for a new one creates the record on its first valid answer
-//! and rewrites it from then on. The first write of a visit takes one Undo step through [`record_edit`]; every
-//! later one rides on that step through [`amend_edit`] (the band drag's write-without-push), so one ↶ takes the
-//! whole edit back. A refused answer writes nothing and says why inside the form, where the footer note stood.
-//!
-//! F2.12 S5 (2026-11-19): the Insert form writes through this door too. Its record is not one effect but whatever
-//! its mode makes — a spliced card, pieces laid over the footage, a lane, an \u{25a8} Image overlay — so its answers
-//! land the whole cut through [`land_placed`], with the same one-step-per-visit rule.
+//! F3.8 S5 `Forms are live`: the one door every effect form (and the F2.12 S5 Insert form) writes through. A
+//! visit's first write takes one Undo step ([`record_edit`]); later ones amend it ([`amend_edit`]).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -19,26 +11,19 @@ use crate::fx_band;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// What the open form writes into.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Target {
-    /// The form's kind as its widgets are named (`volume`, `audioshift`, …): an answer from another form's
-    /// widgets never lands here.
+    /// The form's kind as its widgets are named (`volume`, `audioshift`, …).
     pub kind: String,
-    /// Where the record sat when it was last seen; a hint only, the record itself is what is looked for.
+    /// A hint only: the record itself is what is looked for.
     pub index: Option<usize>,
-    /// The record as it stands in the cut: the one the form was opened on, then what the latest answer wrote.
     /// `None` for a new effect before its first valid answer.
     pub record: Option<cut::Fx>,
-    /// The whole cut as this visit's latest write left it. While the page still shows exactly that, a further
-    /// answer rides on the visit's Undo step; once anything else changed it (↶, a drag, a cut) the next answer
-    /// takes a step of its own, so no write ever folds into a step that is not this form's.
+    /// The cut as this visit last wrote it; once anything else changed the page, the next answer takes its own step.
     pub written: Option<cut::Cut>,
-    /// The Insert form's record (F2.12 S5): where its file stands — segments, a lane or an overlay. `None` for an
-    /// effect form, and for an insert none of whose answers has landed yet.
+    /// The Insert form's record (F2.12 S5); `None` for an effect form or before an insert's first answer lands.
     pub placed: Option<cut_insert::Placement>,
-    /// The Insert form's cut without its record, as the visit's latest write found it: while the page still shows
-    /// `written`, the next answer is placed into this rather than into a cut the record was taken out of again.
+    /// The Insert form's cut without its record, which the next answer is placed into.
     pub base: Option<cut::Cut>,
 }
 
@@ -50,7 +35,6 @@ fn set(target: Option<Target>) {
     );
 }
 
-/// The open form's target, if an effect form is open. What a widget test reads.
 pub fn target() -> Option<Target> {
     CUT_PAGE.with(
         |CutPage {
@@ -59,13 +43,8 @@ pub fn target() -> Option<Target> {
     )
 }
 
-/// A form of `kind` was drawn in `window`: it writes a NEW record until [`aim_at`] says otherwise. The visit's Undo
-/// entry is not spent yet. One form at a time: an Insert form left standing goes, or its widgets would stay on screen
-/// with nothing behind them (its answers land through this target, which is the new form's now).
-///
-/// An effect form of another kind goes too (first rewrite: it stayed on screen, and everything typed into it after
-/// was lost without a word, as its answers looked for a target that was no longer its own). What it still had inside
-/// its typing pause lands first, while the target is still that form's.
+/// A NEW record until [`aim_at`] says otherwise. One form at a time: any other open form goes, its pending
+/// typing landing first while the target is still its own.
 pub(crate) fn begin(window: &adw::ApplicationWindow, kind: &str) {
     if target().is_some_and(|target| target.kind != kind) {
         flush(window);
@@ -85,7 +64,6 @@ pub(crate) fn begin(window: &adw::ApplicationWindow, kind: &str) {
     );
 }
 
-/// The form just drawn was opened on the placed record at `index`: its answers rewrite that record in place.
 pub(crate) fn aim_at(index: usize, record: &cut::Fx) {
     CUT_PAGE.with(
         |CutPage {
@@ -99,8 +77,6 @@ pub(crate) fn aim_at(index: usize, record: &cut::Fx) {
     );
 }
 
-/// The Insert form just drawn was opened on the insert placed at `placed` (a click on its plate, ✎ Edit): its
-/// answers take that one out and land in its place.
 pub(crate) fn aim_at_placed(placed: cut_insert::Placement) {
     CUT_PAGE.with(
         |CutPage {
@@ -113,11 +89,9 @@ pub(crate) fn aim_at_placed(placed: cut_insert::Placement) {
     );
 }
 
-/// The Insert form's kind, as its widgets are named (`insert-form-footer`, `insert-field-*`).
 pub const INSERT: &str = "insert";
 
-/// The `kind` form closed: the record stays as last written. Another kind's target is left alone, so a press that
-/// closes a form that was never open cannot cut the open one off from its record. Says whether this visit wrote.
+/// The record stays as last written; another kind's target is left alone. Says whether this visit wrote.
 pub(crate) fn end(kind: &str) -> bool {
     let Some(target) = target().filter(|target| target.kind == kind) else {
         return false;
@@ -126,7 +100,6 @@ pub(crate) fn end(kind: &str) -> bool {
     target.written.is_some()
 }
 
-/// What a form kind is called in a sentence.
 pub fn noun(kind: &str) -> &'static str {
     match kind {
         "zoom" => "zoom",
@@ -141,7 +114,7 @@ pub fn noun(kind: &str) -> &'static str {
     }
 }
 
-/// The sentence a closing form leaves on the status line: ✕ and Esc share it, so the two closes cannot differ.
+/// ✕ and Esc share it, so the two closes cannot differ.
 pub fn closed_words(kind: &str) -> String {
     let noun = noun(kind);
     match target().filter(|target| target.kind == kind) {
@@ -156,15 +129,12 @@ pub fn closed_words(kind: &str) -> String {
 }
 
 thread_local! {
-    /// Set while the open form writes its own answer, so [`follow`] does not take that write for another hand's.
+    /// Set while the open form writes its own answer, so [`follow`] does not take it for another hand's.
     static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// F3.8 S5: an edit that did not come from the open form (a drag or a nudge of the bar, a trim that slid it, ⌦ on
-/// it) moved the form's record from `before` to `after`. The form follows it: re-drawn on the record where it now
-/// stands, so its fields say the new start and length, or closed when the record is gone. First rewrite: the form
-/// kept the old record, so its next answer found nothing at the old start and added a second copy there, or brought
-/// a removed effect back.
+/// F3.8 S5: an edit from elsewhere (drag, nudge, trim, ⌦) moved the form's record; the form re-draws on it, or
+/// closes when it is gone, so its next answer cannot write a second copy.
 pub(crate) fn follow(window: &adw::ApplicationWindow, before: &cut::Cut, after: &cut::Cut) {
     if WRITING.with(std::cell::Cell::get) {
         return;
@@ -198,8 +168,7 @@ pub(crate) fn follow(window: &adw::ApplicationWindow, before: &cut::Cut, after: 
     }
 }
 
-/// Where the target's record is in `fx` now, and whether it is there unchanged: the remembered index first, then
-/// the same record anywhere, then a record of its kind at its start (moved by a drag or taken back by ↶).
+/// The remembered index first, then the same record anywhere, then one of its kind at its start.
 fn locate(fx: &[cut::Fx], target: &Target) -> Option<usize> {
     let record = target.record.as_ref()?;
     if let Some(index) = target.index.filter(|&i| fx.get(i) == Some(record)) {
@@ -211,16 +180,12 @@ fn locate(fx: &[cut::Fx], target: &Target) -> Option<usize> {
     effect_rules::find_by_value(fx, &record.kind, record.t)
 }
 
-/// Whether an answer from `window`'s form may land: only the app's newest window owns the cut a form writes into.
-/// An answer still inside its typing pause when Open or New built another window lands nothing (first rewrite: it
-/// landed in the new window's cut, through a target the new window's own form had not set yet, and the new form's
-/// first answer then added a second copy).
+/// Only the app's newest window owns the cut a form writes into; a late answer from an older window lands nothing.
 fn answers_here(window: &adw::ApplicationWindow) -> bool {
     crate::ui::window_policy::built_window().is_none_or(|newest| &newest == window)
 }
 
-/// Land one valid answer of the `kind` form: `effect` replaces the target's record, or is added when the form has
-/// none yet. `said` goes on the status line. Returns `false` when no form of that kind is open.
+/// `effect` replaces the target's record, or is added when there is none yet. `false` when no such form is open.
 pub(crate) fn land(
     window: &adw::ApplicationWindow,
     kind: &str,
@@ -236,7 +201,7 @@ pub(crate) fn land(
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     let index = match locate(&cut_.fx, &target) {
         Some(index) if cut_.fx[index] == effect => {
-            // The answer is what the record already says: nothing to write, and the Undo entry stays unspent.
+            // Unchanged: nothing to write, the Undo entry stays unspent.
             show_note(window, kind);
             say(window, said);
             return true;
@@ -250,7 +215,7 @@ pub(crate) fn land(
             cut_.fx.len() - 1
         }
     };
-    // A record in hand is found by kind and start; keep the hand on it when an answer moves its start.
+    // A held record is found by kind and start; keep the hand on it when an answer moves its start.
     if let (Some(held), Some(before)) = (crate::ui::cut_hand::held_effect(), &target.record) {
         if held.kind == before.kind && held.t == before.t {
             crate::ui::set_held_effect(Some(effect.clone()));
@@ -262,10 +227,8 @@ pub(crate) fn land(
     true
 }
 
-/// F2.12 S5 (2026-11-19): land one valid answer of the Insert form, whose record is whatever its mode makes. `next`
-/// is the cut with the answer placed, `base` the same cut without it (what the visit's next answer is placed into
-/// while the page still shows this write) and `placed` where the record now stands. The Undo rule is [`land`]'s: the
-/// visit's first write takes ONE step, every later one rides on it. Returns `false` when no form of `kind` is open.
+/// F2.12 S5: an Insert answer. `base` is `next` without it (what the next answer is placed into); the Undo rule
+/// is [`land`]'s. `false` when no form of `kind` is open.
 pub(crate) fn land_placed(
     window: &adw::ApplicationWindow,
     kind: &str,
@@ -283,7 +246,7 @@ pub(crate) fn land_placed(
     target.base = Some(base);
     target.placed = Some(placed);
     if &crate::ui::window_preview::newest_review_cut() == next {
-        // The answer is what the cut already says: nothing to write, and the Undo entry stays unspent.
+        // Unchanged: nothing to write, the Undo entry stays unspent.
         set(Some(target));
         show_note(window, kind);
         say(window, said);
@@ -293,13 +256,10 @@ pub(crate) fn land_placed(
     true
 }
 
-/// The write both landings share: one Undo step for the visit's first write (or the first after something else
-/// moved the cut), an amend of it for every later one; then the page shows it and the note comes back.
 fn write(window: &adw::ApplicationWindow, mut target: Target, cut_: &cut::Cut, said: &str) {
     let ours = target.written.as_ref() == Some(&crate::ui::window_preview::newest_review_cut());
     if !ours {
-        // Something other than this form moved the cut since its last write (or it never wrote): the step it
-        // spent is not the present one, so this answer takes its own.
+        // Something else moved the cut since this form's last write (or it never wrote): take a step of its own.
         WINDOW_PAGE.with(
             |WindowPage {
                  live_form: cell, ..
@@ -322,16 +282,15 @@ fn write(window: &adw::ApplicationWindow, mut target: Target, cut_: &cut::Cut, s
     show_note(window, &kind);
     say(window, said);
     if pushes {
-        // One line per visit, not one per pause: the log keeps what changed, the status line the latest value.
+        // One line per visit, not per pause.
         crate::ui::window_logs::log_line(said);
     }
 }
 
-/// A refused answer: nothing is written, the reason replaces the footer note inside the form (in the error
-/// colour) and goes on the status line; the form stays open to be corrected.
+/// Nothing is written; the reason replaces the footer note (error colour) and the form stays open.
 pub(crate) fn refuse(window: &adw::ApplicationWindow, kind: &str, reason: &str) {
     if let Some(note) = footer(window, kind) {
-        // Logged once per reason, not once per pause while the same wrong number stands.
+        // Logged once per reason, not once per pause.
         if note.text().as_str() != reason {
             crate::ui::window_logs::log_line(reason);
         }
@@ -342,7 +301,6 @@ pub(crate) fn refuse(window: &adw::ApplicationWindow, kind: &str, reason: &str) 
     say(window, reason);
 }
 
-/// The form's footer: the note while answers land, the refusal while one does not.
 fn footer(window: &adw::ApplicationWindow, kind: &str) -> Option<gtk::Label> {
     let content = window.content()?;
     crate::ui::window::find_widget_by_name(&content, &format!("{kind}-form-footer"))?
@@ -364,14 +322,12 @@ fn say(window: &adw::ApplicationWindow, words: &str) {
     }
 }
 
-/// Is the form's footer showing a refusal right now? What a widget test reads.
 pub fn refusal_shown(window: &adw::ApplicationWindow, kind: &str) -> Option<String> {
     footer(window, kind)
         .filter(|note| note.has_css_class("error"))
         .map(|note| note.text().to_string())
 }
 
-/// Wire a dropdown so a pick lands at once.
 pub(crate) fn on_pick(
     window: &adw::ApplicationWindow,
     drop: &gtk::DropDown,
@@ -383,11 +339,8 @@ pub(crate) fn on_pick(
     });
 }
 
-/// F3.8 S5 (`a play press lands what is pending`): every answer typed into `window`'s open form and still inside
-/// its pause — a field's ([`crate::ui::cut_form_buttons::flush_pending`]) and the stepper's
-/// ([`crate::ui::ms_stepper::flush_under`]) — lands now, through this door, so what plays is what was typed. Every
-/// way playback starts on the Cut page calls it first, and so does ↶ (the pending answer joins the visit's step,
-/// which ↶ then takes back whole). Says whether anything was waiting.
+/// F3.8 S5: land every answer still inside its pause (fields and stepper), so what plays is what was typed;
+/// every play start and ↶ call it first. Says whether anything was waiting.
 pub fn flush(window: &adw::ApplicationWindow) -> bool {
     let fields = crate::ui::cut_form_buttons::flush_pending(window);
     let steppers = window
@@ -396,8 +349,7 @@ pub fn flush(window: &adw::ApplicationWindow) -> bool {
     fields || steppers
 }
 
-/// F3.8 S5: forget every answer of `window`'s forms still inside its pause, so nothing lands after the press that
-/// called it (↷ Redo and ⟲ Revert: an answer landing after either would bring back what they walked away from).
+/// F3.8 S5: forget pending answers, so nothing lands after ↷ Redo or ⟲ Revert.
 pub fn drop_pending(window: &adw::ApplicationWindow) -> bool {
     let fields = crate::ui::cut_form_buttons::drop_pending(window);
     let steppers = window

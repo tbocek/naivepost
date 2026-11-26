@@ -1,6 +1,5 @@
-// §09 §5: "the model called X" names what the model called in THIS reply. With no call in the reply the record holds
-// the request's own tool results, which have no name: 11-news (2026-11-21) logged "speed: the model called  ×10" over
-// an empty answer.
+//! §09 §5: "the model called X" names only what the model called in this reply; an empty answer is said as one,
+//! not as calls with no name.
 
 use naivepost::exchanges::{self, Call, Mode, ToolCall};
 

@@ -1,7 +1,5 @@
-//! §07-narrate#1-screen on a project that already holds a cut and a line: the page opens on THEM. The first port
-//! filled the page's state only from tests and the snapshot bench, so a live window's Narrate page read
-//! "00:00/00:00", offered no voice and said "the playhead is between clips" over a project with a cut; and the
-//! state, one per process, carried the last project's lines into the next one opened.
+//! §07-narrate#1-screen on a project that already holds a cut and a line: the page opens on them, and the next
+//! project opened does not inherit them.
 
 use std::path::{Path, PathBuf};
 
@@ -80,26 +78,22 @@ fn sec_07_narrate_1_screen_the_page_opens_on_the_projects_cut_lines_and_voice() 
             gtk4::INVALID_LIST_POSITION,
             "the picker shows the project's own narrator"
         );
-        // §1 **10**: the take band, where the sample's seconds are picked, shows for the project's own narrator.
-        // With no `voice.txt` the voice is `own`, narrator 1's id; the band asked a copy of the slot rule that did
-        // not know that, found no recording and hid itself.
+        // §1 10: the take band shows for the project's own narrator; with no `voice.txt` the voice is `own`.
         let band =
             common::find_named(&window, "take-band-scroller").expect("the band is on the page");
         assert!(
             band.is_visible(),
             "the take band shows for narrator 1's recording"
         );
-        // §1 **13**: the pitch slider has a track a hand can drag along.
         let pitch = common::find_named(&window, "pitch-slider").expect("the pitch slider");
-        // The widget's whole box (`width()` is its content, inside the scale's own padding).
+        // `width()` is the content inside the scale's padding; the whole box is what a hand drags along.
         let wide = pitch.compute_bounds(&pitch).map_or(0.0, |b| b.width());
         assert!(
             wide >= ui::narrate_pitch::PITCH_SLIDER_MIN_PX as f32,
             "the pitch slider is {wide} px wide, under its {} px floor",
             ui::narrate_pitch::PITCH_SLIDER_MIN_PX
         );
-        // Opening is not a pick: the stored "own" voice IS narrator 1's row, so the picker settling on it must
-        // neither write `voice.txt` nor report a switch nobody made.
+        // Opening is not a pick: settling on the stored voice writes no `voice.txt` and reports no switch.
         let tree = naivepost::layout::Tree::new(&first).unwrap();
         assert!(
             !tree.voice_txt().exists(),

@@ -1,16 +1,14 @@
-//! §05-cut#8 bullet 2 — `each change of the footage's own mute logs one line naming the reason`, and the
-//! stream volume that is reset once at build.
+//! §05-cut#8 bullet 2 — one log line per change of the footage's own mute, and the stream volume reset at build.
 
 use crate::cut_hear;
 use crate::preview;
 
 thread_local! {
-    /// Whether this process has already put the stream volume back to full. `reset_stream_volume` is the rule
-    /// (`Some` the first time, `None` after it); this is the fact it is asked about.
+    /// Whether this process already put the stream volume back to full (`reset_stream_volume` is the rule).
     static STREAM_RESET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Log the ONE line a change of the footage's own mute deserves, or nothing at all when nothing changed.
+/// One line per change of the footage's own mute, or nothing when nothing changed.
 pub fn report_mute_change(
     heard_before: bool,
     heard_now: bool,
@@ -27,42 +25,32 @@ pub fn report_mute_change(
     }
 }
 
-/// Put the stream volume back to full, once per process, through the element this app owns.
+/// Once per process, through the element this app owns.
 pub fn reset_stream_volume_once() {
     if !preview::volume_is_app_owned() {
         return;
     }
     let owed = STREAM_RESET.with(|done| preview::reset_stream_volume(done.get()));
     let Some(gain) = owed else { return };
-    // `RESET_TO` is the same number the rule answers with, so the level written and the level §8 names cannot
-    // drift apart unnoticed.
     debug_assert_eq!(gain, RESET_TO, "the reset writes the level it was told to");
     STREAM_RESET.with(|done| done.set(true));
     crate::ui::cut_cut_play::hand_gain(gain, crate::ui::line_position().t);
 }
 
-/// What the gain a built window carries after the build-time reset — a read for a check, not a door the
-/// program uses: it reads the same player state a press reads, so a test measures the reset rather than this
-/// module's intention.
 pub fn stream_gain_for_test() -> Option<f64> {
     crate::ui::window::preview_player().volume
 }
 
-/// The full level §8 requires the stream volume be put at once: named here so the value the reset writes and
-/// the value `preview::reset_stream_volume` answers with are the same number, read from one place.
+/// The full level §8 requires, read from one place so the reset and `preview::reset_stream_volume` agree.
 pub const RESET_TO: f64 = preview::STREAM_VOLUME;
 
-/// What the mix's footage answer was before this tick, which is the `heard_before` half of
-/// [`report_mute_change`]. Kept here so `apply_mix` stays one line of wiring.
+/// The `heard_before` half of [`report_mute_change`].
 pub fn heard_before() -> bool {
     crate::ui::window::live_player()
         .map(|player| !player.borrow().footage_muted)
         .unwrap_or(true)
 }
 
-/// Whether a card holds the footage at `t` — a read for a check, not a door the program uses: the card
-/// question is `apply_mix`'s own (it mutes for the same reason), and this only lets a test say WHICH reason a
-/// printed line named.
 pub fn card_holds_for_test(
     _window: &adw::ApplicationWindow,
     segs: &[crate::cut::Seg],
@@ -78,8 +66,7 @@ pub fn card_holds_for_test(
     .is_some_and(|hearing| hearing.footage_held)
 }
 
-/// The mix's footage answer as `heard` — the one spelling both halves of [`report_mute_change`] use, so a
-/// `footage_muted` flip cannot be read backwards somewhere later.
+/// The one spelling both halves of [`report_mute_change`] use, so a `footage_muted` flip cannot be read backwards.
 pub fn heard_now(mix: &cut_hear::Mix) -> bool {
     !mix.footage_muted
 }
@@ -105,15 +92,12 @@ pub fn report_sound_clock_change(
     SOUND_CLOCK_NOTICED.with(|seen| seen.set(needs_notice));
 }
 
-/// What this process's last tick was told about the clock — the `had_notice` half of [`report_sound_clock_change`],
-/// kept here so `apply_mix` stays one line of wiring, as [`heard_before`] is for the mute twin.
+/// The `had_notice` half of [`report_sound_clock_change`].
 pub fn sound_clock_noticed() -> bool {
     SOUND_CLOCK_NOTICED.with(|seen| seen.get())
 }
 
-/// Which sound answer the line is standing on, so the notice can be asked about it without the caller carrying
-/// the effect list. `None` for every answer that previews honestly — including no speed at all, which is why the
-/// caller reads [`crate::cut_hear::Mix::sound_needs_two_clocks`] rather than inferring it from here.
+/// `None` for every answer that previews honestly, including no speed at all.
 pub fn unpreviewable_snd_under(fx: &[crate::cut::Fx], t: f64) -> Option<&'static str> {
     fx.iter()
         .find(|effect| {

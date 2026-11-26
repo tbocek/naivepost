@@ -1,14 +1,10 @@
-// §06-effects#2-the-lane-and-the-preview — the two drawn surfaces as values: the lane's bars and the paused/playing frame.
-//
-// `cut_six_lane_preview.rs` pins each rule of §2 against the single function that answers it. This file pins the
-// composition the view calls instead: one value for the lane, one for the paused frame, one list for the playing
-// frame, and the two per-bar questions (debt tail, plate). Same numbers, reached the way the Cut page reaches them.
+//! §06-effects#2-the-lane-and-the-preview: the two drawn surfaces as values (the lane's bars, the paused and
+//! playing frame), reached the way the Cut page reaches them.
 
 use naivepost::cut::{EffectKind, Fx};
 use naivepost::fx_lane as lane;
 use naivepost::fx_record as rec;
 
-/// The file's key for a kind — the record stores a string and §06#1 is what types it.
 fn name(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -39,8 +35,6 @@ const KINDS: [EffectKind; 6] = [
     EffectKind::Label,
 ];
 
-/// §06-effects#2-the-lane-and-the-preview — the lane's bars carry their row, their colour and whether they
-/// claim the row for their seconds.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s10_the_lane_layout_pairs_row_colour_and_the_floor() {
     let overlap = vec![
@@ -60,12 +54,11 @@ fn sec_06_effects_2_the_lane_and_the_preview_s10_the_lane_layout_pairs_row_colou
     assert_eq!(bars[1].colour, lane::bar_colour(EffectKind::Text, false));
     assert!(bars[0].reserves_a_row && bars[1].reserves_a_row);
 
-    // effects.packMinSeconds 0.4 -- under the floor a bar is still drawn and reserves nothing.
+    // effects.packMinSeconds 0.4: under the floor a bar is still drawn and reserves nothing.
     let tiny = vec![fx(EffectKind::Label, 0.0, 0.39)];
     let bars = lane::lane_layout(&tiny);
     assert_eq!(bars.len(), 1, "the short bar is still drawn");
     assert!(!bars[0].reserves_a_row, "and it claims no row");
-    // Exactly the floor is not under it.
     let at_floor = vec![fx(EffectKind::Label, 0.0, lane::PACK_MIN_SECONDS)];
     assert!(lane::lane_layout(&at_floor)[0].reserves_a_row);
 
@@ -75,12 +68,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s10_the_lane_layout_pairs_row_colou
     assert_eq!(lane::lane_height_px(lane::row_count(&[])), 26.0);
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the floor is ONE number, so the row and the bar cannot disagree.
-///
-/// The bug this pins: `rows_for_effects` measured the floor on `(t + dur) - t` while `lane_layout` measured it
-/// on `dur`. At `t = 1.0, dur = 0.4` the subtraction answers `0.3999999999999999` — under the 0.4 s floor —
-/// so packing put the effect on row 0 and left its seconds unclaimed, while its bar still said it reserved a
-/// row and the painter inked it over whatever else shared that row.
+/// At `t = 1.0, dur = 0.4`, `(t + dur) - t` is under the 0.4 s floor: row packing and the bar must measure one number.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s10_the_floor_is_measured_on_one_number() {
     let rounding = fx(EffectKind::Label, 1.0, 0.4);
@@ -112,7 +100,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s10_the_floor_is_measured_on_one_nu
         "so the lane really is two rows deep here"
     );
 
-    // Still true at both edges of the floor: exactly 0.4 s claims, anything shorter is drawn but claims nothing.
     assert!(
         lane::lane_layout(&[fx(EffectKind::Label, 1.0, lane::PACK_MIN_SECONDS)])[0].reserves_a_row
     );
@@ -127,7 +114,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s10_the_floor_is_measured_on_one_nu
     assert_eq!(lane::row_count(&tiny), 1, "and so never grows the lane");
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the staying zoom is the orange bar, and only a zoom can be staying.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s11_a_staying_zoom_is_the_orange_bar_and_only_a_zoom_can_be(
 ) {
@@ -159,8 +145,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_a_staying_zoom_is_the_orange_ba
     assert_eq!(bars[0].colour, lane::bar_colour(EffectKind::Text, false));
     assert!(!rec::uses(EffectKind::Text, rec::Field::Stay));
 
-    // Two zooms in one layout, one staying: the two bars differ in colour, which is the whole point of the
-    // second colour existing.
     let pair = vec![
         fx(EffectKind::Zoom, 0.0, 3.0),
         Fx {
@@ -173,7 +157,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_a_staying_zoom_is_the_orange_ba
     assert_ne!(bars[0].colour, bars[1].colour);
     assert_eq!(bars[0].colour, (0.25, 0.72, 0.82));
 
-    // And no kind other than Zoom ever changes colour on `stay`.
     for kind in KINDS {
         let with_stay = Fx {
             stay: true,
@@ -184,8 +167,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s11_a_staying_zoom_is_the_orange_ba
     }
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the paused frame dims outside the camera rect and lists every
-/// visible overlay at its real fade alpha.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s12_paused_scene_dims_and_lists_visible_overlays_at_real_alpha(
 ) {
@@ -203,7 +184,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s12_paused_scene_dims_and_lists_vis
     assert_eq!(scene.overlays.len(), 1);
     assert_eq!(scene.overlays[0].0, 0);
     assert_eq!(scene.overlays[0].1, EffectKind::Text);
-    // Half way through a 2 s fade in: 0.5, straight from `visibility_at` -- the same function the view uses.
+    // Half way through a 2 s fade in: 0.5, from `visibility_at` as the view reads it.
     assert!((scene.overlays[0].2 - lane::visibility_at(&caption, 11.0)).abs() < 1e-12);
     assert!((scene.overlays[0].2 - 0.5).abs() < 1e-9);
 
@@ -241,8 +222,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s12_paused_scene_dims_and_lists_vis
     );
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the held overlay is full with the dashed violet outline; a box
-/// under the hand is dashed.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s13_the_held_overlay_is_full_with_the_dashed_violet_outline(
 ) {
@@ -274,19 +253,16 @@ fn sec_06_effects_2_the_lane_and_the_preview_s13_the_held_overlay_is_full_with_t
     assert!(!nobody.held_outline_dashed);
     assert_eq!(nobody.overlays.len(), 2, "both captions draw normally");
 
-    // A box being drawn is dashed, and nothing else about the frame changes.
     let drawing = lane::paused_scene(&captions, 11.0, None, true);
     assert!(drawing.box_dashed);
     assert_eq!(drawing.dim_alpha, nobody.dim_alpha);
     assert_eq!(drawing.overlays, nobody.overlays);
     assert!(!nobody.box_dashed);
 
-    // The outline really is a violet, and the module owns the number.
     let violet = lane::HELD_OUTLINE;
     assert!(violet[0] > violet[1] && violet[2] > violet[1], "{violet:?}");
 }
 
-/// §06-effects#2-the-lane-and-the-preview — the playing frame is titles only.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s14_playing_scene_is_titles_only() {
     let effects = vec![
@@ -304,7 +280,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s14_playing_scene_is_titles_only() 
     );
     assert_eq!(titles[0].1, EffectKind::Text);
     assert_eq!(titles[1].1, EffectKind::Svg);
-    // Alphas come from the fades, the same reading as paused.
     assert!(
         (titles[0].2 - lane::visibility_at(&effects[1], 2.0)).abs() < 1e-12,
         "alpha straight from visibility_at"

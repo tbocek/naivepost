@@ -1,19 +1,5 @@
-//! §03-shell.md §1 The window — the shell's own layout facts, checked through the real window.
-//!
-//! §1 is a list of numbered badges plus a handful of sentences about where they sit and how the window
-//! behaves. Most of it was already true (the default size, the header buttons and their tooltips, a
-//! greyed-not-disabled tab, a read-only monospace log body). What this file newly pins, because it was
-//! NOT true before this round, is: the window's TITLE, the header's project name/path with its three
-//! narrowing stages, the log drawing the MESSAGE alone with the level as a colour, and the page and the
-//! bottom bar being two halves of a draggable `gtk::Paned`. Its minimum size (1240×900, opened at and never
-//! smaller, with nothing scrolling as a whole at it) is `tests/suite/window_shrinks.rs`.
-//!
-//! Shape follows `sec05_live_log_link.rs` / `switch_tab_widgets.rs`: GTK comes up once per binary
-//! inside ONE `adw::Application::run_with_args`, and every widget scenario runs inside that one
-//! `activate`. A second `run()` from another test thread cannot be activated, which is why there is
-//! exactly one application here. The rules that need no display (`header_title::label_for`,
-//! `log_level::level_of`) are plain `#[test]`s of their own. Every assertion reads back what the UI
-//! itself shows — spec/00-principles.md §5.
+//! §03-shell §1 The window — the title, header badges and project label, the bottom bar, the log drawing the
+//! message alone, and the draggable page/bottom divider, read back off the real window (one application round).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,15 +14,11 @@ use naivepost::ui;
 use crate::common;
 use common::{fixture_dir, hold_last_window, release_last_window, settle};
 
-/// The one GTK application this binary's widget round needs; the round runs every scenario inside one
-/// `activate`, which is also what brings GTK up for the process.
 static GTK: std::sync::Once = std::sync::Once::new();
 static RAN: AtomicBool = AtomicBool::new(false);
-/// Set once the ⓘ tooltip check has run, inside this binary's ONE application round.
 static INFO_TIP_RAN: AtomicBool = AtomicBool::new(false);
 
-/// The scratch root one round works in: `build_window` resolves its session folder from the cwd, so a
-/// round that cares which folder the header names pins the cwd here first.
+/// `build_window` resolves its session folder from the cwd, so a round that cares pins the cwd here first.
 fn scratch_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("naivepost-sec03win-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -45,8 +27,7 @@ fn scratch_root(tag: &str) -> PathBuf {
     dir
 }
 
-/// One real window on `page`, freshly built, with the previous round's window retired first so a name
-/// lookup cannot land in a closed tree.
+/// A freshly built window on `page`; the previous one is retired so a name lookup cannot land in a closed tree.
 fn window(app: &adw::Application, page: &str) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("the snapshot fixture loads");
@@ -57,7 +38,6 @@ fn window(app: &adw::Application, page: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// §1's own picture of this window is `spec/img/03-window.png`, shot at the minimum size.
 fn s1_title_and_default_size(app: &adw::Application) {
     let window = window(app, "Prepare");
     assert_eq!(
@@ -70,8 +50,7 @@ fn s1_title_and_default_size(app: &adw::Application) {
         (shell::WINDOW_MIN_W, shell::WINDOW_MIN_H),
         "§1: 1240×900 is the size it OPENS at"
     );
-    // …and its FLOOR: `build_window` requests that size, so the window manager cannot take the shell below
-    // it. Measured on the window itself, which is what the WM reads; no page may push it higher either.
+    // The floor: `build_window` requests that size, so the window manager cannot take the shell below it.
     assert_eq!(
         (
             window.measure(gtk::Orientation::Horizontal, -1).0,
@@ -83,10 +62,7 @@ fn s1_title_and_default_size(app: &adw::Application) {
     window.close();
 }
 
-/// S2: the header's numbered badges, in the order §1 reads them. New/Open/Save pack from the left edge
-/// and badge 4 (the project name/path) is packed AFTER Save, so it opens the start side's run too; the
-/// tab row is the bar's TITLE widget, in its centre. Rescan, Settings and ⓘ pack from the right edge
-/// inward, so ⓘ lands innermost of that group and the bar reads ⓘ ⚙ ⟳ on screen.
+/// S2: New/Open/Save and badge 4 pack from the left, the tab row is the title, Rescan/⚙/ⓘ pack from the right.
 fn s2_header_badges_in_order(app: &adw::Application) {
     let window = window(app, "Prepare");
     let header = header_of(&window);
@@ -110,7 +86,6 @@ fn s2_header_badges_in_order(app: &adw::Application) {
         position_of(&left, "open-button") < position_of(&left, "save-button"),
         "Open comes before Save, as §1's **2** **3**: {left:?}"
     );
-    // Badge 5: the tab row IS the title widget, in the header's centre -- not a row under the header.
     let title = header
         .title_widget()
         .expect("§1 badge 5: the tab row is the header's title widget");
@@ -138,8 +113,6 @@ fn s2_header_badges_in_order(app: &adw::Application) {
     window.close();
 }
 
-/// S4: the header's project label names the open project and carries the shown tab's word while there
-/// is room for both (§1's widest rung). The ladder itself is the pure test below.
 fn s4_project_label_names_the_open_project(app: &adw::Application) {
     let root = scratch_root("title");
     let window = window(app, "Prepare");
@@ -155,7 +128,6 @@ fn s4_project_label_names_the_open_project(app: &adw::Application) {
         shown.contains(Page::Prepare.label()),
         "at full width the tab's word is part of it: {shown}"
     );
-    // A switch repaints it with the new tab's word, through the same door the readouts use.
     let cut_tab = ui::tab_button(&window, Page::Cut).expect("the tab row carries Cut");
     cut_tab.emit_by_name::<()>("clicked", &[]);
     settle();
@@ -163,8 +135,6 @@ fn s4_project_label_names_the_open_project(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S4b: the tab row shows the four pages with the icons §1 names, and an unlocked tab's tooltip is the
-/// page's own line (the locked-tab grey + reason is `switch_tab_widgets.rs`).
 fn s4b_tab_row_icons(app: &adw::Application) {
     assert_eq!(
         Page::all().map(|page| page.icon()),
@@ -203,10 +173,8 @@ fn s4b_tab_row_icons(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S5: the bottom of the window, as §1 now reads it — ONE row holding the run bar and, to its right in
-/// the same row, the Inputs readout then the Outputs folder button then the Outputs readout; UNDER that
-/// row the log expander, its header carrying the status line at the header's RIGHT end. The log body is
-/// read-only monospace.
+/// S5: one row of run bar, Inputs, Outputs button and readout; under it the log expander with the status at its
+/// header's right end.
 fn s5_bottom_bar_order(app: &adw::Application) {
     let root = scratch_root("bottom");
     let window = window(app, "Prepare");
@@ -217,8 +185,6 @@ fn s5_bottom_bar_order(app: &adw::Application) {
         vec!["run-bar".to_string(), "log-expander".to_string()],
         "§1: the run bar's row on top, the log expander under it — the readouts are NOT a row of their own: {names:?}"
     );
-    // Inside that one row: the controls (inside their scroller, §1's "what no longer fits scrolls") and
-    // then the readouts at its right end.
     let run = common::widget_in(&window, "run-bar").expect("the run bar row");
     let run_names = child_names(&run);
     assert!(
@@ -227,7 +193,6 @@ fn s5_bottom_bar_order(app: &adw::Application) {
     );
     let controls =
         common::widget_in(&window, "run-controls-inner").expect("the run bar's controls");
-    // §2's order lives inside the scroller now: ▶ , ⏹ , ↺ — and nothing else (no "I'm feeling lucky").
     let control_names = child_names(&controls);
     assert_eq!(
         control_names,
@@ -242,9 +207,7 @@ fn s5_bottom_bar_order(app: &adw::Application) {
     );
     let readout_row =
         common::widget_in(&window, "readout-row").expect("the readouts share the run row");
-    // Exactly four children, in §1's order: Inputs readout, the `Outputs:` label, the Outputs folder button,
-    // the Outputs count (`Outputs: [📁] Prepare: 5 files, 1.4 MB`). The word is a LABEL of its own now — §1
-    // counts it as one of the row's parts and the button draws the icon alone.
+    // The `Outputs:` word is a label of its own; the button draws the icon alone.
     assert_eq!(
         child_names(&readout_row),
         vec![
@@ -278,8 +241,6 @@ fn s5_bottom_bar_order(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S6b: through the real log — lines go in through the shell's own painter and come out as messages,
-/// the failure line red, the detail line dimmed, the progress and unmarked lines plain.
 fn s6b_log_messages_and_levels(app: &adw::Application) {
     use naivepost::ui::log_level;
     let root = scratch_root("loglevel");
@@ -328,8 +289,7 @@ fn s6b_log_messages_and_levels(app: &adw::Application) {
         vec![2],
         "the detail line is the dimmed one"
     );
-    // "progress plain" is the ABSENCE of a tag: the progress line and the unmarked one carry none, so
-    // they draw in the log view's own foreground.
+    // Plain is the absence of a tag, drawn in the view's own foreground.
     for plain in [0, 3] {
         let iter = buffer.iter_at_line(plain).expect("the line exists");
         let level_tags: Vec<String> = iter
@@ -347,22 +307,15 @@ fn s6b_log_messages_and_levels(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The least an open log keeps (`window_bench::LOG_MIN_BODY_PX`), which `window.rs` puts on the log's own scroller
-/// as its `min_content_height`; it opens taller when the page has the room. The test asks for it by name.
+/// `window_bench::LOG_MIN_BODY_PX`, the log scroller's `min_content_height`.
 const LOG_BODY_PX: i32 = 60;
 
-/// The band's height as DRAWN: what the shell's own divider gave the bottom half, i.e. everything below
-/// its handle. §1 counts this box twice over ("the bottom half is exactly as tall as the run bar row plus
-/// the log expander's header", and "expanding the log moves the divider up so the log gets room of its
-/// own"), and a `gtk::Paned` with a shrinkable end child allocates exactly that — `measure` would report an
-/// ask instead of pixels, which is how this shell used to pass while drawing a blank band.
+/// The bottom half as drawn below the divider's handle; `measure` would report an ask, not pixels.
 fn drawn_band(paned: &gtk::Paned) -> f64 {
     (paned.height() - paned.position()) as f64
 }
 
-/// How much height the log's body was actually given once the expander is open: 0 while it is collapsed
-/// (GTK maps nothing and reports no child height), otherwise its allocated height, or what its own scroller
-/// asks for when the allocation has not landed yet — which is why a test waits for this as a condition.
+/// The log body's height once open: 0 while collapsed, else its allocation or its scroller's ask.
 fn log_body_px(expander: &gtk::Expander) -> i32 {
     let Some(child) = expander.child() else {
         return 0;
@@ -377,10 +330,8 @@ fn log_body_px(expander: &gtk::Expander) -> i32 {
     child.height().max(asked)
 }
 
-/// Pump the main context until `want` answers `Some`, then hand that value back; after `limit` seconds of
-/// real time the test fails naming the last thing it saw, instead of waiting on a guess about when GTK
-/// finished laying out. A relayout lands on a later frame-clock tick, so neither a bare drain of pending
-/// events nor a guessed count of turns reaches it on a loaded machine.
+/// Pump the main context until `want` answers, failing after `limit` with the last value seen; a relayout lands
+/// on a later frame-clock tick, so a bare drain or a counted number of turns is not enough.
 fn settle_until(limit: std::time::Duration, want: impl Fn() -> Option<f64>) -> f64 {
     let deadline = std::time::Instant::now() + limit;
     loop {
@@ -398,9 +349,7 @@ fn settle_until(limit: std::time::Duration, want: impl Fn() -> Option<f64>) -> f
     }
 }
 
-/// §1's divider sentence, through the widget: opening the log takes height from the page, closing it hands
-/// the same height back. Fired through the expander's own `activate` signal — the call a click makes — not
-/// a private setter, so the wire is what is checked.
+/// §1's divider sentence, fired through the expander's own `activate` signal, the call a click makes.
 fn s1d_opening_and_closing_the_log_moves_the_page_height(app: &adw::Application) {
     let window = window(app, "Prepare");
     let paned: gtk::Paned = ui::find_source_widget(&window, "main-divider")
@@ -413,13 +362,10 @@ fn s1d_opening_and_closing_the_log_moves_the_page_height(app: &adw::Application)
     let rest_handle = paned.position();
     let limit = std::time::Duration::from_secs(10);
 
-    // Open it the way a click does. The band grows, the handle goes UP (a smaller position is the page's
-    // height shrinking), and the log body — badge 18, unmapped while collapsed — gets pixels.
+    // A smaller handle position is the page's height shrinking.
     expander.emit_by_name::<()>("activate", &[]);
     let opened = settle_until(limit, || {
-        // "Room of its own" as a number: the log's body is mapped and has real height (badge 18 has no box
-        // at all while the expander is closed). GTK clamps a handle the page half's own minimum forbids at
-        // §1's size, so the drawn band alone can never show this.
+        // GTK clamps the handle at §1's size, so the drawn band alone cannot show the log got room.
         (log_body_px(&expander) > 0).then(|| log_body_px(&expander) as f64)
     });
     assert!(
@@ -430,9 +376,7 @@ fn s1d_opening_and_closing_the_log_moves_the_page_height(app: &adw::Application)
         opened > 0.0,
         "opening the log has to give its body drawn pixels: {opened} px"
     );
-    // The room came out of the PAGE: the handle is the page's height, so it went UP — or GTK clamped it,
-    // because at §1's minimum the page half keeps its own minimum (`shrink-start-child` off) and cannot be
-    // squeezed further. Either way the log's own body was given the height its scroller asks for.
+    // The handle went up, or GTK clamped it: the page half keeps its own minimum (`shrink-start-child` off).
     assert!(
         paned.position() <= rest_handle,
         "§1: expanding the log never takes height from anywhere but the page: {rest_handle} -> {}",
@@ -444,22 +388,16 @@ fn s1d_opening_and_closing_the_log_moves_the_page_height(app: &adw::Application)
         "the opened log must get the room its scroller asks for (§1: \"room of its own\"): body {body_h} px"
     );
 
-    // Close it: the same signal, and the log's room is gone again — badge 18 stops being drawn at all.
     expander.emit_by_name::<()>("activate", &[]);
     let settled = settle_until(limit, || {
         (log_body_px(&expander) == 0).then_some(drawn_band(&paned))
     });
     assert!(!expander.is_expanded(), "the same activate closes it again");
-    // …and the handle back where it rested, so the page really did get that height. GTK keeps the collapsed
-    // band a little shorter than its opening ask here (the expander's own frame, which §1 counts as part of
-    // "the log expander's header" while our measure is the widgets inside it), so the number is printed
-    // rather than hidden: if this ever moves, the message says how far.
+    // GTK keeps the collapsed band a little shorter than its opening ask (the expander's frame), so it is printed.
     assert!(
         settled <= rest,
         "collapsing hands the log's room back to the page: {opened} -> {settled} (rest was {rest})"
     );
-    // The handle is where §1's collapsed band puts it — GTK clamps it to what the page half can give, so
-    // the number it lands on is the shell's own answer, printed rather than assumed.
     assert!(
         paned.position() >= rest_handle,
         "§1: after a close the handle sits at or below its resting place, never higher: {rest_handle} -> {}",
@@ -468,8 +406,6 @@ fn s1d_opening_and_closing_the_log_moves_the_page_height(app: &adw::Application)
     window.close();
 }
 
-/// S7: the page and the bottom bar are two halves of a draggable divider, and collapsing the log expander
-/// hands its height back rather than keeping it reserved.
 fn s7_draggable_divider(app: &adw::Application) {
     let root = scratch_root("divider");
     let window = window(app, "Prepare");
@@ -497,7 +433,6 @@ fn s7_draggable_divider(app: &adw::Application) {
         names.contains(&"run-bar".to_string()) && names.contains(&"log-expander".to_string()),
         "the bottom half holds the run bar, the readouts and the log: {names:?}"
     );
-    // Dragging the handle moves height: a position is a value the user sets and GTK keeps.
     let before = paned.position();
     paned.set_position(before + 120);
     assert_eq!(
@@ -505,7 +440,6 @@ fn s7_draggable_divider(app: &adw::Application) {
         before + 120,
         "the handle carries the page's height, not a fixed strip"
     );
-    // Collapsing the log returns its height to the page half: the bottom half asks for less.
     let expander: gtk::Expander =
         ui::log_expander(&window).expect("the shell carries a log expander");
     expander.set_expanded(true);
@@ -522,17 +456,13 @@ fn s7_draggable_divider(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S8: "A page whose prerequisites vanish while open switches silently to Prepare" — reached through the
-/// real Rescan button, the one door §1 gives this flow. The Cut page is unlocked only while a source is
-/// marked footage; the planted footage file is NOT on disk, so the scan drops that row, the page's own
-/// prerequisite is gone, and `rescan_apply::apply` moves the window to Prepare in silence (F0.1 S2's
-/// bounce is only for a click). Asserted through `ui::state`, the same state the logic test reads.
+/// S8: through the real Rescan: the footage file is not on disk, so the scan drops it, Cut loses its
+/// prerequisite and the window moves to Prepare in silence (F0.1 S2's bounce is only for a click).
 fn s8_a_page_whose_prerequisites_vanish_moves_to_prepare(app: &adw::Application) {
     use naivepost::project::{self, Project};
     use naivepost::rescan::RESCANNED;
     let root = scratch_root("vanished");
-    // The session folder the window will resolve from the cwd, with a project naming one footage row
-    // whose file does not exist -- that is the prerequisite about to vanish.
+    // A footage row whose file does not exist: the prerequisite about to vanish.
     let session = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     std::fs::create_dir_all(&session).expect("session folder");
     project::save(
@@ -554,7 +484,6 @@ fn s8_a_page_whose_prerequisites_vanish_moves_to_prepare(app: &adw::Application)
         "the check starts on the page that will lose its base"
     );
 
-    // The press: the header's Rescan, fired the way GTK fires a click.
     let rescan = common::widget_in(&window, "rescan-button")
         .expect("the header bar has a Rescan button")
         .downcast::<gtk::Button>()
@@ -576,11 +505,7 @@ fn s8_a_page_whose_prerequisites_vanish_moves_to_prepare(app: &adw::Application)
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S9: "Closing the window flushes the narration autosave, red line, project and prompts, then closes;
-/// NO PROMPT." A half-typed narration line is owed when the window comes down; the close hook writes it
-/// and asks nothing -- no dialog opens, no top level appears. Prompt edits need no such flush: prompt
-/// wording is read from the shipped files (`prompts::shipped_text`) and there is no owed-write door for
-/// it anywhere in `src/`, which is why the close hook calls the four that do exist and no more.
+/// S9: a half-typed narration line is written on close with no dialog; prompts have no owed write to flush.
 fn s9_closing_flushes_without_asking(app: &adw::Application) {
     use naivepost::cut::{self, Cut, Seg};
     use naivepost::layout::Tree;
@@ -638,11 +563,8 @@ fn s9_closing_flushes_without_asking(app: &adw::Application) {
         ..Default::default()
     });
     ui::refresh(&window);
-    // Type into the row's live box: that marks the narration owed without waiting for the autosave beat.
     let typed = "written on the way out";
-    // The row's OWN live box is what a person types into, so the test types into that box and lets the
-    // box's `changed` handler mark the write owed (`wire_row_boxes` -> `note_typing`) -- the same path a
-    // click on the page takes. Calling `note_typing` directly would prove only the seam, not the widget.
+    // Type into the row's own box so its `changed` handler marks the write owed, the path a person takes.
     let box_widget = common::widget_in(&window, "line-text-0").expect("the row's editable box");
     let entry = box_widget
         .downcast_ref::<gtk::TextView>()
@@ -663,8 +585,7 @@ fn s9_closing_flushes_without_asking(app: &adw::Application) {
     );
     let windows_before = app.windows().len();
     window.close();
-    // A close is only a close once GTK has run it through the main loop: the same `settle()` the tests
-    // above use after every `window.close()`.
+    // A close is only a close once GTK has run it through the main loop.
     settle();
     assert!(
         std::fs::read_to_string(&file)
@@ -680,7 +601,6 @@ fn s9_closing_flushes_without_asking(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The header bar of a built window: `build_window` puts it first in the window's top box.
 fn header_of(window: &adw::ApplicationWindow) -> adw::HeaderBar {
     let content = window.content().expect("the window has content");
     let header = content
@@ -691,12 +611,8 @@ fn header_of(window: &adw::ApplicationWindow) -> adw::HeaderBar {
         .expect("the first child is the header bar")
 }
 
-/// The widget names under the header bar that belong to one side, in the order the tree is walked.
-///
-/// `adw::HeaderBar` keeps its start and end boxes behind private pointers (no accessor exists — the same
-/// reason `open_project_widgets.rs` walks the tree rather than reading a child), so the bar's children
-/// are walked and each name is sorted into a side by which buttons §1 puts there: New/Open/Save on the
-/// left, ⓘ/⚙/⟳ packed from the right edge inward.
+/// `adw::HeaderBar` keeps its start and end boxes private, so the children are walked and sorted into a side by
+/// which buttons §1 puts there.
 fn packed_names(header: &adw::HeaderBar, end: &str) -> Vec<String> {
     let mut all = Vec::new();
     collect_names(header.upcast_ref(), &mut all);
@@ -741,9 +657,7 @@ fn position_of(names: &[String], name: &str) -> usize {
     names.iter().position(|n| n == name).unwrap_or(usize::MAX)
 }
 
-/// §1 badge **6**: the header ⓘ says the tab now showing — its label, then the help text that says what
-/// is on it — and follows the page when the page moves (F0.1 S4's "sync ⓘ"). Read through the door that
-/// splits the joined sentence, so the joining is one rule and not a glyph matching in the test.
+/// §1 badge 6: the header ⓘ names the shown tab and its help text, and follows the page (F0.1 S4's "sync ⓘ").
 fn s2b_info_describes_the_shown_tab(app: &adw::Application) {
     let window = window(app, "Prepare");
     let (label, help) = ui::tab_info_parts().expect("the header ⓘ carries “label — help”");
@@ -757,7 +671,6 @@ fn s2b_info_describes_the_shown_tab(app: &adw::Application) {
         Page::Prepare.tip(),
         "\u{24d8} carries that tab's help text: {help:?}"
     );
-    // A switch syncs it: the same button, the new tab's two parts.
     if let Some(stack) = ui::view_stack(&window) {
         stack.set_visible_child_name("Cut");
         settle();
@@ -772,26 +685,18 @@ fn s2b_info_describes_the_shown_tab(app: &adw::Application) {
     window.close();
 }
 
-/// §1 badge **15**: the Outputs folder button OPENS the folder the row names — the shown page's own
-/// output directory, resolved at press time — and a switch changes which folder that is. The opener is
-/// injected so the test sees exactly which path a press asks for (a real launcher proves nothing about
-/// the path); everything else is the program's own wiring and the program's own resolution.
+/// §1 badge 15: the Outputs button opens the shown page's output folder, resolved at press time; the opener is
+/// injected so the test sees the path a press asks for.
 fn s5b_outputs_folder_button_opens_the_pages_folder(app: &adw::Application) {
     use std::cell::RefCell;
     use std::rc::Rc;
     let root = scratch_root("outputsopen");
-    // §1's ladder runs through `layout::Tree`, which only accepts a folder ending in `.naivepost` — the
-    // name `startup::session_dir` already gives, so this is both a project folder and the one the window
-    // publishes as its session. It has to EXIST for a press to resolve it.
+    // `layout::Tree` only accepts a folder ending in `.naivepost`, and it has to exist for a press to resolve.
     let session = root.join("outputs.naivepost");
     std::fs::create_dir_all(&session).expect("a project folder exists");
-    // Which folder the row means is what an Open decides, and `open_apply::finish` is the program's own
-    // door for that (it moves the save target, the session tree and the readouts together). It needs the
-    // project that was opened, so the fixture stands in as the thing opened.
+    // `open_apply::finish` decides which folder the row means; it needs the opened project.
     let model = naivepost::project::load(&fixture_dir()).expect("the snapshot fixture loads");
-    // A project folder for real (its `naivepost.json` written), and the window built ON it: the repaint after
-    // a switch asks that folder (`startup::open_dir`) whether there is a project, and a folder with no file
-    // answers no, which greys the button.
+    // The repaint after a switch asks this folder whether it holds a project; without the file the button greys.
     naivepost::project::save(&model, &session).expect("the project file");
     release_last_window();
     let window = ui::window::build_window_at(app, &model, "Prepare", &session);
@@ -802,41 +707,30 @@ fn s5b_outputs_folder_button_opens_the_pages_folder(app: &adw::Application) {
 
     let folder = ui::outputs_folder_button(&window)
         .expect("\u{00a7}1 badge 15: the Outputs row has its folder button");
-    // §6's other half of badge 15, through the widget: with a session open there IS a folder to show, so
-    // the row is live and a press means something. (The fixture folder this window was built from is not
-    // the launch's session folder, so `paint_readouts` leaves it inert here — as it does for any window
-    // opened on a folder that is not the session.)
+    // The window was built from the fixture folder, not the session, so `paint_readouts` left the button inert.
     folder.set_sensitive(true);
     let asked: Rc<RefCell<Vec<std::path::PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
     let seen = asked.clone();
     let opener: ui::OutputsOpener = Rc::new(move |path| {
         seen.borrow_mut().push(path);
     });
-    // Added beside the window's own handler: both read the same `folder_now`, so what this one records is
-    // what the program resolved, not what the test handed in.
+    // Beside the window's own handler: both read `folder_now`, so this records what the program resolved.
     ui::wire_outputs_folder_with(&folder, &opener);
 
-    // Prepare's own output folder, and nothing else: §1 puts the button beside the count of THAT row.
     folder.emit_clicked();
     assert_eq!(
         asked.borrow().as_slice(),
         [session.join("prepare")],
         "a press asks for the shown page's output folder"
     );
-    // The window's own handler shows that folder in the same in-app file dialog the top bar's Open uses, so it
-    // works wherever the app runs (first rewrite: it was handed to the desktop, and in the dev container that
-    // did nothing).
+    // The in-app file dialog the top bar's Open uses, so it works wherever the app runs.
     let shown = ui::outputs_dialog_for_test().expect("the press put up the file dialog");
     assert_eq!(
         shown.initial_folder().and_then(|f| f.path()),
         Some(session.join("prepare")),
         "the dialog starts in the output folder"
     );
-    // The same button after a switch opens the page the row now counts — the folder is read at press
-    // time, which is the whole of "sync" for badge 15. The row's page is `Shell::page`, and a switch moves
-    // it — read through the same door the press reads rather than through a stack poke that bypasses S3-S5.
-    // The press resolves through the NEWEST window's shell, and a test binary has built several; so close
-    // every other window FIRST — the state a user is actually in (one window up) — then click.
+    // The press resolves through the newest window's shell, so every other window is closed first.
     release_last_window();
     hold_last_window(window.clone());
     settle();
@@ -864,14 +758,10 @@ fn s5b_outputs_folder_button_opens_the_pages_folder(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// §1's bottom band, measured where it is DRAWN rather than looked up by name: every control §1 puts under
-/// the page must have pixels inside the window at the minimum size. A name lookup can never catch a window
-/// whose bottom half got no height — the widgets are all in the tree with empty boxes — which is exactly how
-/// this shell used to pass while drawing nothing but a blank band below the page.
+/// Every control §1 puts under the page has pixels inside the window at the minimum size; a name lookup cannot
+/// catch a bottom half that got no height.
 fn s1b_bottom_half_is_on_screen_at_the_minimum(app: &adw::Application) {
     let window = window(app, "Prepare");
-    // Badges **10**-**13** (the run bar and its progress), **14**/**15** (the two readouts and the Outputs
-    // folder button between them), **16** (the expander) and **18** (its log body).
     for name in [
         "run-bar",
         "play-button",
@@ -888,16 +778,12 @@ fn s1b_bottom_half_is_on_screen_at_the_minimum(app: &adw::Application) {
             ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), name),
         );
     }
-    // Badge **18**, the log body, is deliberately NOT measured here: §1 says the log STARTS collapsed, and
-    // a collapsed `gtk::Expander` does not map its child at all (`compute_bounds` answers nothing), so the
-    // body has no pixels until a click opens it — which `s1d_…` covers through the expander's own signal.
+    // Badge 18 is not measured: a collapsed `gtk::Expander` does not map its child (`s1d_…` opens it).
     let view = ui::log_view(&window).expect("badge 18: the expander holds the log body");
     assert!(
         view.downcast_ref::<gtk::TextView>().is_some(),
         "and it is the read-only monospace text view §1 describes"
     );
-    // …and the band ends where the window does, so there is no empty strip under it (§1: "with no empty
-    // space under them").
     let expander = ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), "log-expander")
         .expect("badge 16");
     assert!(
@@ -910,8 +796,7 @@ fn s1b_bottom_half_is_on_screen_at_the_minimum(app: &adw::Application) {
     window.close();
 }
 
-/// §1 badge **17**: the status line rides INSIDE the log expander's header, at that header's right end,
-/// and the log starts collapsed (so the bottom half is only the run row plus that header).
+/// §1 badge 17: the status line rides at the right end of the log expander's header; the log starts collapsed.
 fn s1c_the_log_starts_collapsed_with_the_status_in_its_header(app: &adw::Application) {
     let window = window(app, "Prepare");
     let expander: gtk::Expander =
@@ -933,7 +818,6 @@ fn s1c_the_log_starts_collapsed_with_the_status_in_its_header(app: &adw::Applica
         status.0 > title_x.unwrap_or_default(),
         "§1: the status line sits at the expander header's RIGHT end, not beside the word Log: {status:?} vs {title_x:?}"
     );
-    // And it is inside the band, not stranded at the window's bottom-left edge.
     let band = ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), "log-expander")
         .expect("badge 16");
     assert!(
@@ -946,9 +830,7 @@ fn s1c_the_log_starts_collapsed_with_the_status_in_its_header(app: &adw::Applica
     window.close();
 }
 
-/// §1's collapsed-band sentence as one number: with the log closed, the bottom half is EXACTLY the run-bar
-/// row plus the log expander's header — nothing more, so there is no empty strip under them and the page has
-/// taken all the rest of the height. Measured on the drawn boxes at §1's minimum size.
+/// With the log closed, the bottom half is exactly the run-bar row plus the log expander's header.
 fn s1g_the_collapsed_bottom_half_is_exactly_the_run_row_plus_the_log_header(
     app: &adw::Application,
 ) {
@@ -962,15 +844,12 @@ fn s1g_the_collapsed_bottom_half_is_exactly_the_run_row_plus_the_log_header(
     let (_, _, _, row_h) = shot("run-bar");
     let (_, _, _, header_h) = shot("log-header");
     let (x, y, w, h) = shot("bottom-bar");
-    // §1's sentence counts the run bar's ROW and the expander's HEADER; what a `gtk::Box` adds around them
-    // (spacing, the expander's own frame and toggle) is chrome of that same header row, so the tolerance is
-    // one line of it — printed with every number when it disagrees.
+    // What a `gtk::Box` adds around the two (spacing, the expander's frame and toggle) is tolerated as one gap.
     let want = row_h + naivepost::ui::margins::BAR_GAP_PX as f64 + header_h;
     assert!(
         (h - want).abs() <= 20.0,
         "§1: the collapsed bottom half is exactly the run-bar row + the 8 px gap + the log header: drawn {h} px vs {want} px (row {row_h}, header {header_h})"
     );
-    // …and it ends §1's 12 px margin above where the window does: no empty band under the log header.
     let (_ex, ey, _ew, eh) = shot("log-expander");
     let margin = naivepost::ui::margins::BAR_EDGE_PX as f64;
     assert!(
@@ -979,7 +858,6 @@ fn s1g_the_collapsed_bottom_half_is_exactly_the_run_row_plus_the_log_header(
         ey + eh,
         window.height()
     );
-    // The band is a real box, not a sliver: it holds both widgets it counts.
     assert!(
         w > 0.0 && h > 0.0 && x >= 0.0 && y >= 0.0,
         "the bottom bar is drawn: {x} {y} {w} {h}"
@@ -987,20 +865,13 @@ fn s1g_the_collapsed_bottom_half_is_exactly_the_run_row_plus_the_log_header(
     window.close();
 }
 
-/// §1's page, with no control above it that the spec does not name: the picture begins straight at
-/// "Add source files…", so a per-page heading (and a second ⓘ under it) is an extra control; badge **6**
-/// is the header's single ⓘ, and pressing THAT opens the policy form. The Freq row must also carry every
-/// control §4's inventory lists for it — Freq, its stepper, the frame-size dropdown, Language, Style — in
-/// the picture's left-to-right order.
+/// §1's page has no control above "Add source files…" that the spec does not name, and exactly one ⓘ.
 fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Application) {
     let window = window(app, "Prepare");
-    // (a) Nothing drawn ABOVE the page's first control. `add-sources-menu` is badge 9's first widget,
-    // so anything painted higher than it is something §1 does not list.
     let add_y = ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), "add-sources-menu")
         .expect("badge 9's first control is drawn")
         .1;
-    // (a) Nothing on the VISIBLE page above its first control. Only widgets inside `page-scroll-Prepare`
-    // count: the window also holds every other page, and a hidden one reports a stale position.
+    // Only the visible page counts: a hidden one reports a stale position.
     let scroll = common::widget_in(window.upcast_ref(), "page-scroll-Prepare")
         .expect("§1 wraps each page in a scroller");
     let mut names: Vec<String> = Vec::new();
@@ -1010,8 +881,7 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
             panic!("badge 6 is the header's ONE ⓘ; a per-page copy `{name}` is an extra control");
         }
     }
-    // Only what is DRAWN counts: a closed dropdown's popover keeps a stale two-pixel allocation above its
-    // button (the Profile picker's sits at the page's top edge), but it is not mapped and nobody sees it.
+    // A closed dropdown's popover keeps a stale allocation above its button, but it is not mapped.
     for shown in descendants_of(&scroll).iter().filter(|w| w.is_mapped()) {
         if let Some(rect) = shown.compute_bounds(&window) {
             let (y, h) = (f64::from(rect.y()), f64::from(rect.height()));
@@ -1023,7 +893,6 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
             }
         }
     }
-    // A big heading of its own is not one of §1's badges, wherever it hides.
     let titles: Vec<String> = descendants_of(window.upcast_ref())
         .iter()
         .filter(|node| node.css_classes().iter().any(|class| class == "title-1"))
@@ -1033,7 +902,6 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
         titles.is_empty(),
         "§1 gives the page no heading of its own, yet title-1 labels are drawn: {titles:?}"
     );
-    // (b) Exactly one ⓘ in the WINDOW, and it is the header's — so this walk starts at the window.
     let mut all: Vec<String> = Vec::new();
     collect_names(window.upcast_ref(), &mut all);
     let infos: Vec<&String> = all.iter().filter(|n| *n == "tab-info-button").collect();
@@ -1046,8 +914,7 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
         .expect("the header's ⓘ")
         .downcast::<gtk::Button>()
         .expect("badge 6 is a button");
-    // §F0.7 has no policy form, so the ⓘ is the badge its tooltip defines and nothing more: pressing it
-    // must not open a window of its own.
+    // §F0.7 has no policy form: pressing the ⓘ must not open a window of its own.
     let windows_before = gtk::Window::list_toplevels().len();
     info.emit_clicked();
     settle();
@@ -1059,7 +926,6 @@ fn s1e_the_page_names_no_extra_heading_and_shows_its_controls(app: &adw::Applica
     window.close();
 }
 
-/// Every widget below `root`, depth-first — the same walk `collect_names` does, kept as values.
 fn descendants_of(root: &gtk::Widget) -> Vec<gtk::Widget> {
     let mut out = Vec::new();
     for obj in root.observe_children().iter::<glib::Object>().flatten() {
@@ -1071,9 +937,7 @@ fn descendants_of(root: &gtk::Widget) -> Vec<gtk::Widget> {
     out
 }
 
-/// §4's Prepare row under the source list is gone in the rewrite. Frame size and Style went first (frames
-/// are stored at the video's own size; Style comes from the User Context through the policy), Language
-/// moved into the User Context, and Freq, the last control on it, went with the text gate (F1.6 S6).
+/// §4's Prepare row under the source list is gone (Freq went last, with the text gate, F1.6 S6).
 fn s1f_the_frame_row_is_gone(app: &adw::Application) {
     let window = window(app, "Prepare");
     assert!(
@@ -1095,7 +959,6 @@ fn s1f_the_frame_row_is_gone(app: &adw::Application) {
     window.close();
 }
 
-/// The one widget round: every scenario above, inside one application's one `activate`.
 #[test]
 fn sec_03_shell_1_the_window_the_shell_draws_its_title_tabs_log_and_divider() {
     common::pin_private_cwd();
@@ -1133,8 +996,7 @@ fn sec_03_shell_1_the_window_the_shell_draws_its_title_tabs_log_and_divider() {
     assert!(RAN.load(Ordering::SeqCst), "the widget rounds never ran");
 }
 
-/// §1 badge **15** through the widget: it carries its OWN "Outputs:" word, and the folder button beside it
-/// carries no word of its own. The order of the row's parts is `s5_bottom_bar_order`'s claim, not this one's.
+/// §1 badge 15: the row carries its own "Outputs:" word and the folder button carries none.
 fn s15_the_outputs_row_reads_label_button_count(app: &adw::Application) {
     let root = scratch_root("outputsrow");
     let window = window(app, "Prepare");
@@ -1155,10 +1017,7 @@ fn s15_the_outputs_row_reads_label_button_count(app: &adw::Application) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// §1 badge **6**'s tooltip: `ⓘ`'s tooltip IS `shell::info_tip(<shown page>)`, before and after a switch —
-/// §1's "tooltip = current tab's label + help text" and F0.1 S4's "sync ⓘ", and nothing else (F0.7 has no
-/// form for the press to open). `s2b_info_describes_the_shown_tab` reads
-/// the same fact through `ui::tab_info_parts`; this pins it against the function that composes the sentence.
+/// §1 badge 6: ⓘ's tooltip is `shell::info_tip(<shown page>)`, before and after a switch.
 fn s1_the_info_button_names_the_shown_tab(app: &adw::Application) {
     let window = window(app, "Prepare");
     let info = ui::line_step_button(&window, "tab-info-button")
@@ -1185,14 +1044,11 @@ fn s1_the_info_button_names_the_shown_tab(app: &adw::Application) {
     window.close();
 }
 
-/// §1 badge **6**'s tooltip, on its own so a failure names this item. A process gets ONE application (this
-/// file's header), so the check rides inside `the_shell_draws_its_title_tabs_log_and_divider` below and this
-/// test only reads back that it ran.
+/// One application per process, so the check rides inside the widget round and this reads back that it ran.
 #[test]
 fn sec_03_shell_1_the_window_s1_the_info_button_names_the_shown_tab() {
     common::pin_private_cwd();
-    // Drive the file's own round first: `GTK` is a `Once`, so this call either runs the whole round (when
-    // cargo happens to order this test first) or returns at once having already been run.
+    // `GTK` is a `Once`: this either runs the whole round or returns at once.
     sec_03_shell_1_the_window_the_shell_draws_its_title_tabs_log_and_divider();
     assert!(
         INFO_TIP_RAN.load(Ordering::SeqCst),
@@ -1200,8 +1056,7 @@ fn sec_03_shell_1_the_window_s1_the_info_button_names_the_shown_tab() {
     );
 }
 
-/// S3: the project name/path ladder — path + tab words → file name + tab words → file name alone —
-/// answered with no window in sight, which is what makes the rule checkable at all.
+/// S3: path + tab words → file name + tab words → file name alone.
 #[test]
 fn sec_03_shell_1_the_window_s3_the_project_label_narrows_path_then_name_then_name_only() {
     use naivepost::ui::header_title::{label_for, stage_for, Fit, APPROX_CHAR_PX};
@@ -1221,30 +1076,24 @@ fn sec_03_shell_1_the_window_s3_the_project_label_narrows_path_then_name_then_na
         "02-eth.naivepost",
         "tightest: the file name alone (§1's \"file name + icons only\"; the icons are the bar's own buttons)"
     );
-    // A missing half is left out, never joined with a stray separator.
     assert_eq!(label_for(Path::new(""), "Cut", Fit::Roomy), "Cut");
     assert_eq!(
         label_for(Path::new("/a/b.naivepost"), "", Fit::Roomy),
         "/a/b.naivepost"
     );
     assert_eq!(label_for(Path::new(""), "", Fit::Tightest), "");
-    // And the stage follows the width the label was given: the same text stays Roomy while it fits,
-    // drops one rung when half of it would fit, and the last when even that would not.
     let text = label_for(dir, "Cut", Fit::Roomy);
     let natural = text.chars().count() as i32 * APPROX_CHAR_PX;
     assert_eq!(stage_for(&text, natural), Fit::Roomy);
     assert_eq!(stage_for(&text, natural / 2), Fit::Tight);
     assert_eq!(stage_for(&text, natural / 4), Fit::Tightest);
-    // An unallocated label (width 0) keeps the widest rung, which is the 1240 px window §1 opens at.
+    // An unallocated label (width 0) keeps the widest rung, the 1240 px window §1 opens at.
     assert_eq!(stage_for(&text, 0), Fit::Roomy);
 }
 
-/// §1 badge **15**'s count, as the format contract §1 spells: `Prepare: 5 files, 1.4 MB` — the label, ONE
-/// space, then the count-and-size sentence with no prefix of its own. How many files there are and what an
-/// empty folder says belong to §6 (`prepare_screen.rs`, `prepare_screen_widgets.rs`).
+/// §1 badge 15's count: the label, one space, then the count-and-size sentence.
 #[test]
 fn sec_03_shell_1_the_window_s15_the_count_reads_the_label_space_count_size() {
-    // The same readout sentence the row draws, built by the program's own helper.
     let (line, _) = prepare::outputs_readout(5, 1_400_000, None);
     let shown = format!("{} {}", prepare::OUTPUTS_LABEL, line);
     assert!(
@@ -1269,9 +1118,7 @@ fn sec_03_shell_1_the_window_s15_the_count_reads_the_label_space_count_size() {
     );
 }
 
-/// S6: the level rule itself — `>>> ` / `!!! ` / four spaces stay what decides the LEVEL (§7 spells its
-/// lines that way and every flow writes them) but none of them reaches the screen; failure is red,
-/// detail dimmed, progress and an unmarked line plain.
+/// S6: the markers still decide the level but never reach the screen.
 #[test]
 fn sec_03_shell_1_the_window_s6_the_log_level_rule_strips_the_marker_and_colours_the_rest() {
     use naivepost::ui::log_level::{self, Level};
@@ -1286,12 +1133,11 @@ fn sec_03_shell_1_the_window_s6_the_log_level_rule_strips_the_marker_and_colours
         log_level::body_of("line restored to 00:11"),
         "line restored to 00:11"
     );
-    // §7's link line keeps the indent INSIDE its marker, so the message keeps it too.
+    // §7's link line keeps the indent inside its marker, so the message keeps it too.
     assert_eq!(
         log_level::body_of(">>>   this run's exchanges, images included: llm/x.html"),
         "  this run's exchanges, images included: llm/x.html"
     );
-    // Which level gets which colour is one table, and the plain levels answer `None`.
     assert_eq!(
         Level::Failure.tag(),
         Some(log_level::FAILURE_TAG),

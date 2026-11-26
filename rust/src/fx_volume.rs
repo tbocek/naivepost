@@ -1,4 +1,4 @@
-//! F3.6 Volume by hand — `spec/06-effects.md` F3.6, steps S1–S5, and `spec/inventory/effects.md` §A.6.
+//! F3.6 Volume by hand (`spec/06-effects.md`, `spec/inventory/effects.md` §A.6).
 
 use crate::cut::Fx;
 use crate::cut_hear;
@@ -6,8 +6,6 @@ use crate::cut_speed;
 use crate::fx_record;
 use crate::fx_zoom;
 use crate::tools;
-
-// --- S1: where the effect goes --------------------------------------------------------------------------------------
 
 pub const NO_SECONDS: &str =
     "click a track or mark a stretch first \u{2014} volume needs seconds to work on";
@@ -18,25 +16,18 @@ pub const FADE_SECONDS: f64 = 0.25;
 
 pub const LINE_SECONDS: f64 = 2.0;
 
-/// F3.6 S3 (`Length ≥ 0.1`): `// effects.volumeMinSeconds`, §F's `fxMinDur 0.1` at volume's value — the shortest thing
-/// worth placing, in §A.6's terms: audible, and still a band wide enough for the lane to draw and be grabbed again.
+/// `effects.volumeMinSeconds`: audible, and a band still wide enough to draw and grab again.
 pub const MIN_SECONDS: f64 = 0.1;
 
-/// F3.6 S3 (`Volume % (0..1000)`): the top of the percent field, DERIVED from playbin's ceiling rather than written as
-/// a literal 1000 — if the ceiling moves, the form's top moves with it, which is the only way they cannot drift apart.
+/// Derived from playbin's ceiling, so the form's top cannot drift from it.
 pub fn max_percent() -> f64 {
     fx_record::gain_ceiling() * 100.0
 }
 
-/// F3.6 S1: what the flowchart decides. `LoudAtLine` rather than speed's `StopAtLine`: a volume does not stop
-/// anything, it makes two seconds louder or quieter from where the line is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pressed {
-    /// A marked stretch: the effect's seconds are the band's seconds.
     Stretched { t: f64, dur: f64 },
-    /// No band worth the name, but a line: two seconds start there.
     LoudAtLine,
-    /// Neither — [`NO_SECONDS`].
     Refused,
 }
 
@@ -67,15 +58,11 @@ pub fn initial(pressed: Pressed) -> Option<Fx> {
     })
 }
 
-/// F3.6 S1: the same record at a second someone named — the `line..+2 s` branch with its line supplied, so the rule
-/// is testable without a playhead.
 pub fn initial_at_line(line: f64) -> Fx {
     let mut fx = initial(Pressed::LoudAtLine).expect("a line is never refused");
     fx.t = line;
     fx
 }
-
-// --- S3: the form --------------------------------------------------------------------------------------------------
 
 pub fn form_title(t: f64, dur: f64) -> String {
     format!(
@@ -99,25 +86,21 @@ pub const VOLUME_HELP_FULL: &str = "how loud these seconds are played, against h
 
 pub const FADE_IN_HELP: &str = "0 is the hard step, which on a big change is audible as a click";
 
-/// F3.6 S3 (`Fade out`): §A.6's wording — the way back to what was recorded, on the same terms as the way in.
 pub const FADE_OUT_HELP: &str =
     "how long it takes to come back to the recorded loudness at the end, on the same terms";
 
-/// F3.6 S3: what the form holds when an answer lands — the percent as typed (the field's unit, not the record's),
-/// the seconds and fades as typed, and the curve's display name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub t: f64,
-    /// The field's own unit: 100 is untouched. [`gain_of_percent`] turns it into what the record stores.
+    /// The field's own unit, 100 untouched; [`gain_of_percent`] turns it into the record's gain.
     pub percent: f64,
     pub dur: f64,
     pub trans: f64,
     pub tout: f64,
-    /// The curve's display name; [`fx_zoom::curve_stored`] decides what gets written.
     pub curve: String,
 }
 
-/// F3.6 S3: the percent a stored gain is worth — 100 for untouched, 0 for silence, [`max_percent`] at the ceiling.
+/// 100 untouched, 0 silence, [`max_percent`] at the ceiling.
 pub fn percent_of(gain: f64) -> f64 {
     gain.clamp(0.0, fx_record::gain_ceiling()) * 100.0
 }
@@ -146,8 +129,6 @@ pub fn apply(form: &Form) -> Result<Fx, String> {
     })
 }
 
-// --- S5: what the page says -----------------------------------------------------------------------------------------
-
 pub const PICTURE_UNTOUCHED: &str = "the picture is untouched";
 
 pub fn label(fx: &Fx) -> String {
@@ -160,7 +141,6 @@ pub fn label(fx: &Fx) -> String {
     )
 }
 
-/// F3.6 S5: the verb [`label`] uses — the same three readings §A.6 gives the field.
 pub fn verb(gain: f64) -> &'static str {
     match gain.clamp(0.0, fx_record::gain_ceiling()) {
         0.0 => "silent",
@@ -169,18 +149,14 @@ pub fn verb(gain: f64) -> &'static str {
     }
 }
 
-/// F3.6 S5 (`label the percentage`): a gain as the whole percent the lane prints. Rounded, because a lane bar is read
-/// at a glance and `200.0 %` is not a thing anyone says.
+/// Rounded: a lane bar is read at a glance.
 pub fn percent_label(fx: &Fx) -> String {
     format!("{:.0}%", percent_of(fx.gain))
 }
 
-/// F3.6 S5 (`"… — the picture is untouched"`): what the page says after a volume is placed.
 pub fn placed_status(fx: &Fx) -> String {
     format!("{} \u{2014} {PICTURE_UNTOUCHED}", label(fx))
 }
-
-// --- S5: heard, not seen ----------------------------------------------------------------------------------------------
 
 pub fn heard_while_paused(fx: &[Fx], t: f64) -> f64 {
     if cut_hear::bed_silenced_under(fx, t) {

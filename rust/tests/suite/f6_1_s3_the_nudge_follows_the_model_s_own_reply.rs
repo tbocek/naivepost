@@ -1,5 +1,5 @@
 //! §09 §2 S3: a round with no calls is nudged to call finish, and the model's own reply stays in the conversation
-//! before the nudge. First rewrite: the reply was dropped, so the model was asked to finish work it could not see.
+//! before the nudge.
 
 use std::cell::RefCell;
 

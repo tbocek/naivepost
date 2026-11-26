@@ -1,5 +1,4 @@
-//! Everything the Produce page holds between presses, in one place. One per window thread: the page is only ever
-//! touched from there, and the render worker reads what it was handed.
+//! Everything the Produce page holds between presses; one per window thread, the worker reads what it was handed.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,41 +8,33 @@ use gtk4 as gtk;
 
 use crate::project::TitleBox;
 use crate::ui::cut_picture_cache::FolderStamps;
-use crate::ui::produce_languages::DrawSlot;
 use crate::ui::produce_page::ProduceState;
 use crate::ui::produce_paint::{Held, SessionFrames, Stamp};
 use crate::ui::produce_words_press::Hold;
 
 pub(crate) struct ProducePage {
-    /// The session's frames as last walked, and the folder stamps they were walked at.
-    /// The frames the cut shows, kept against the frame folders and the scenes' cameras they were listed for.
+    /// The frames the cut shows, kept against the folder stamps and the scenes' cameras they were listed for.
     pub(crate) session_frames: RefCell<Option<(FolderStamps, String, SessionFrames)>>,
-    /// The path the save door last answered with; `None` means nobody typed anything.
+    /// `None` means nobody typed anything.
     pub(crate) asked_path: RefCell<Option<String>>,
     pub(crate) state: RefCell<ProduceState>,
-    /// `set_selected` / `set_value` / `set_active` emit their own change signals; handlers check this first so the page does not answer its own repaint as an edit.
+    /// Change signals fire on `set_selected` / `set_value` / `set_active`; handlers check this to skip our repaint.
     pub(crate) settings_guard: Cell<bool>,
     pub(crate) css_loaded: Cell<bool>,
-    /// The page's root, remembered at `build()`; ONE per process, so a second window cannot also claim it (see `wire`).
+    /// Remembered at `build()`; one per process, so a second window cannot also claim it.
     pub(crate) root: RefCell<Option<gtk::Widget>>,
-    pub(crate) draw: RefCell<Option<(DrawSlot, Vec<u8>)>>,
     pub(crate) words_dialog: RefCell<Option<adw::MessageDialog>>,
     pub(crate) confirm_dialog: RefCell<Option<adw::MessageDialog>>,
-    /// Every plate picture decoded so far, with the stamp it was decoded at; `asked` holds what is on a worker now.
+    /// Each plate picture decoded so far, with its stamp; `asked` holds what is on a worker now.
     pub(crate) pictures: RefCell<HashMap<PathBuf, (Stamp, Held)>>,
     pub(crate) asked: RefCell<HashMap<PathBuf, Stamp>>,
-    /// The picture each slot's last real draw showed, for the test that must see a slot fill in without painting it itself.
     pub(crate) slot_shown: RefCell<HashMap<usize, Option<PathBuf>>>,
-    /// The folder a snapshot asked this page to render. `build_window` resets `save_apply::open_dir` AFTER a
-    /// snapshot stages the real one, so the plates keep their own slot for it.
+    /// `build_window` resets `save_apply::open_dir` after a snapshot stages the real one, so the plates keep theirs.
     pub(crate) open_project: RefCell<Option<PathBuf>>,
     pub(crate) asks: RefCell<HashMap<&'static str, usize>>,
-    /// [`dragging`]'s answer: set on every step of a drag that holds a box, cleared when it ends.
     pub(crate) dragging: RefCell<Option<(Hold, TitleBox)>>,
-    /// The picture's drag controller, kept so a test can fire a real drag; nothing in the program asks for it.
     pub(crate) words_gesture: RefCell<Option<gtk::GestureDrag>>,
-    /// A press of the page is on its worker: a second press is ignored until the first one's answer lands, so
-    /// two walks never write `publish.json` or the video at once.
+    /// A press is on its worker: a second is ignored until the first lands, so two walks never write at once.
     pub(crate) busy: Cell<bool>,
 }
 
@@ -55,7 +46,6 @@ thread_local! {
         settings_guard: Cell::new(false),
         css_loaded: Cell::new(false),
         root: RefCell::new(None),
-        draw: RefCell::new(None),
         words_dialog: RefCell::new(None),
         confirm_dialog: RefCell::new(None),
         pictures: RefCell::new(HashMap::new()),

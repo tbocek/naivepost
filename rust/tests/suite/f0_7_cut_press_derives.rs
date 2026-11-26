@@ -1,16 +1,12 @@
-//! F0.7's second door on the Cut page (review Shell #7): Cut's ▶ is Suggest, answered before the bar's own press,
-//! and the first rewrite returned there before the derivation every other step's ▶ runs. So a context rewritten
-//! since the last derivation was never read: the suggestion ran on the old policy. This presses Cut's ▶ over a new
-//! context and asks that the model was asked, once, before the suggestion.
-//!
+//! F0.7: Cut's ▶ (Suggest) runs the derivation first, so a context rewritten since the last one is read.
 //! One application, one `connect_activate`, one `#[test]`, as `f0_7_derive_doors.rs`.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
+use crate::suite::policy_live_harness as harness;
 use adw::prelude::*;
 use common::{clip, fixture_dir, settle, tape, wait_until};
-use naivepost::policy::{self, Proposal};
 use naivepost::project::Origin;
 use naivepost::shell::Page;
 use naivepost::ui;
@@ -20,21 +16,12 @@ static RAN: AtomicBool = AtomicBool::new(false);
 const CONTEXT: &str = "a lecture on API design, cut on the words";
 
 fn check_cut_press_derives(app: &adw::Application) {
-    let asked = std::rc::Rc::new(AtomicUsize::new(0));
-    let counted = std::rc::Rc::clone(&asked);
-    ui::set_policy_sender_for_tests(
-        move |_req: &policy::DerivationRequest, refusals: &[String]| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            if !refusals.is_empty() {
-                return Vec::new();
-            }
-            vec![Proposal {
-                field: "cutMode".into(),
-                value: "words".into(),
-                because: CONTEXT.into(),
-            }]
-        },
-    );
+    let _fixture = harness::fixture("cut-press");
+    let llm = harness::FakeLlm::start(vec![
+        harness::set_policy("cutMode", "words", CONTEXT),
+        harness::chat("done"),
+    ]);
+    harness::point_at(&llm.url());
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
@@ -48,18 +35,14 @@ fn check_cut_press_derives(app: &adw::Application) {
     });
     settle();
     ui::set_session_context(CONTEXT);
-    assert_eq!(asked.load(Ordering::SeqCst), 0, "typing alone asks nothing");
+    assert_eq!(llm.drained(), 0, "typing alone asks nothing");
 
     let play = ui::play_button(&window).expect("the run bar has a \u{25b6}");
     play.emit_by_name::<()>("clicked", &[]);
-    wait_until(
-        "Cut's \u{25b6} asked the model about the new context",
-        || asked.load(Ordering::SeqCst) >= 1,
-    );
-    assert!(
-        !ui::derive_owed(CONTEXT),
-        "the suggestion reads a policy derived from the context it was pressed over"
-    );
+    wait_until("Cut's \u{25b6} derived the new context", || {
+        !ui::derive_owed(CONTEXT)
+    });
+    assert!(llm.drained() >= 1, "the model was asked over the wire");
     assert_eq!(
         ui::window_policy::live_session_policy().cut_mode.origin,
         Origin::Model,
@@ -69,14 +52,9 @@ fn check_cut_press_derives(app: &adw::Application) {
         stop.emit_by_name::<()>("clicked", &[]);
     }
     settle();
-    let after_first = asked.load(Ordering::SeqCst);
     play.emit_by_name::<()>("clicked", &[]);
     settle();
-    assert_eq!(
-        asked.load(Ordering::SeqCst),
-        after_first,
-        "an unchanged context is not asked again"
-    );
+    assert_eq!(llm.drained(), 0, "an unchanged context is not asked again");
     if let Some(stop) = ui::stop_button(&window) {
         stop.emit_by_name::<()>("clicked", &[]);
     }

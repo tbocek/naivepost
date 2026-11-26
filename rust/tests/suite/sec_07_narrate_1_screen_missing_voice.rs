@@ -1,11 +1,5 @@
-//! §07-narrate#1-screen / F4.6 S1 over the WIRE: a voice this project stores but cannot offer leaves the
-//! picker empty AND says which of the two ways it happened. The two sentences live in
-//! [`naivepost::narrate_rules`] and were already unit-tested there (tests/suite/narrate_page_rules.rs);
-//! what was missing is the page ever printing them, and `own` reaching the Narrator 1 row.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: GTK and libadwaita bind to the first
-//! thread that initialises them, so every check is a stage of the same activate — the shape
-//! tests/suite/sec_07_narrate_1_screen_widgets.rs uses.
+//! §07-narrate#1-screen / F4.6 S1: a stored voice the page cannot offer is said, naming which of the two ways it
+//! went missing, and `own` reaches the Narrator 1 row. One activate: GTK binds to the first thread.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -22,10 +16,9 @@ static RAN_UNTAGGED: AtomicBool = AtomicBool::new(false);
 static RAN_VANISHED: AtomicBool = AtomicBool::new(false);
 static RAN_OWN: AtomicBool = AtomicBool::new(false);
 static RAN_ONCE: AtomicBool = AtomicBool::new(false);
-/// GLib-GObject criticals this process has seen: one is GObject saying it was handed an object already freed.
+/// GLib-GObject criticals seen, e.g. an object handed over already freed.
 static CRITICALS: AtomicUsize = AtomicUsize::new(0);
 
-/// A session folder of our own, so nothing these checks write lands in a real project.
 fn scratch_root(tag: &str) -> std::path::PathBuf {
     let root = naivepost::startup::session_dir(&std::env::temp_dir().join(format!(
         "np-sec07-missing-{}-{}",
@@ -66,14 +59,13 @@ fn base_state() -> ui::NarrateState {
     }
 }
 
-/// The page with `state` published, built the way the shell builds it so the picker's own `wire` runs.
+/// Built the way the shell builds it, so the picker's own `wire` runs.
 fn narrate_page(
     app: &adw::Application,
     state: ui::NarrateState,
 ) -> (adw::ApplicationWindow, usize) {
     release_last_window();
-    // Where the log stood before this page was built: it is process-wide, and a check that wants to know
-    // what THIS page said counts from here on.
+    // The log is process-wide: this page's lines count from here.
     let mark = ui::window_logs().len();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -85,8 +77,7 @@ fn narrate_page(
         .emit_by_name::<()>("clicked", &[]);
     settle();
     ui::set_state(state);
-    // Say nothing on the row before the check reads it: whatever the arrival at this page printed is not
-    // this item's sentence, and an empty line makes "the page said it" a claim about one thing only.
+    // Clear the row so whatever the arrival printed is not taken for this item's sentence.
     if let Some(status) = ui::find_status(window.upcast_ref()) {
         status.set_text("");
     }
@@ -102,8 +93,7 @@ fn picker(window: &adw::ApplicationWindow) -> gtk::DropDown {
         .expect("`voice-picker` is a dropdown")
 }
 
-/// Count the lines the log holds that read like one of S1's two refusal sentences, from `mark` on: the
-/// log is process-wide and earlier checks in this file filled it with their own refusals.
+/// S1's refusal sentences in the log from `mark` on.
 fn refusals_in_log(mark: usize) -> usize {
     ui::window_logs()[mark..]
         .iter()
@@ -113,7 +103,6 @@ fn refusals_in_log(mark: usize) -> usize {
         .count()
 }
 
-/// The rows the dropdown offers, as their labels.
 fn labels_of(picker: &gtk::DropDown) -> Vec<String> {
     let Some(list) = picker
         .model()
@@ -130,28 +119,21 @@ fn labels_of(picker: &gtk::DropDown) -> Vec<String> {
         .collect()
 }
 
-/// The voices folder the refusal names — read through the app's own door rather than guessed here, so
-/// the assertion holds wherever the settings point.
+/// Read through the app's own door, so the assertion holds wherever the settings point.
 fn voices_dir() -> String {
     naivepost::ui::narrate_voices::voices_folder()
         .display()
         .to_string()
 }
 
-/// S1: a slot Prepare has no recording for is refused in Prepare's own words. What the picker does with an
-/// unoffered voice (no row at all) is `sec_07_narrate_5_rules.rs`'s claim over the same setup; this item's
-/// half is that the page SAYS which of the two ways the voice went missing.
+/// S1: a slot Prepare has no recording for is refused in Prepare's own words.
 fn check_untagged_narrator(app: &adw::Application) {
     let _ = scratch_root("untagged");
     let mut state = base_state();
     state.voice = "narrator3".into();
     state.narrators = 2;
     let (window, mark) = narrate_page(app, state);
-    // BOTH halves of §1's rule at the widget: the sentence on the row AND no row to pick. The status line
-    // alone would pass with a dropdown still offering voices, and an empty dropdown alone would pass with
-    // the page silent, so this check is the two of them together.
-    // The missing voice is its own first row, shown chosen, and the voices on offer follow it, so one can be picked
-    // (2026-11-21: the list was emptied, a dead end until the voice came back).
+    // The missing voice is its own first row, shown chosen, and the voices on offer follow it so one can be picked.
     let shown = labels_of(&picker(&window));
     assert_eq!(
         shown.first().map(String::as_str),
@@ -176,9 +158,7 @@ fn check_untagged_narrator(app: &adw::Application) {
         refusals_in_log(mark) >= 1,
         "and it reached the log as well as the row"
     );
-    // Not a dead end: a voice under it can be picked. The pick takes the missing row away, so the picker's rows
-    // are swapped; done inside the dropdown's own signal that freed the selection GTK was still notifying, a GLib
-    // critical every time and now and then a crash (2026-11-23).
+    // The pick removes the missing row; doing that inside the dropdown's own signal freed what GTK was notifying.
     let criticals = CRITICALS.load(Ordering::SeqCst);
     picker(&window).set_selected(2);
     common::settle();
@@ -229,8 +209,7 @@ fn check_legacy_own_voice(app: &adw::Application) {
     state.narrators = 2;
     let narrators = state.narrators;
     let (window, mark) = narrate_page(app, state);
-    // A page that opens on a voice it CAN show prints no refusal: the log is what proves it, since the
-    // status line also carries whatever the arrival at this page said.
+    // The log proves no refusal: the status line also carries whatever the arrival said.
     let refusals = || refusals_in_log(mark);
     let picker = picker(&window);
     let options = naivepost::narrate_screen::voice_options(narrators, &[]);
@@ -250,8 +229,7 @@ fn check_legacy_own_voice(app: &adw::Application) {
     RAN_OWN.store(true, Ordering::SeqCst);
 }
 
-/// `refresh` runs on every seek, tick and row select, so the reason is told once per voice rather than
-/// once per repaint.
+/// `refresh` runs on every seek, tick and row select, so the reason is told once per voice.
 fn check_the_refusal_is_told_once(app: &adw::Application) {
     let _ = scratch_root("once");
     let mut state = base_state();
@@ -260,8 +238,7 @@ fn check_the_refusal_is_told_once(app: &adw::Application) {
     let (window, mark) = narrate_page(app, state);
     let said = status_text(&window);
     assert!(said.contains("not tagged on the Prepare step"), "{said}");
-    // Count the copies in the log: `say` writes every sentence there, so a repeated refusal is visible
-    // even though the status line can only ever hold the last one.
+    // The log holds every `say`, so a repeat shows there though the status line holds only the last.
     let count = refusals_in_log(mark);
     assert!(count >= 1, "the refusal reached the log too");
     for _ in 0..3 {
@@ -274,7 +251,6 @@ fn check_the_refusal_is_told_once(app: &adw::Application) {
         "three more repaints of the same voice added no copy of the sentence"
     );
     assert_eq!(status_text(&window), said, "and the row still carries it");
-    // A DIFFERENT missing voice is a different problem and gets its own sentence.
     let mut next = ui::read_state();
     next.voice = "gone-take".into();
     ui::set_state(next);

@@ -1,4 +1,4 @@
-//! 04 F1.17 (new): a choppy recording is sent to the frame-interpolation service and its pictures replaced.
+//! 04 F1.17: a choppy recording is sent to the frame-interpolation service and its pictures replaced.
 
 use naivepost::smooth::{self, Job};
 use std::path::Path;
@@ -21,7 +21,7 @@ fn f1_17_the_job_is_asked_for_as_the_service_reads_it() {
 
 #[test]
 fn f1_17_the_services_answers_are_read() {
-    // What the service answered on 2026-11-13 while it ran a job.
+    // A real answer of the service while it ran a job.
     let running = r#"{"id": "6a51cdea3563", "name": "x.mkv", "size": 10724307, "mode": "rife", "state": "running", "settings": {"start": 0.0, "end": "", "fps": 60, "frames": 0, "repeats": 0.05}, "error": "", "received": 10724307, "done": 0, "total": 1, "last": "900/1343 frames, 223 interpolated, 356s, ~3 min left"}"#;
     let job = smooth::parse_job(running).expect("a job");
     assert_eq!(
@@ -70,13 +70,12 @@ fn f1_17_the_result_keeps_the_recordings_own_sound_and_length() {
         smooth::done_log("13-57-03", 22, 1),
         ">>> [13-57-03] smoothed: 22 visible freeze(s) before, 1 now"
     );
-    // No server set: nothing is planned, so a project is prepared as it always was.
     assert_eq!(smooth::test("", ""), Err("no video server set".to_string()));
 }
 
 #[test]
 fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anything_goes_up() {
-    // What the service answered on 2026-11-13 while it ran a job: RIFE, this stage's.
+    // A real answer of the RIFE service while it ran a job.
     let rife = r#"{"id": "6a51cdea3563", "name": "x.mkv", "size": 10724307, "mode": "rife", "state": "running", "settings": {"start": 0.0, "end": "", "fps": 60, "frames": 0, "repeats": 0.05}, "error": "", "received": 10724307, "done": 0, "total": 1, "last": "900/1343 frames, 223 interpolated, 356s, ~3 min left"}"#;
     let job = smooth::parse_job(rife).expect("a job");
     assert_eq!(job.mode, "rife");
@@ -85,8 +84,7 @@ fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anythi
         None
     );
 
-    // What the same address answered the same POST on 2026-11-20, by then a deblur-only service: no mode, its
-    // own LTX settings. It ran a generative deblur over the job (and failed only for a missing ComfyUI node).
+    // The same address once it served deblur only: no mode, its own LTX settings.
     let deblur = r#"{"id": "ebcbf1b41067", "name": "2026-11-20 09-27-49.mkv", "size": 9109456, "state": "uploading", "settings": {"start": 0.0, "end": "", "fps": 60, "short_side": 816, "strength": 1.4, "sigmas": "1.0, 0.975, 0.725, 0.421875, 0.0", "model": "ltx-2.5-22b-distilled-Q5_K_M.gguf"}, "created": 1795183550.3278363, "error": "", "received": 0}"#;
     let job = smooth::parse_job(deblur).expect("a job");
     let why = smooth::not_interpolation("2026-11-20 09-27-49", "http://video:9001", &job)
@@ -108,12 +106,9 @@ fn f1_17_s4_a_server_that_does_not_take_the_job_as_rife_is_refused_before_anythi
         .contains("took the job as a \"deblur\" job"));
 }
 
-/// The same refusal on the stage's own path: a fake server that answers the job as the deblur-only service at the
-/// video address did on 2026-11-20. Nothing may go up and the recording stays as it is; the job is cancelled and
-/// deleted on the server.
+/// A fake server answers the job as a deblur-only service: nothing goes up, the job is cancelled and deleted.
 #[test]
 fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
-    use std::io::{BufRead, BufReader, Read, Write};
     let root = std::env::temp_dir().join(format!("naivepost-f117-deblur-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dir = root.join("deblur.naivepost");
@@ -137,8 +132,7 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
         .expect("ffmpeg runs");
     assert!(made.success());
     let before = std::fs::read(&video).unwrap();
-    // F1.6 S7's measure, written after the recording so it is read rather than measured again: one repeat of 0.1 s
-    // in 2 s is 30 a minute, well over the 3 that make a recording worth sending.
+    // F1.6 S7's measure, planted so it is read: one 0.1 s repeat in 2 s is 30 a minute, over the 3 worth sending.
     let frames = tree.frames_dir("take");
     std::fs::create_dir_all(&frames).unwrap();
     std::fs::write(
@@ -148,45 +142,14 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     .unwrap();
 
     let deblur = r#"{"id": "ebcbf1b41067", "name": "take.mkv", "size": 1, "state": "uploading", "settings": {"start": 0.0, "end": "", "fps": 30, "short_side": 816, "strength": 1.4, "model": "ltx-2.5-22b-distilled-Q5_K_M.gguf"}, "error": "", "received": 0}"#;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let record = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut first = String::new();
-            if reader.read_line(&mut first).is_err() {
-                continue;
-            }
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                    break;
-                }
-                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = rest.trim().parse().unwrap_or(0);
-                }
-            }
-            let mut body = vec![0u8; length];
-            let _ = reader.read_exact(&mut body);
-            let asked: Vec<&str> = first.split_whitespace().take(2).collect();
-            let asked = asked.join(" ");
-            let answer = if asked == "POST /api/jobs" {
-                deblur
-            } else {
-                "{}"
-            };
-            record.lock().unwrap().push(asked);
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
+    let server = crate::common::Fake::answering(move |seen| {
+        if seen.line() == "POST /api/jobs" {
+            deblur.into()
+        } else {
+            "{}".into()
         }
     });
+    let url = server.url();
 
     let mut conf = naivepost::settings::Conf::default();
     conf.video_server = url.clone();
@@ -199,7 +162,11 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     )
     .expect_err("a deblur server cannot smooth");
     assert!(refused.contains("does not smooth video"), "{refused}");
-    let asked = seen.lock().unwrap().clone();
+    let asked: Vec<String> = server
+        .seen()
+        .iter()
+        .map(crate::common::Seen::line)
+        .collect();
     assert!(
         !asked.iter().any(|line| line.starts_with("PUT")),
         "nothing went up: {asked:?}"
@@ -226,11 +193,9 @@ fn f1_17_s4_a_deblur_server_gets_no_upload_and_the_recording_is_left_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Review Prepare #13: a download cut off mid-stream fails the stage, the job is deleted on the service, and no
-/// `.part` stays beside the recording (first rewrite: the half-fetched result stayed, and the job stood on the server).
 #[test]
 fn f1_17_a_download_cut_short_leaves_no_part_and_no_job() {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::Write;
     let root = std::env::temp_dir().join(format!("naivepost-f117-cut-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dir = root.join("cut.naivepost");
@@ -267,57 +232,28 @@ fn f1_17_a_download_cut_short_leaves_no_part_and_no_job() {
             r#"{{"id": "j1", "name": "take.mkv", "size": 1, "state": "{state}", "mode": "rife", "error": "", "received": {received}}}"#
         )
     };
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let record = seen.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut first = String::new();
-            if reader.read_line(&mut first).is_err() {
-                continue;
-            }
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                    break;
-                }
-                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = rest.trim().parse().unwrap_or(0);
-                }
-            }
-            let mut body = vec![0u8; length];
-            let _ = reader.read_exact(&mut body);
-            let asked: Vec<&str> = first.split_whitespace().take(2).collect();
-            let asked = asked.join(" ");
-            record.lock().unwrap().push(asked.clone());
-            if asked.ends_with("/download") {
-                // Promises a megabyte and sends three bytes: the stream breaks mid-way.
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\nabc"
-                );
-                continue;
-            }
-            let answer = if asked == "POST /api/jobs" {
-                job("uploading", 0)
-            } else if asked.starts_with("PUT ") {
-                job("queued", u64::MAX / 2)
-            } else if asked == "GET /api/jobs/j1" {
-                job("done", u64::MAX / 2)
-            } else {
-                "{}".to_string()
-            };
+    let server = crate::common::Fake::raw(move |seen, mut stream| {
+        let asked = seen.line();
+        if asked.ends_with("/download") {
+            // Promises a megabyte and sends three bytes: the stream breaks mid-way.
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                answer.len()
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\nabc"
             );
+            return;
         }
+        let answer = if asked == "POST /api/jobs" {
+            job("uploading", 0)
+        } else if asked.starts_with("PUT ") {
+            job("queued", u64::MAX / 2)
+        } else if asked == "GET /api/jobs/j1" {
+            job("done", u64::MAX / 2)
+        } else {
+            "{}".to_string()
+        };
+        crate::common::fake::write_reply(stream, &answer.into());
     });
+    let url = server.url();
 
     let mut conf = naivepost::settings::Conf::default();
     conf.video_server = url.clone();
@@ -329,7 +265,11 @@ fn f1_17_a_download_cut_short_leaves_no_part_and_no_job() {
         &mut |_, _| {},
     );
     assert!(failed.is_err(), "a download cut short is no smoothed video");
-    let asked = seen.lock().unwrap().clone();
+    let asked: Vec<String> = server
+        .seen()
+        .iter()
+        .map(crate::common::Seen::line)
+        .collect();
     assert!(
         asked.contains(&"DELETE /api/jobs/j1".to_string()),
         "the job was deleted on the service: {asked:?}"

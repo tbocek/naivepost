@@ -1,6 +1,5 @@
-//! F1.11 — two words that touch in the aligner's times: the cut goes where they part in the sound, not on the aligner's
-//! 80 ms grid. 09-account 69.34: the cut after "Ethereum," sat 40 ms into the dropped "wie" and was heard; "Ethe-rum"
-//! fell to a 60 ms dip at 69.27-69.33 and "wie" rose at 69.335. Envelopes are written by hand at 200 Hz.
+//! F1.11 — two words that touch in the aligner's times: the cut goes where they part in the sound, not on the
+//! aligner's 80 ms grid (09-account 69.34). Envelopes are written by hand at 200 Hz.
 
 use naivepost::edges::{place_edges, Edges, PART_REACH};
 use naivepost::textfmt::Retake;
@@ -85,7 +84,7 @@ fn f1_11_place_edges_moves_a_touching_edge_to_where_the_words_part() {
         notes.iter().any(|n| n.contains("where the two words part")),
         "{notes:?}"
     );
-    // Without an envelope the boundary stays on the word times, as before.
+    // Without an envelope the boundary stays on the word times.
     let (bare, _) = place_edges(
         vec![Retake {
             s: 2.34,
@@ -137,8 +136,7 @@ fn measured(start: f64, peaks: &[u8]) -> Edges {
 
 #[test]
 fn f1_11_a_soft_onset_is_left_out_of_the_kept_clip() {
-    // 09-account on the recording's own clock, 69.240-69.400 s laid at 2.240: "-rum" falls, a valley, the soft "w"
-    // of the dropped "wie" from 69.3475, the aligner's boundary at 69.364.
+    // 09-account, 69.240-69.400 s laid at 2.240: "-rum" falls, a valley, the soft "w" of "wie", boundary at 69.364.
     let env = measured(
         2.240,
         &[
@@ -157,8 +155,7 @@ fn f1_11_a_soft_onset_is_left_out_of_the_kept_clip() {
 
 #[test]
 fn f1_11_a_short_word_said_straight_into_the_next_keeps_its_end() {
-    // A pause, then the kept "Weg" for 60 ms straight into the dropped "und": no valley at the boundary, and the
-    // pause before "Weg" is no place to cut — it would take the word.
+    // A pause, then the kept "Weg" straight into the dropped "und": the pause before "Weg" would take the word.
     let env = edges(&[(1.0, 2.0, 25), (2.1, 2.16, 25), (2.16, 2.4, 25)]);
     assert_eq!(
         env.parting(2.16),

@@ -1,10 +1,5 @@
-//! F3.10 S1 over a socket: the speed ask that goes out is the spec's own brief, and it carries the two
-//! tools §3.7 names for this job. One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see
-//! `captions_wire_harness.rs`.
-//!
-//! `rust/tests/suite/cut_proposed_speeds.rs` proves the rules with calls handed in as data. This proves the
-//! wire: the clip brief reaches the address the settings hold, the SPEEDS reply comes back through a chat
-//! envelope, and the rates it named are the calls that arrive — in the order the model asked for them.
+//! F3.10 S1 over a socket: the speed ask is the spec's own brief with the two tools §3.7 names, and the rates
+//! the reply names arrive in order. One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide).
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -16,16 +11,12 @@ use common::three_clips;
 use naivepost::cut_speed_pass::Call;
 use naivepost::speeds_ask;
 
-/// The answering shape for this job is a `set_clip_speed` CALL, not a `{"speeds": …}` document (§3's answer on
-/// this item: a call is the answer), so the fake answers in the tool shape the pass now insists on.
+/// The answer to this job is a `set_clip_speed` call, not a `{"speeds": …}` document (§3).
 fn speeds_json(speeds: &[(u32, f64)]) -> String {
     set_speeds_json(speeds)
 }
 
-/// Which clips carry a caption in this ask: clip 3, with its one caption — and the ask says so in its own
-/// words, `N caption(s) -- runs at 1` spelled as §F3.10 spells it.
-/// The `speed` rows that went OUT: §09 §10 gives a cache hit a line of its own, marked `cache`, and a
-/// count of requests must not read it as a second dial.
+/// The `speed` rows that went out: a cache hit has its own row marked `cache` (§09 §10), not a second dial.
 fn wire_rows(rows: &str) -> usize {
     rows.lines()
         .filter(|line| {
@@ -35,6 +26,7 @@ fn wire_rows(rows: &str) -> usize {
         .count()
 }
 
+/// Clip 3 carries one caption.
 fn captioned() -> Vec<(u32, usize)> {
     vec![(3, 1)]
 }
@@ -45,8 +37,7 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
     let llm = FakeLlm::start(vec![speeds_json(&[(1, 1.6), (2, 2.4)])]);
     let addr = point_at(&llm.url());
 
-    // A caption really is on clip 3: the count the ask quotes is read off a batch that holds a caption of
-    // the length the tool accepts, not typed into the test as a decoration.
+    // A caption really is on clip 3, of a length the tool accepts, so the count the ask quotes is read off it.
     let mut batch =
         naivepost::tools::clips::Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)]);
     batch.add_caption(3, 1.0, 6.0, "a line already on screen");
@@ -69,7 +60,7 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         "the ask went out and was answered: {:?}",
         asked.reason
     );
-    // S1's answer: both rates, in the order the model asked, nothing dropped on the way in.
+    // S1: both rates, in the order the model asked.
     assert_eq!(
         asked.calls,
         vec![Call { clip: 1, rate: 1.6 }, Call { clip: 2, rate: 2.4 }]
@@ -79,12 +70,9 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
     assert_eq!(seen.method, "POST", "a chat call is a POST");
     assert_eq!(seen.path, "/v1/chat/completions", "the LLM's chat path");
 
-    // The brief §F3.10 S1 spells: the footage total first, then each clip with its OWN seconds, and the
-    // captioned one marked so the refusal in S2 is a rule the model was told before it broke it.
-    // The request is JSON, so read the user message out of it instead of squinting at escaped text.
+    // §F3.10 S1's brief: the footage total, then each clip with its own seconds, the captioned one marked.
     let sent: serde_json::Value = serde_json::from_str(&seen.body).expect("the request is JSON");
-    // §10 §4: the speed pass is outside the four thinking-on prompts, so both spellings of the
-    // switch must reach the fake switched off.
+    // §10 §4: the speed pass is outside the four thinking-on prompts, so both spellings of the switch go off.
     assert_eq!(
         sent["enable_thinking"],
         serde_json::json!(false),
@@ -102,10 +90,7 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         seen.body.contains("CLIP 1: 20.0 s long"),
         "clip 1 went with its own seconds"
     );
-    // S1 (`briefs note captions ("…, N caption(s) -- runs at 1")`): the caption count rides in the clip's own
-    // line, spelled by `cut_speed_pass::brief` — the ask quotes the very brief the rules already write, so the
-    // wording that goes out and the wording the pass is pinned to cannot drift. S2 then refuses a fast rate
-    // over that clip: a rule the model was told before it broke it.
+    // S1: the caption count rides in the clip's own line, spelled by `cut_speed_pass::brief` itself.
     assert!(
         seen.body
             .contains("CLIP 3: 20.0 s long, 1 caption(s) -- runs at 1"),
@@ -115,15 +100,13 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         !seen.body.contains("CLIP 1: 20.0 s long,"),
         "an uncaptioned clip carries no count -- the mark would refuse a rate the cut could take"
     );
-    // No session seconds anywhere: the model is never asked for a number it would have to compute.
+    // No session seconds: the model is never asked for a number it would have to compute.
     assert!(
         !seen.body.contains("40.0 s long"),
         "clip 2's line is its own length, not where it sits: {addr}"
     );
 
-    // S1's rules, said to the model rather than only enforced afterwards. The gap is quoted, so the number
-    // the merge rule will use is the number the ask named: one value, read from §10's catalogue (§05 §6 is
-    // where this section's rows live, not Prepare's list `params::find` searches).
+    // The gap is quoted from §10's catalogue (§05 §6 rows, not Prepare's list `params::find` searches).
     let gap = params::cut()
         .into_iter()
         .find(|row| row.id == "P.policy.speedGapSeconds")
@@ -150,8 +133,7 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         "the shipped speed wording rode out with the house rules"
     );
 
-    // The two tools this item names, and ONLY those two. A model that is not told `set_clip_speed` exists
-    // answers in prose about dullness instead of asking for a rate.
+    // Only these two tools: a model not told `set_clip_speed` exists answers in prose instead of with a rate.
     let body: serde_json::Value = serde_json::from_str(&seen.body).expect("the request is JSON");
     let offered: Vec<&str> = body["tools"]
         .as_array()
@@ -184,7 +166,6 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         0,
         "nothing else is offered -- a caption or decoration tool here would invite an answer this pass ignores"
     );
-    // §4 gives speed no thinking, and the answer arrives with the model that was asked.
     assert_eq!(
         body["enable_thinking"].as_bool(),
         Some(false),
@@ -195,16 +176,13 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         Some("captions-model"),
         "the settings' model went out"
     );
-    // The timed row landed: every ask writes one, whatever the answer was.
     let rows = read(&fixture.tree.requests_tsv());
     assert!(
         rows.contains("speed"),
         "requests.tsv carries this job's row: {rows}"
     );
 
-    // The cache half of S1: the same ask again costs no wire. One scripted reply exists, so a second
-    // request would be handed the same text and pass for the wrong reason — the WIRE row count is the proof,
-    // because §09 §10 writes one row per REQUEST, and a cache hit's row is marked `cache`, not one.
+    // The cache half of S1: one scripted reply would pass a second request too, so the wire row count is the proof.
     let again = speeds_ask::ask_named(
         &fixture.tree,
         "Run the dull stretches fast.",
@@ -225,7 +203,7 @@ fn sec_10_parameters_4_prompts_s9_speeds_ask_is_thinking_off() {
         "one timed row, so the second ask dialled nobody: {rows}"
     );
 
-    // Delete the cache and the same question is a fresh one: the wire is dialled again, and the row count says so.
+    // No cache: the same question dials the wire again.
     std::fs::remove_dir_all(fixture.root.join("session.naivepost/cache/llm"))
         .expect("cache folder removed");
     let third = speeds_ask::ask_named(

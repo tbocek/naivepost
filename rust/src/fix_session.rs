@@ -1,19 +1,15 @@
-//! Fix's session halves: §F1.8 S1's placement row and S5–S7's merge, marking and text.
-//!
-//! [`crate::fix_transcripts`] holds the F1.8 rules and spawns nothing; [`crate::fix_call`] respells ONE source's transcript. This is the SESSION half: `offsets.tsv` before any block goes out, the merged `session.tsv`, the policy's marking pass and `session.txt`.
-//! Both rows are DIALS (`program:` markers the walk calls instead of forks): their work is file arithmetic over the whole session.
+//! F1.8's session halves: S1's placement row (`offsets.tsv`) and S5–S7's merge, marking pass and `session.txt`;
+//! both dials, file arithmetic over the whole session.
 
 use crate::layout::Tree;
 use crate::project::{MarkingPass, Project};
 use crate::textfmt::{FrameEvent, Line, Retake};
 use crate::{fix_transcripts, joins, retakes, run_stages};
 
-/// The marker for the leading row: place every source on the session clock and write `offsets.tsv`.
 pub const PLACEMENT_TASK: &str = "naivepost:fix-placement";
-/// The marker for the trailing row: merge, mark, and write `session.tsv` + `session.txt`.
 pub const SESSION_TASK: &str = "naivepost:fix-session";
 
-/// The placement row, only when the session has sources: an empty `session.tsv` would claim a run happened.
+/// Only when the session has sources: an empty `session.tsv` would claim a run happened.
 pub fn placement_rows(project: &Project) -> Vec<run_stages::Task> {
     (!project.sources.is_empty())
         .then(placement_row)
@@ -21,7 +17,6 @@ pub fn placement_rows(project: &Project) -> Vec<run_stages::Task> {
         .collect()
 }
 
-/// The merge row, under the same gate: no sources, no timeline to merge.
 pub fn merge_rows(project: &Project) -> Vec<run_stages::Task> {
     (!project.sources.is_empty())
         .then(merge_row)
@@ -29,17 +24,14 @@ pub fn merge_rows(project: &Project) -> Vec<run_stages::Task> {
         .collect()
 }
 
-/// S1's row: place every source and write `offsets.tsv`.
 pub fn placement_row() -> run_stages::Task {
     run_stages::Task::run_it("placing sources", PLACEMENT_TASK, Vec::new())
 }
 
-/// S5-S7's row: merge the timeline, run the marking pass, write `session.txt`.
 pub fn merge_row() -> run_stages::Task {
     run_stages::Task::run_it("merging the timeline", SESSION_TASK, Vec::new())
 }
 
-/// The walk's door for the placement row: S1 for the whole session.
 pub fn run_placement(
     _task: &crate::run_stages::Task,
     log: &mut impl FnMut(&str),
@@ -50,10 +42,7 @@ pub fn run_placement(
     Ok(())
 }
 
-/// The walk's door for the merge row: S5, S6 and S7.
-///
-/// The session fix step (§F1.8 S1-S4 over every recording, [`session_fix`] via [`crate::fix_transcripts::run`]) runs FIRST, and only if some source has no answers on disk: blocks read back from `cache/llm/fix` cost no ask (§S3's resume rule).
-/// A session with no settings folder skips the step and merges whatever transcripts are on disk.
+/// S5–S7, after [`session_fix`] when some source still has no answers on disk (cached blocks cost no ask).
 pub fn run_session(
     _task: &crate::run_stages::Task,
     log: &mut impl FnMut(&str),
@@ -61,7 +50,7 @@ pub fn run_session(
 ) -> Result<(), String> {
     let tree = session_tree()?;
     let project = crate::project::load(tree.dir()).unwrap_or_default();
-    // §S3's resume rule: a source whose FIXED file is on disk was walked by this run's per-source rows. Any other (resumed run, failed or skipped fix row) still owes blocks, and gets the whole-session walk over EVERY recording.
+    // §S3: a source whose fixed file is on disk was walked by this run's rows; any other still owes blocks.
     let placed = placed_sources(&project);
     if placed
         .iter()
@@ -72,7 +61,7 @@ pub fn run_session(
     merge_mark_write(&tree, &project, log, reached)
 }
 
-/// §F1.8 S1–S4 for the whole session in one walk: place, block by block over EVERY recording, write the fixed files. `ask` is [`fix_call::ask_once`], the clean-transcript job's door (§3.1 reads stay answerable, §09 §5's bound is applied by `llm_request::body`).
+/// §F1.8 S1–S4 for the whole session in one walk; `ask` is [`fix_call::ask_once`].
 pub fn session_fix(
     tree: &Tree,
     project: &Project,
@@ -80,7 +69,6 @@ pub fn session_fix(
     reached: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
     let Some(paths) = crate::settings::from_environment() else {
-        // No settings folder means nothing to dial; the merge still owes a timeline, so a silent skip.
         return Ok(());
     };
     let conf = crate::settings::read(&paths).unwrap_or_default();
@@ -100,16 +88,14 @@ pub fn session_fix(
     Ok(())
 }
 
-/// Resolve the session folder the way every other dial does (§1's re-read-per-request seams).
 fn session_tree() -> Result<Tree, String> {
     let session = crate::startup::open_dir();
     Tree::new(&session)
         .map_err(|_| format!("{}: not a project folder to fix into", session.display()))
 }
 
-/// The project's rows in session-clock order: by the start each file name's timestamp places it at ([`placed_sources`]); stable, so unstamped rows keep their added order.
+/// By the start each file name's timestamp places it at; stable, so unstamped rows keep their added order.
 pub fn in_clock_order(project: &Project) -> Vec<&crate::project::Source> {
-    // The talk in the order it was recorded: [`placed_sources`] holds the talk alone, a clip from elsewhere left out.
     let talk: Vec<&crate::project::Source> = project
         .sources
         .iter()
@@ -127,7 +113,7 @@ pub fn in_clock_order(project: &Project) -> Vec<&crate::project::Source> {
 }
 
 pub fn placed_sources(project: &Project) -> Vec<fix_transcripts::Source> {
-    // The talk only: a clip from elsewhere has no transcript to fix and no place on the session's clock.
+    // A clip from elsewhere has no transcript to fix and no place on the session's clock.
     let talk: Vec<&crate::project::Source> = project
         .sources
         .iter()
@@ -154,15 +140,11 @@ pub fn placed_sources(project: &Project) -> Vec<fix_transcripts::Source> {
         .collect()
 }
 
-/// The lane a project row files its transcripts under: [`crate::audio_task::source_lane`], the file name less its LAST
-/// extension, as every stage files it. Read up to the first dot, a voice split's halves (`lecture.split-voice.wav`)
-/// read the original's `inputs/lecture` and `talk.v2.mkv` an empty `inputs/talk`.
+/// The file name less its last extension ([`crate::audio_task::source_lane`]), so a voice split's halves keep theirs.
 pub(crate) fn lane_of(source: &crate::project::Source) -> String {
     crate::audio_task::source_lane(&source.path)
 }
 
-/// S1: place every source and write `offsets.tsv`, saying each pairing out loud.
-///
 /// Returns the placed list so the merge reads the seconds from here, not a second clock computation.
 pub fn place_and_write(
     tree: &Tree,
@@ -177,20 +159,18 @@ pub fn place_and_write(
     Ok(placed)
 }
 
-/// S5–S7: the merged timeline, the marking pass the policy names, and the text the cut reads.
 pub fn merge_mark_write(
     tree: &Tree,
     project: &Project,
     log: &mut impl FnMut(&str),
     reached: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
-    // S1 again, cheaply: a run that reached this row without the placement row still gets the same seconds.
     let placed = place_and_write(tree, project, &mut |_| {})?;
     let mut lines_by_source: Vec<(String, Vec<Line>)> = Vec::new();
     let mut events_by_source: Vec<(String, Vec<FrameEvent>)> = Vec::new();
     for source in &placed {
         let at = source.start;
-        // The FIXED rows if the fix rows wrote them, else the ASR rows: a source whose fixer refused still belongs on the timeline.
+        // The fixed rows, else the ASR rows: a source whose fixer refused still belongs on the timeline.
         let mut lines = read_fixed(tree, source);
         for line in lines.iter_mut() {
             line.start += at;
@@ -207,7 +187,6 @@ pub fn merge_mark_write(
         }
     }
 
-    // S5: one timeline, events labelled EVENT, sorted by start.
     let rows = fix_transcripts::merge_session(&lines_by_source, &events_by_source);
     crate::textfmt::write_session(&rows, &tree.session_tsv())?;
     let sources = lines_by_source
@@ -218,7 +197,7 @@ pub fn merge_mark_write(
         .len();
     log(&fix_transcripts::timeline_log(rows.len(), sources));
 
-    // S6: the pass P.policy.markingPass names. Its failure is a sentence, not this row's end: losing the fixes to a marking refusal would be worse.
+    // S6: a marking failure is a sentence, not this row's end: losing the fixes to it would be worse.
     let pass = crate::policy::marking_pass_of(&project.policy);
     let marks = match fix_transcripts::marks_for(pass, || {
         run_marking_pass(tree, project, pass, log, reached)
@@ -230,7 +209,6 @@ pub fn merge_mark_write(
         }
     };
 
-    // S7: the text the cut model reads, which is also the text the person opens.
     let narrator = narrator_of(project);
     let text = fix_transcripts::labelled(&rows, &narrator, &marks);
     fix_transcripts::write_session_text(tree, &text)?;
@@ -242,10 +220,7 @@ pub fn merge_mark_write(
     Ok(())
 }
 
-/// The fixed rows for one source, with the commentary/video choice the fix leg wrote them under.
-/// The EVENT rows of the session timeline as [`merge_mark_write`] wrote them (`session.tsv`): what was on screen,
-/// on the session clock the marking pass numbers its lines on, so a `get_events` read answers the seconds of the
-/// lines beside it. Empty before the timeline is written.
+/// `session.tsv`'s EVENT rows, on the clock the marking pass numbers lines on; empty before it is written.
 pub fn session_events(tree: &Tree) -> Vec<FrameEvent> {
     crate::textfmt::read_session(&tree.session_tsv())
         .unwrap_or_default()
@@ -267,12 +242,11 @@ fn read_fixed(tree: &Tree, source: &fix_transcripts::Source) -> Vec<Line> {
     crate::textfmt::read_lines(&path).unwrap_or_else(|_| fallback_transcript(tree, source))
 }
 
-/// No fixed file yet (nothing was fixed, or this source's fix row failed): the ASR transcript stands.
 fn fallback_transcript(tree: &Tree, source: &fix_transcripts::Source) -> Vec<Line> {
     fix_transcripts::load_transcript(tree, &source.base).unwrap_or_default()
 }
 
-/// The narrator's lane: the row ticked as the narrator (§4 labels that microphone by role, not by diariser). Empty when nobody was named: no invented speaker.
+/// The row ticked as narrator (§4); empty when nobody was named: no invented speaker.
 pub fn narrator_of(project: &Project) -> String {
     project
         .sources
@@ -282,7 +256,7 @@ pub fn narrator_of(project: &Project) -> String {
         .unwrap_or_default()
 }
 
-/// S6: run whichever marking pass the policy names and read back the stretches they wrote. A pass that ran and produced nothing is not an error.
+/// A pass that ran and produced nothing is not an error.
 pub fn run_marking_pass(
     tree: &Tree,
     project: &Project,
@@ -290,7 +264,6 @@ pub fn run_marking_pass(
     log: &mut impl FnMut(&str),
     reached: &mut dyn FnMut(f64, &str),
 ) -> Result<Vec<fix_transcripts::Mark>, String> {
-    // Each pass says its lines as it goes, so they stand beside its own exchange lines in the log.
     let lines = match pass {
         MarkingPass::Retakes => {
             reached(0.0, "marking retakes");
@@ -308,7 +281,7 @@ pub fn run_marking_pass(
     Ok(marks_to_fix(&stored))
 }
 
-/// A stored mark as this step folds it: `to` is where the removal ends (wider than `e` when the abandoned words go with everything up to them), `again == 0.0` means no later take.
+/// `to` is where the removal ends (wider than `e` when abandoned words go too); `again == 0.0` means no later take.
 pub fn marks_to_fix(stored: &[Retake]) -> Vec<fix_transcripts::Mark> {
     stored
         .iter()

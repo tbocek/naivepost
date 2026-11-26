@@ -1,6 +1,5 @@
 //! §05 F2.9 S2: footage pasted at the line goes in as Insert's cards do: the scene the line stands in splits there,
-//! and the scenes stay in time order. First rewrite: the copy went on the end of the list, unsorted and unsplit, so
-//! ▶✂✂ counted a join that was not one.
+//! and the scenes stay in time order.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_copy::{self, Hand};

@@ -1,4 +1,4 @@
-//! 03-shell §1 (new) "The log shows what matters": the pane leaves out what repeats per frame and per recording.
+//! 03-shell §1 "The log shows what matters": the pane leaves out what repeats per frame and per recording.
 
 use naivepost::log_shown;
 

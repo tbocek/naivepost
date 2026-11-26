@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::source_probe::Tool;
 
-/// The probe's arguments: the stream's own rate. `r_frame_rate` not `avg_frame_rate`, so a variable-rate file steps the same each press.
+/// `r_frame_rate`, not `avg_frame_rate`, so a variable-rate file steps the same each press.
 pub fn fps_args(path: &Path) -> Vec<String> {
     vec![
         "-v".to_string(),
@@ -22,7 +22,7 @@ pub fn fps_args(path: &Path) -> Vec<String> {
     ]
 }
 
-/// Parse what ffprobe prints (`"30000/1001"`, `"25"`); empty, zero denominator (`"0/0"`) or unparsable is `None`.
+/// `"30000/1001"` or `"25"`; empty, `"0/0"` or unparsable is `None`.
 pub fn parse_rate(answer: &str) -> Option<f64> {
     let text = answer.trim();
     if text.is_empty() {
@@ -42,7 +42,6 @@ pub fn parse_rate(answer: &str) -> Option<f64> {
     (rate.is_finite() && rate > 0.0).then_some(rate)
 }
 
-/// Ask the tool via `run` ([`crate::source_probe::run_ffprobe`] in the program, a stub in a test).
 pub fn probe(ffprobe: &str, path: &Path, run: &Tool) -> Option<f64> {
     let asked = fps_args(path);
     let flags: Vec<&str> = asked.iter().map(String::as_str).collect();
@@ -50,7 +49,7 @@ pub fn probe(ffprobe: &str, path: &Path, run: &Tool) -> Option<f64> {
     parse_rate(&answer)
 }
 
-/// Which ffprobe to ask: next to the configured ffmpeg (§1), as [`crate::ui::cut_paste_line`] does.
+/// Next to the configured ffmpeg (§1).
 fn ffprobe_program() -> String {
     let configured = crate::settings::from_environment()
         .map(|paths| crate::settings::read(&paths).unwrap_or_default().ffmpeg)
@@ -64,7 +63,6 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, f64>> {
     SLOT.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The rate to step at for this window's session: the footage file's own, else [`crate::cut_line::FALLBACK_FPS`] with a logged reason.
 pub fn session_fps() -> f64 {
     let Some(file) = footage_file() else {
         crate::ui::window::log_line(&format!(
@@ -99,8 +97,7 @@ fn ask(file: &Path) -> f64 {
     rate
 }
 
-/// The footage row's file, resolved with `layout::resolve`, if it exists.
-/// DECISION where the spec is silent: with several cameras the footage-marked row is what ▶ plays ([`crate::ui::cut_record_play`]) and its rate is the session's.
+/// The footage row's file, if it exists; with several cameras that row's rate is the session's (the spec is silent).
 fn footage_file() -> Option<PathBuf> {
     let written = crate::ui::cut_paste_line::footage_source_path()?;
     let root = std::env::current_dir().unwrap_or_default();

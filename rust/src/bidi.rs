@@ -17,8 +17,7 @@ pub struct Browser {
 
 impl Drop for Browser {
     fn drop(&mut self) {
-        // Kill, not a polite quit: a private window on a throwaway profile holds nothing worth the seconds a
-        // shutdown takes.
+        // Kill, not quit: a throwaway private profile holds nothing worth a shutdown's seconds.
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.profile);
@@ -26,7 +25,6 @@ impl Drop for Browser {
 }
 
 impl Browser {
-    /// Launch `firefox` and open its BiDi session, within `deadline`.
     pub fn launch(firefox: &Path, deadline: Instant) -> Result<Browser, String> {
         static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -59,8 +57,7 @@ impl Browser {
             if let Some(port) = written.filter(|port| *port > 0) {
                 break port;
             }
-            // A browser that has already exited will never open its port: say so now rather than waiting
-            // out the boot window.
+            // An exited browser will never open its port: say so instead of waiting out the boot window.
             if let Some(Ok(Some(status))) = guard.child.as_mut().map(|c| c.try_wait()) {
                 return Err(format!(
                     "{} exited ({status}) before opening its port",
@@ -170,7 +167,7 @@ struct Socket {
 }
 
 impl Socket {
-    /// The opening handshake (RFC 6455 §4.1), the answer checked for `101` and the right accept key.
+    /// The opening handshake (RFC 6455 §4.1), checking for `101` and the right accept key.
     fn open(
         stream: TcpStream,
         host: &str,

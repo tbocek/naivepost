@@ -1,24 +1,15 @@
-//! F6.1 S1/S5's offer half: §2's "whether tools are offered" line, said ONCE PER STEP with the reason.
-//!
-//! The wording itself is `web_tools::unavailable_log`'s (pinned in `tests/suite/web_tools_f6_1.rs`). What that file
-//! cannot prove is the part this item adds: a step asks many times — narrate runs up to three attempts, the cut
-//! loop many rounds per attempt — and §2 says the reason is logged once per STEP, not once per ask. That memory
-//! lives in `crate::llm_web_offer`, and these checks drive it the way the flows do.
-//!
-//! Every case names its own step, because the memory is process-wide by design (a machine does not grow a
-//! browser mid-run) and one binary holds all the cases.
+//! F6.1 S1/S5's offer half: §2's "whether tools are offered" line, said once per step (not per ask) with the
+//! reason. The memory is process-wide, so every case names its own step.
 
 use naivepost::llm_web_offer;
 use naivepost::roles::Job;
 use naivepost::tools::{self, Tool};
 
-/// A name no filesystem can stat: the settings box filled with a path that is not a browser.
 const MISSING: &str = "/definitely/not/a/browser/naivepost-test-firefox";
 
 #[test]
 fn f6_1_s1_web_offer_reason_is_said_once_per_step() {
-    // A step that has never been told hears the reason; the same step asking again (narrate's second attempt,
-    // the cut's next round) hears nothing, while a DIFFERENT step still gets its own line.
+    // The same step asking again hears nothing; a different step still gets its own line.
     let first = llm_web_offer::unavailable_log("f6_1_once_narrate", MISSING)
         .expect("the first ask explains");
     assert!(
@@ -67,14 +58,12 @@ fn f6_1_s1_web_tools_drop_when_no_browser_and_the_step_says_why() {
         !filtered.contains(&Tool::WebRead),
         "web_read is not promised: {filtered:?}"
     );
-    // The job's OWN tools survive, in the catalogue's order — only the two web rows went.
     let kept: Vec<Tool> = offered
         .iter()
         .copied()
         .filter(|t| !tools::is_web_tool(*t))
         .collect();
     assert_eq!(filtered, kept, "exactly the web pair is missing");
-    // And a second ask from the same step gets the same filtered list with no repeated line.
     let (again, repeat) = llm_web_offer::offer("f6_1_s1_dropped_offer", MISSING, &offered);
     assert_eq!(again, kept, "the offer stays filtered");
     assert_eq!(repeat, None, "§2: once per step, not once per ask");
@@ -82,9 +71,7 @@ fn f6_1_s1_web_tools_drop_when_no_browser_and_the_step_says_why() {
 
 #[test]
 fn f6_1_s1_the_four_reasons_come_out_in_s2_words() {
-    // Each reason wants a different fix, so each gets its own sentence. Flatpak cannot be entered from a test,
-    // so it is checked where the wording lives (`web_tools::unavailable_log`'s own argument), and the three the
-    // program can meet on this machine are checked through the once-per-step door.
+    // Flatpak cannot be entered from a test, so it is checked through `web_tools::unavailable_log`'s argument.
     assert_eq!(
         naivepost::web_tools::unavailable_log("f6_1_s1_flatpak", "firefox", true, true, ""),
         Some(">>> f6_1_s1_flatpak: no web search inside Flatpak".to_string())
@@ -100,8 +87,7 @@ fn f6_1_s1_the_four_reasons_come_out_in_s2_words() {
                 .to_string()
         )
     );
-    // Nothing named AND nothing on PATH is §2's "name one in the settings" line; a machine that does have a
-    // firefox answers nothing, which is why the empty box defers to the lookup.
+    // A machine that has a firefox answers nothing here, which is why the empty box defers to the lookup.
     let empty = llm_web_offer::unavailable_log("f6_1_s1_empty", "");
     match empty {
         None => assert!(
@@ -118,8 +104,7 @@ fn f6_1_s1_the_four_reasons_come_out_in_s2_words() {
 #[test]
 fn f6_1_s1_the_cut_step_reports_why_it_has_no_web() {
     use naivepost::ui::cut_suggest_watch::Call;
-    // The cut page's own attempt state decides what goes out (§8's withdrawal rides on it), so the wire check is
-    // that a run whose machine has no browser never offers the web pair — and says §2's line for the step `cut`.
+    // The cut page's attempt state decides what goes out (§8's withdrawal rides on it).
     let mut call = Call::new();
     call.with_web(false);
     let (offered, withdrawn) = call.offer();
@@ -143,7 +128,6 @@ fn f6_1_s1_the_cut_step_reports_why_it_has_no_web() {
             "{name} survives: the model must still be able to build a cut"
         );
     }
-    // The step's own reason line, through the door `run_model` calls: once, in §2's words, for the step `cut`.
     let line = llm_web_offer::unavailable_log("cut", MISSING).expect("the cut step says why");
     assert_eq!(
         line,

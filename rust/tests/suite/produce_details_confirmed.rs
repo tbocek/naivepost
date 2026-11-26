@@ -1,20 +1,5 @@
-//! §08-produce#6-details-confirmed-against-the-code-verification-pass — 08 §6, checked against the code.
-//!
-//! §6 is the spec's own audit: the details that were read back out of the Go prototype and found to matter. It
-//! has no numbered steps, so its bullets are read here as S1..S10 (clip planning refusals; the planning log
-//! lines; what `produce/clips/` also holds; muxing; the legacy `produce` keys; translation; frame boxes;
-//! publish; the `<video>` tag; the stamp) and one test per bullet pins them.
-//!
-//! Most bullets name a rule that already lives in the module owning its flow, so these tests call *that* code
-//! through [`naivepost::produce_details`] rather than a copy of it — the point of a verification pass is that
-//! the sentence and the shipped function agree, not that a second function says the same thing.
-//!
-//! Ids used: `tool:ffmpeg.encode` (the mux line, `joined.<container>`, everything in `produce/clips/`),
-//! `P.machine.thumbnailLongSide`, `P.policy.gameVolume`, `P.policy.subtitleRowChars`,
-//! `P.policy.subtitleHoldSeconds`, `P.policy.subtitleMinSeconds`, `P.policy.publishFrames`,
-//! `P.eng.publishMaxFrames`, and the bare ids §6 needs that §10 has no row for (`machine.driftSeconds`,
-//! `machine.boundsToleranceSeconds`, `preview.dragMinPx`, `machine.descriptionHeadingChars`,
-//! `machine.labelledLinesMax`).
+//! §08-produce §6 details confirmed — one test per §6 bullet (read as S1..S10), calling the owning module's code
+//! through [`naivepost::produce_details`] so the sentence and the shipped function agree.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,7 +16,6 @@ use naivepost::roles::Language;
 
 const ITEM: &str = "§08-produce#6-details-confirmed-against-the-code-verification-pass";
 
-/// A language row as `SUBTITLE_LANGUAGES` spells it: code, ISO-639-2 tag, name.
 fn language(code: &str, tag: &str, name: &str) -> Language {
     Language {
         code: code.to_string(),
@@ -49,14 +33,6 @@ fn cue(text: &str, s: f64, e: f64) -> subs::Cue {
     }
 }
 
-// ---- S1: clip planning refusals and the rules behind them -------------------------
-
-// ---- S2: the planning log lines -----------------------------------------------------
-
-// ---- S3: what produce/clips/ also holds ---------------------------------------------
-
-// ---- S4: muxing ---------------------------------------------------------------------
-
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_and_stored_defaults(
 ) {
@@ -68,20 +44,16 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
         language("de", "deu", "Deutsch"),
         language("fr", "fra", "Français"),
     ];
-    // A listed language carries its ISO-639-2 tag and its own name, so a player's menu reads what the person ticked.
     assert_eq!(
         details::language_tag("de", &list),
         ("deu".to_string(), "Deutsch".to_string())
     );
-    // An unlisted one has no tag to carry: `und`, named by its upper-cased code so it still reads as a label.
     assert_eq!(
         details::language_tag("nl", &list),
         ("und".to_string(), "NL".to_string())
     );
     assert_eq!(details::UNDETERMINED_TAG, "und");
 
-    // tool:ffmpeg.encode — one input per track, each mapped to its own stream and tagged. Indices start after
-    // the two streams, which is why an append-only list matters.
     let dir = temp_dir("mux");
     let (video, audio, out) = (dir.join("v.mp4"), dir.join("a.m4a"), dir.join("final.mp4"));
     let tracks = [
@@ -94,16 +66,13 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
     };
     let argv = render::mux_command(&video, &audio, &tracks, &settings, &out, &list);
     let line = argv.join(" ");
-    // Two streams plus one input per track: indices append-only, so a later filter's [N:a] still points at its
-    // own file.
+    // Two streams plus one input per track, append-only, so a later filter's [N:a] still points at its own file.
     assert_eq!(
         argv.iter().filter(|a| a.as_str() == "-i").count(),
         4,
         "{line}"
     );
-    // Each track is tagged with its ISO-639-2 code and its name (§6: "so players name them"), never with the
-    // stream's own index; an unlisted language falls back to `und` named by its upper-cased code.
-    // Per-stream metadata: `-metadata:s:s:<n>` names the subtitle stream, its value follows.
+    // `-metadata:s:s:<n>` names the subtitle stream; its value follows.
     let tagged: Vec<String> = argv
         .windows(2)
         .filter(|w| w[0].starts_with("-metadata:s:s:") && w[1].starts_with("language="))
@@ -114,14 +83,13 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
         ["s:s:0:language=deu", "s:s:1:language=und"],
         "{argv:?}"
     );
-    // Per-stream metadata: `-metadata:s:s:<n>` names the subtitle stream, its value follows.
     let named: Vec<String> = argv
         .windows(2)
         .filter(|w| w[0].starts_with("-metadata:s:s:") && w[1].starts_with("title="))
         .map(|w| format!("{}:{}", w[0].trim_start_matches("-metadata:"), w[1]))
         .collect();
     assert_eq!(named, ["s:s:0:title=Deutsch", "s:s:1:title=NL"], "{argv:?}");
-    // Burned-in asks for nothing in the container, and §5's rule holds whatever the caller handed as tracks.
+    // Burned-in asks for nothing in the container, whatever tracks the caller handed.
     let burned =
         render::mux_command(&video, &audio, &tracks, &Produce::default(), &out, &list).join(" ");
     assert!(
@@ -129,7 +97,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
         "burned-in muxes no track: {burned}"
     );
 
-    // webm carries no subtitle stream whatever the tick says, and §6 wants that said out loud afterwards.
+    // webm carries no subtitle stream whatever the tick says, and §6 wants that said.
     let webm = Produce {
         container: Container::Webm,
         subtitles: Subtitles::TrackInFile,
@@ -156,16 +124,14 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
         details::WEBM_SRT_LOG,
         "webm cannot carry an srt track — the subtitles are the files beside the video"
     );
-    // Webm never reaches the codec question: the container rule has already answered "no tracks", which is why
-    // the mux above maps nothing. mp4 takes mov_text, mkv takes srt.
+    // Webm never reaches the codec question; mp4 takes mov_text, mkv takes srt.
     let (_, webm_tracks) =
         screen::apply_container_rules(Container::Webm, Codec::Vp9, Subtitles::TrackInFile);
     assert_eq!(webm_tracks, Subtitles::None);
     assert_eq!(render::subtitle_codec(Container::Mp4), "mov_text");
     assert_eq!(render::subtitle_codec(Container::Mkv), "srt");
 
-    // An unknown stored subtitle mode reads as none in the video: guessing burned-in would letter a picture
-    // nobody asked to letter. A stored resolution no longer offered falls back to the row's default.
+    // An unknown stored mode reads as none, not burned-in; an unoffered resolution falls back to the default.
     assert_eq!(details::stored_subtitle_mode(false), Subtitles::None);
     assert_eq!(details::stored_subtitle_mode(true), Subtitles::TrackInFile);
     assert_eq!(
@@ -175,10 +141,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s4_mux_
     assert_eq!(details::stored_resolution(true), project::Resolution::P1080);
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ---- S5: legacy `produce` keys -------------------------------------------------------
-
-// ---- S6: translation -----------------------------------------------------------------
 
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_translation() {
@@ -194,7 +156,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         "erste zeile\nzweite zeile"
     );
 
-    // A cue with no words is never counted missing nor re-asked: nothing was sent, so nothing can come back.
+    // A cue with no words is never sent, so never counted missing nor re-asked.
     let empty = cue("", 0.0, 2.0);
     assert!(subs::sent_text(&empty).is_empty());
     let original = vec![(1usize, "one".to_string()), (2, "two".to_string())];
@@ -206,9 +168,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         "only the line that was asked for and not answered"
     );
 
-    // Answers are read back by number (`produce_translate_ask::parse_numbered`, the render's reader): the number,
-    // an optional dot, then a tab or a space; an unreadable or unasked line is skipped rather than shifted up, and
-    // the last answer per number wins.
+    // Read back by number (number, optional dot, tab or space); bad lines are skipped, the last answer wins.
     let answers = naivepost::produce_translate_ask::parse_numbered(
         "1\teins\n2 zwei\n3. drei\nthis line has no number\n9 not asked\n2 zwei later",
         &[1, 2, 3],
@@ -222,7 +182,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         "skipped, never shifted, and nothing unasked: {answers:?}"
     );
 
-    // Missing lines are named by number, and a track is never dropped for one bad line.
     let mut got = BTreeMap::new();
     got.insert(1, "eins".to_string());
     let merged = subs::merge("de", &original, &got);
@@ -231,8 +190,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
     let warning = merged
         .warning
         .expect("the log names what stayed untranslated");
-    // The wording is §6's, spelled by `produce_subtitles::left_in_original_log` and pinned there and in
-    // `tests/suite/produce_rules.rs`; this check is that the merge warns at all and names the number.
     assert!(warning.contains("subtitles: de"), "{warning}");
     assert!(warning.contains('2'), "the line number is named: {warning}");
 
@@ -240,7 +197,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
     assert!(subs::cached(true));
     assert!(!subs::cached(false));
 
-    // Wrapping rebalances at the middle and never drops a word (P.policy.subtitleRowChars = 42).
+    // P.policy.subtitleRowChars = 42: rebalanced at the middle, no word dropped.
     let long = "the quick brown fox jumps over the lazy dog and then keeps running for a while";
     let wrapped = subs::wrap(long);
     assert_eq!(wrapped.lines().count(), 2, "{wrapped}");
@@ -257,11 +214,9 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
         long.split_whitespace().collect::<Vec<&str>>(),
         "no word lost"
     );
-    // A break the model chose is kept, not re-wrapped.
     assert_eq!(subs::wrap("one\n two"), "one\n two");
 
-    // The track's last cue is extended to the readable minimum (P.policy.subtitleMinSeconds = 0.8), and the
-    // breath between two cues is closed to P.policy.subtitleHoldSeconds = 1.2.
+    // The last cue extends to P.policy.subtitleMinSeconds (0.8); gaps close to P.policy.subtitleHoldSeconds (1.2).
     let tail = subs::tidy(&[cue("the last line", 30.0, 30.2)]);
     assert_eq!(tail.len(), 1);
     assert!(
@@ -275,19 +230,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s6_tran
     assert_eq!(far[0].e, 1.0, "4 s of gap is a breath and stays one");
 }
 
-// ---- S7: frame boxes -----------------------------------------------------------------
-
-// ---- S8: publish ---------------------------------------------------------------------
-
-// ---- S9: the <video> tag -------------------------------------------------------------
-
-// ---- S10: the stamp ------------------------------------------------------------------
-
-// ---- this round: the three §6 rules that were only in a test before ---------------------
-
-/// A `produce_exec::Materials` with nothing behind it: no wav, no words, no translation reply.
-/// Built the way `tests/suite/produce_render_flow.rs` builds its one door — the closures and the list they read are
-/// leaked, because a per-test local cannot outlive the borrow `Materials` holds.
+/// A `Materials` with nothing behind it, leaked because a local cannot outlive the borrow `Materials` holds.
 fn bare_materials(
     cues: naivepost::produce_exec::Cues,
 ) -> naivepost::produce_exec::Materials<'static> {
@@ -338,8 +281,7 @@ fn bare_materials(
     }
 }
 
-/// The run a plan is asked over: one 10-second clip on a real tree, with whatever narration lines the caller
-/// gives it (the cues `plan` builds come from those, not from the `Cues` it is handed).
+/// One 10-second clip on a real tree with the caller's narration lines (`plan` builds its cues from those).
 fn plan_run(
     tree: &naivepost::layout::Tree,
     settings: Produce,
@@ -364,8 +306,6 @@ fn plan_run(
     )
 }
 
-/// §6 muxing, through the §6-named door: the known language is tagged with its ISO-639-2 code and named with
-/// its proper name, the unlisted one with `und` and its upper-cased code, and never with the stream index.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_tags_each_track_by_code_and_name(
 ) {
@@ -388,20 +328,18 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_t
         ..Default::default()
     };
     let argv = render::mux_command(&video, &audio, &tracks, &settings, &out, &list);
-    // Per-stream metadata: `-metadata:s:s:<n>` names the subtitle stream, its value follows.
+    // `-metadata:s:s:<n>` names the subtitle stream; its value follows.
     let tagged: Vec<String> = argv
         .windows(2)
         .filter(|w| w[0].starts_with("-metadata:s:s:") && w[1].starts_with("language="))
         .map(|w| format!("{}:{}", w[0].trim_start_matches("-metadata:"), w[1]))
         .collect();
-    // Per-stream metadata: `-metadata:s:s:<n>` names the subtitle stream, its value follows.
     let named: Vec<String> = argv
         .windows(2)
         .filter(|w| w[0].starts_with("-metadata:s:s:") && w[1].starts_with("title="))
         .map(|w| format!("{}:{}", w[0].trim_start_matches("-metadata:"), w[1]))
         .collect();
-    // Asserted against `language_tag`'s own answers where the seam can be reused, so the mux and the rule the
-    // inventory quotes cannot drift apart silently.
+    // Checked against `language_tag`'s own answers, so the mux and the rule cannot drift apart.
     let (de_tag, de_name) = details::language_tag("de", &list);
     let (nl_tag, nl_name) = details::language_tag("nl", &list);
     // A language spelled by its name is the same language: the page ticks names, the policy holds codes.
@@ -430,7 +368,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_t
         ],
         "{argv:?}"
     );
-    // The old shape, which said nothing: the stream's own index as its language.
+    // Never the stream's own index as its language.
     for index in 0..tracks.len() {
         assert!(
             !argv
@@ -442,9 +380,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_t
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// §6's "each subtitle track is its own input", asked of the live planner rather than of `mux_command`: a run
-/// with an own-language sheet and two translations muxes three inputs, own language first, each mapped to its
-/// own stream and tagged.
+/// §6 "each subtitle track is its own input", asked of the live planner: own language first, then translations.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_one_input_per_subtitle_track(
 ) {
@@ -457,8 +393,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
         subtitles: Subtitles::TrackInFile,
         ..Default::default()
     };
-    // The cue list a real press hands `plan`: §S4 builds it from the clip's own lines, so the run carries one
-    // narration line inside its single 10-second clip and `plan` answers with one cue to put on the sheet.
+    // One narration line in the single clip, so `plan` puts one cue on the sheet.
     let run = plan_run(
         &tree,
         settings.clone(),
@@ -480,17 +415,13 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
         !plan.cues.all.is_empty(),
         "the run's own line reached the sheet, or there is nothing to mux"
     );
-    // This container has no `SUBTITLE_LANGUAGES` to read, so every track lands on §6's fallback: `und`, named
-    // by its upper-cased code. A listed language would carry its ISO-639-2 tag instead — pinned by the tagging
-    // test through `produce_render::mux_command`, where the list is an argument.
     let argv = plan.mux.argv.join(" ");
-    // The joined file once (its picture and its sound are one input) + one input per track.
     assert_eq!(
         plan.mux.argv.iter().filter(|a| a.as_str() == "-i").count(),
         4,
         "the joined file plus own language plus two translations: {argv}"
     );
-    // Each track mapped from its own input, which follows the joined file's: input 1 + its index.
+    // Each track mapped from its own input, after the joined file's: input 1 + its index.
     for index in 0..3 {
         assert!(
             plan.mux
@@ -500,8 +431,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
             "track {index} mapped: {argv}"
         );
     }
-    // Own language first: the bare-stem sheet in the scratch folder, then `.de`, then `.fr` beside the video —
-    // the same three files, in the same order, as the sidecars this run writes.
+    // Own language first (bare-stem sheet in scratch), then `.de`, then `.fr`: the order of the sidecars.
     let positions: Vec<usize> = ["final.srt", "final.de.srt", "final.fr.srt"]
         .iter()
         .map(|name| {
@@ -521,7 +451,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
         },
         "the session's own track comes first: {argv}"
     );
-    // And each of them is tagged, not left to a player to call "Subtitle 1".
     assert_eq!(
         plan.mux
             .argv
@@ -540,8 +469,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
         3,
         "and every track carries a name: {argv}"
     );
-    // The translations carry their ISO-639-2 tag and name: with no `SUBTITLE_LANGUAGES` written, the app's own
-    // three answer (the prototype's `subLangs`); the first rewrite tagged every one `und`.
+    // With no `SUBTITLE_LANGUAGES` written the app's own three answer, so translations carry their tag and name.
     assert!(
         plan.mux
             .argv
@@ -563,7 +491,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
             .any(|w| w == ["-metadata:s:s:2", "title=French"]),
         "{argv}"
     );
-    // The same tracks are the sidecars beside the video: one fact, two places.
     assert_eq!(
         plan.sidecars.len(),
         3,
@@ -576,8 +503,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_mux_o
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// §6's webm half, on the live plan: the container keeps no text track, so the mux carries none whatever the
-/// tick says, and the run says where the subtitles are instead.
+/// §6's webm half on the live plan: the run says where the subtitles are instead.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_webm_never_gets_a_text_track(
 ) {
@@ -633,8 +559,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_webm_
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// §6's stamp half: an unwritable stamp is said in §6's own words and never fails the run, while a writable one
-/// still says the hash it wrote.
+/// §6's stamp half; a writable stamp still says the hash it wrote.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_unwritable_stamp_says_so_and_never_fails_the_run(
 ) {
@@ -669,8 +594,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_unwri
     );
     assert_eq!(stamp::read_stamp(&tree).as_deref(), Some("abc123"));
 
-    // Unwritable: the stamp path is taken by a DIRECTORY, so `fs::write` cannot answer with a file. Works for
-    // any user, unlike a chmod, which root would simply ignore.
+    // A directory takes the stamp path: unwritable for any user, unlike a chmod that root ignores.
     std::fs::remove_file(tree.final_stamp()).unwrap();
     std::fs::create_dir_all(tree.final_stamp()).unwrap();
     let mut said: Vec<String> = Vec::new();
@@ -693,7 +617,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_unwri
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The message `fs::write` gives when the stamp path is a directory — the same string `write_stamp` forwards.
+/// The message `fs::write` gives when the stamp path is a directory.
 fn path_error(tree: &naivepost::layout::Tree) -> String {
     match std::fs::write(tree.final_stamp(), b"x") {
         Ok(()) => panic!("the stamp path was supposed to be occupied by a directory"),
@@ -701,7 +625,7 @@ fn path_error(tree: &naivepost::layout::Tree) -> String {
     }
 }
 
-/// A `Plan` with only what `write_stamp` reads: the stamp hash, the video and its scratch folder.
+/// A `Plan` with only what `write_stamp` reads.
 fn plan_materials_plan(tree: &naivepost::layout::Tree) -> naivepost::produce_exec::Plan {
     naivepost::produce_exec::Plan {
         scratch_files: Vec::new(),
@@ -729,7 +653,6 @@ fn plan_materials_plan(tree: &naivepost::layout::Tree) -> naivepost::produce_exe
     }
 }
 
-/// what §6 says and every OTHER stored row keeps its own value.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_stored_subtitle_mode_and_resolution_fall_back_one_row_at_a_time(
 ) {
@@ -739,7 +662,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_store
     );
     let (root, _tree) = common::tree_in("stored-words");
 
-    // (i) + (ii) + (iii): a misspelt subtitle mode, with the rest of the block stated.
+    // A misspelt subtitle mode, with the rest of the block stated.
     std::fs::write(
         root.join("naivepost.json"),
         r#"{"produce": {"container": "mkv", "codec": "h265", "subtitles": "sidcar", "crf": 19, "game_volume": 0.4}}"#,
@@ -833,7 +756,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_store
         "a project that says nothing stale gets no notes: {report:?}"
     );
 
-    // §6's legacy half, unchanged by any of this.
+    // §6's legacy keys.
     std::fs::write(
         root.join("naivepost.json"),
         r#"{"produce": {"subs": "sidecar", "subs_from": "transcript", "bare": true, "game_vol": 0.0, "container": "webm"}}"#,
@@ -865,8 +788,7 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_store
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The seam tie: what §6's two fallback functions answer IS what the loader applied, so a rule checked only in
-/// isolation cannot pass this file.
+/// What §6's two fallback functions answer is what the loader applied.
 #[test]
 fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_stored_mode_is_asked_on_a_live_read(
 ) {
@@ -874,7 +796,6 @@ fn sec_08_produce_6_details_confirmed_against_the_code_verification_pass_s_store
         ITEM,
         "§08-produce#6-details-confirmed-against-the-code-verification-pass"
     );
-    // The logic seam, spelled once.
     assert_eq!(details::stored_subtitle_mode(false), Subtitles::None);
     assert_eq!(details::stored_subtitle_mode(true), Subtitles::TrackInFile);
     assert_eq!(

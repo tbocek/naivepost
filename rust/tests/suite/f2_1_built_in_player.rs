@@ -1,11 +1,6 @@
-//! F2.1 through the built-in player: ▶ plays the recording INSIDE the preview, as the prototype does (a playbin
-//! into the GTK4 sink, its paintable on the preview's picture), the red line follows the player (S4), ▶ again
-//! pauses it on its frame, and at the recording's end, with nothing to walk on to, the preview stops there (S3).
-//! The first port played through a `gst-play-1.0` subprocess that opened a window of its own while the preview
-//! stood on one frame.
-//!
-//! Needs GStreamer with `playbin` and `gtk4paintablesink` (the dev container installs both); a box without them
-//! has no built-in player, and the check says so rather than passing.
+//! F2.1 through the built-in player: ▶ plays the recording inside the preview, the red line follows the player (S4),
+//! ▶ again pauses it on its frame, and at the recording's end the preview stops there (S3).
+//! Needs GStreamer with `playbin` and `gtk4paintablesink`; without them the check says so rather than passing.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,7 +14,6 @@ use crate::common;
 
 static RAN: AtomicBool = AtomicBool::new(false);
 
-/// One stamped recording, 4 s long.
 const A: &str = "2026-10-18 19-21-52";
 
 fn project(root: &Path) -> PathBuf {
@@ -56,7 +50,6 @@ fn project(root: &Path) -> PathBuf {
     dir
 }
 
-/// Pump the loop until `done` or the limit; answers whether it came true.
 fn wait_for(mut done: impl FnMut() -> bool, limit: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < limit {
@@ -102,7 +95,6 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
             "and the preview's picture is the player's"
         );
 
-        // ▶ again pauses on the frame: the line stands still.
         play.emit_clicked();
         common::settle();
         assert!(!naivepost::play_back::running(), "\u{25b6} again paused it");
@@ -118,12 +110,11 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
             "and the picture stays on the player's frame"
         );
 
-        // F2.2 through the same player: ▶✂ plays the CUT, so the line jumps the dropped 1.5..2.5 s and the
-        // picture goes with it (the line's jump is followed by a seek), the player standing where the line does.
+        // F2.2 through the same player: ▶✂ plays the cut, so the line jumps the dropped 1.5..2.5 s and the picture
+        // seeks with it.
         ui::cut_picture::note_line_moved(&window, 0.6);
         let play_cut = ui::play_cut_button(&window).expect("\u{25b6}\u{2702} is on the page");
-        // F2.2 S2: one press switches a paused preview to the cut AND plays it (the prototype's `playAs`); the
-        // first rewrite only switched, and ▶✂ had to be pressed twice.
+        // F2.2 S2: one press switches a paused preview to the cut and plays it.
         play_cut.emit_clicked();
         let mut in_gap = Vec::new();
         let (mut at_join, mut past_join) = (None, None);
@@ -152,8 +143,7 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
             in_gap.is_empty(),
             "the line never stood in the dropped stretch: {in_gap:?}"
         );
-        // 1.4 s to 2.7 s is 0.3 s of the CUT: the player seeks over the dropped second rather than playing it
-        // while the line waits at the join.
+        // 1.4 s to 2.7 s is 0.3 s of the cut: the player seeks over the dropped second.
         let join = past_join.expect("past the join") - at_join.expect("at the join");
         assert!(
             join < Duration::from_millis(800),
@@ -184,8 +174,7 @@ fn f2_1_s5_play_runs_the_recording_in_the_preview_and_the_line_follows_it() {
             .emit_clicked();
         common::settle();
         if naivepost::play_back::running() {
-            // Pressing ▶ under ✂ switches the preview back to the recording (F2.1 S1) and may carry on playing;
-            // pause it for the last check.
+            // ▶ under ✂ switches back to the recording (F2.1 S1) and may play on; pause it for the last check.
             play.emit_clicked();
             common::settle();
         }

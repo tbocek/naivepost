@@ -1,5 +1,4 @@
 //! §07 F4.4 S3: the preview names its mix (duck, rate) on the log once when it changes, not on every tick.
-//! First rewrite: "s3 at …: duck 0.30 …" went out ten times a second for as long as a voice spoke.
 
 use naivepost::narrate_preview_leg::mix_news;
 

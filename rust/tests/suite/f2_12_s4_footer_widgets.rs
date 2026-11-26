@@ -1,17 +1,6 @@
-// F2.12 S4, THE FORM'S FOOT (2026-11-19): the Insert form is live like every effect form, so it ends with the note
-// "Kept as you type — ↶ Undo takes the whole edit back." and has no buttons at all. Before, its "Insert it" and
-// Cancel sat in a footer box of their own that the page laid out BELOW THE BAND, away from the form; the user picked
-// a logo, saw no button, and nothing was placed. While the form is open the idle readings step aside
-// (`cut_form_frame::set_readings`, §S4's "in place of the idle readings") and they come back when ✕ closes it.
-// The rules behind the form stay `src/cut_insert.rs`'s; `f2_12_insert_form_is_live.rs` proves the live answers.
-//
-// Widgets asserted on: `insert-form-footer` (the note label at the form's foot), `cut-form` (the idle grid),
-// `cut-form-close` (fired), `insert-heading`, `insert-seconds`.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: like its siblings, these checks mutate
-// process-shared state (this window's insert slot, its held clip, the status line), so they run once in
-// sequence inside a single `Application::run` and report through flags the test asserts on afterwards. Each
-// gets its own temp cwd root so nothing writes into `rust/`.
+// F2.12 S4: the live Insert form ends with its note and has no buttons; while it is open the idle readings step aside,
+// and they come back when ✕ closes it.
+// One application, one `#[test]`: these checks mutate process-shared state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -61,8 +50,7 @@ fn cut_page(app: &adw::Application, slug: &str) -> adw::ApplicationWindow {
     window
 }
 
-/// A card with a moving moment of its own, so the form has a length of its own to offer. The same file the
-/// `05-insert-form` snapshot stages: an SVG with an `<animateTransform>` ending at 1.6 s.
+/// A card with an `<animateTransform>` ending at 1.6 s, so the form has a length of its own to offer.
 fn write_timed_card() -> String {
     let dir = std::env::temp_dir().join(format!("np-f212-foot-cards-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("card dir");
@@ -96,9 +84,7 @@ fn holds(hay: &gtk::Widget, needle: &gtk::Widget) -> bool {
     false
 }
 
-/// Open the insert form through the door the file chooser's own callback calls. The card is the animated one:
-/// the snapshot's own `05-insert-form` stage, and the only staging that actually reaches the form drawing —
-/// the chooser seam refuses a card with no length of its own, so a plain still never draws a form at all.
+/// Open the insert form through the chooser's callback door; a card with no length of its own would draw no form.
 fn open_form(window: &adw::ApplicationWindow) {
     let card = write_timed_card();
     let said = ui::insert_chosen_with_length(window, std::path::Path::new(&card), 20.0, None);
@@ -107,7 +93,6 @@ fn open_form(window: &adw::ApplicationWindow) {
     assert!(ui::insert_open().is_some(), "the form is open: {said}");
 }
 
-/// This window's cut as a whole, so its segments are read back the way the page measures them.
 fn cut_of() -> cut::Cut {
     cut::Cut {
         segs: ui::review_cut_segs(),
@@ -115,8 +100,6 @@ fn cut_of() -> cut::Cut {
     }
 }
 
-/// §S4: opening a form puts it IN PLACE OF the idle readings — the eight-row grid is not drawn while the
-/// form is, and comes back when the pinned ✕ closes it.
 fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     let window = cut_page(app, "readings");
     let readings =
@@ -150,8 +133,7 @@ fn check_the_form_replaces_the_idle_readings(app: &adw::Application) {
     window.close();
 }
 
-/// F3.8 S5 / F2.12 S4: the form's LAST row is the live note, inside the form, and no button is drawn anywhere for it
-/// — not in the form, not in a footer of its own, not under the band.
+/// F3.8 S5 / F2.12 S4: no button is drawn for the form anywhere: not in it, not in a footer, not under the band.
 fn check_the_form_ends_with_its_note_and_no_button(app: &adw::Application) {
     let window = cut_page(app, "footer");
     open_form(&window);
@@ -200,7 +182,6 @@ fn check_the_form_ends_with_its_note_and_no_button(app: &adw::Application) {
     window.close();
 }
 
-/// The file the chooser returned is IN THE CUT as soon as the form is drawn: nothing else was pressed.
 fn check_choosing_places_the_card(app: &adw::Application) {
     let window = cut_page(app, "apply");
     let before = cut_of();
@@ -223,7 +204,7 @@ fn check_choosing_places_the_card(app: &adw::Application) {
     window.close();
 }
 
-/// ✕ closes the form and KEEPS the card: there is no Cancel to take it back, ↶ Undo is the way.
+/// There is no Cancel: ↶ Undo is the way back.
 fn check_the_cross_keeps_the_card(app: &adw::Application) {
     let window = cut_page(app, "cancel");
     open_form(&window);

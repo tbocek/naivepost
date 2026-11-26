@@ -1,5 +1,5 @@
-//! §05 F2.7: ＋ Add over seconds an insert is laid over keeps footage there: the insert gives way over the band and
-//! no two segments cover one second. A spliced card stands. First rewrite: the insert stood under the new scene.
+//! §05 F2.7: ＋ Add over seconds an insert is laid over keeps footage there: the insert gives way over the band and no
+//! two segments cover one second. A spliced card stands.
 
 use naivepost::cut::Seg;
 use naivepost::cut_select::{Scope, Selection};

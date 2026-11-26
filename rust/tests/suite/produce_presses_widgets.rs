@@ -1,24 +1,5 @@
-//! F5.7 Page runs — the wire: each of the page's six buttons drives its `produce_presses` walk, and the
-//! spec's own sentence lands on the status line.
-//!
-//! `tests/suite/produce_page_runs.rs` proves what a press *costs* over hand-built values. This file proves the
-//! other half: that the button on the Produce page runs **that** walk, in §F5.7's order — refuse first,
-//! then the `>>>` opening line, then the legs, then one ending — and that nothing cheaper is secretly more
-//! expensive: ↻ beside Title draws no picture, ↻ Transcode asks no model, a reprint costs no GPU run.
-//!
-//! Shape copied from `tests/suite/produce_stamp_widgets.rs`: ONE `adw::Application`, one `connect_activate`, one
-//! `run_with_args` for the whole binary (a second `Application::run` from another thread is what produced
-//! `Default main context is already acquired by another thread!`). The checks therefore run IN SEQUENCE
-//! inside the activate callback, each wrapped in `catch_unwind`: an assertion firing directly there unwinds
-//! into GTK's `extern "C"` trampoline (`panic_cannot_unwind`) and aborts the process, which reads as a
-//! crash rather than a failed check. cwd is pinned to this test's own temp root BEFORE the run because the
-//! page resolves the session through `startup::session_dir(current_dir())`.
-//!
-//! No ffmpeg and no sd.cpp exist in this container, so every leg is scripted before it is fired:
-//! [`ui::produce_languages::set_draw_for_test`] for the picture, `naivepost::produce_upload::set_reply_for_test`
-//! for the model, and `naivepost::produce_translate::set_spawn_for_test` for anything argv-shaped. Each
-//! scripted leg COUNTS its own calls, because "no draw" and "one draw" are invisible in the finished status
-//! line and visible only in that counter.
+//! §08-produce F5.7 Page runs through the widgets: each button drives its `produce_presses` walk in §F5.7's order,
+//! and the legs are counted (↻ beside Title draws nothing, ↻ Transcode asks no model, a reprint costs no GPU).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,7 +17,7 @@ use naivepost::project::TextMark;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-/// One slot per check, holding that block's failure text if it failed.
+/// One slot per check, holding its failure text if it failed.
 static REDRAW_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static REWORD_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static TAKEN_FAIL: Mutex<Option<String>> = Mutex::new(None);
@@ -45,8 +26,6 @@ static SAVE_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static TRANSCODE_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static REDRAW_REAL_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static REDRAW_FRAME_FAIL: Mutex<Option<String>> = Mutex::new(None);
-/// Every request body the fake LLM was sent, in order: what the model was actually told.
-static LLM_BODIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static REFUSAL_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static EXPORT_MEASURED_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static SET_THUMB_SOLE_FAIL: Mutex<Option<String>> = Mutex::new(None);
@@ -57,12 +36,9 @@ static CHANGE_EMPTY_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static MAKE_BASE_SWAP_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static SET_THUMB_PRINTS_FAIL: Mutex<Option<String>> = Mutex::new(None);
 
-/// Find one widget by name in a given window's tree. `ui::find_widget_by_name` is crate-private, so the test
-/// walks the same tree the shell does — and it walks the window the CHECK pressed, never `ui::main_window()`,
-/// which may still be an earlier check's window: reading one tree while pressing another is how a slot that no
-/// longer exists looks alive.
+/// Finds a widget by name in the window the check pressed, never `ui::main_window()` (maybe an earlier check's).
 fn slot_widget(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
-    // Same tree as `slot_button_counts`: the page's own root, where the rows are drawn and repainted.
+    // Same tree as `slot_button_counts`: the page's own root.
     let _ = window;
     let root = ui::produce_page::page_image_box_for_test()?;
     fn walk(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
@@ -83,15 +59,11 @@ fn slot_widget(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widge
     walk(&root, name)
 }
 
-/// The buttons of every slot THIS window drew, counted per slot: `{"image-slot-0": 3, "image-slot-1": 4, ..}`.
-/// `screen::slot_actions` gives the base three buttons and a reference four, so the count IS the claim "this
-/// slot is / is not the base", read off the tree rather than off a state field.
+/// Buttons per slot this window drew: a base slot has three, a reference four (`screen::slot_actions`).
 fn slot_button_counts(
     _window: &adw::ApplicationWindow,
 ) -> std::collections::BTreeMap<String, usize> {
-    // The page is built ONCE per process and embedded in every window (see `ROOT`'s own comment), so the rows
-    // live in that one shared tree — which is also where `draw_into` repaints them. Walking from the page's root
-    // therefore counts exactly the rows a press changes; walking from a window found an earlier check's copy.
+    // The page is built once per process and embedded in every window, so walk from the page's own root.
     let images = match ui::produce_page::page_image_box_for_test() {
         Some(box_widget) => box_widget,
         None => return std::collections::BTreeMap::new(),
@@ -121,8 +93,7 @@ fn slot_button_counts(
     counts
 }
 
-/// Everything inside a slot, at any depth: a slot is a column holding its picture, a caption line and a
-/// wrapping box of buttons, so its buttons and labels are not its own children.
+/// Everything inside a slot at any depth: its buttons and labels sit in nested boxes.
 fn inside(slot: &gtk::Widget) -> Vec<gtk::Widget> {
     let mut out = Vec::new();
     let mut child = slot.first_child();
@@ -134,17 +105,11 @@ fn inside(slot: &gtk::Widget) -> Vec<gtk::Widget> {
     out
 }
 
-/// The fixture's footage recording (`sources/lecture.mkv`): Prepare files its frames under the stem, and that
-/// folder is where the page looks for them (not a cut camera's name).
+/// The fixture's footage stem (`sources/lecture.mkv`): Prepare files its frames under it.
 const FOOTAGE: &str = "lecture";
 
-/// Lay one real extracted JPEG per moment where the live cut's footage folders are looked for (ALL of them,
-/// once, up front) and put the matching `frame:<seconds>` entries on the page, oldest first. Seeding the row
-/// from state rather than through ＋ Add image is deliberate: task 2 pins what the chooser door appends, and
-/// leaving every file standing makes the stand-in chooser's answer deterministic (it names the newest frame on
-/// disk), so a later Change… press has exactly one possible result. The word boxes are emptied too: with no
-/// title and no marked texts the print leg has nothing to letter, which is what lets a plain frame stand as the
-/// base a `Set Thumbnail` prints onto.
+/// Lays one real JPEG per moment in every footage frames folder and puts the `frame:<seconds>` entries on the
+/// page, oldest first, with the word boxes emptied so a plain frame can stand as a base.
 fn seed_row(window: &adw::ApplicationWindow, tree: &Tree, moments: &[f64]) -> Vec<String> {
     let dir = tree.frames_dir(FOOTAGE);
     std::fs::create_dir_all(&dir).expect("frame folder");
@@ -168,8 +133,7 @@ fn seed_row(window: &adw::ApplicationWindow, tree: &Tree, moments: &[f64]) -> Ve
     ui::produce_page::set_state(page);
     ui::produce_page::refresh(window);
     settle();
-    // The slot doors are attached by `wire_buttons`, which runs only from a draw of the row: after this refresh
-    // the buttons in THIS window are live, so a press below reaches a real handler rather than a dead widget.
+    // The slot doors are attached only by a draw of the row: after this refresh the buttons here are live.
     assert!(
         slot_widget(window, &format!("image-remove-{}", moments.len() - 1)).is_some(),
         "seeding {} moments must draw that many slots",
@@ -178,8 +142,7 @@ fn seed_row(window: &adw::ApplicationWindow, tree: &Tree, moments: &[f64]) -> Ve
     entries
 }
 
-/// The name each slot's label carries, `{"image-slot-0": "frame-3.jpg", ..}` — the row's own witness that a
-/// picture moved, since the buttons and tags key on the index and cannot show it.
+/// Each slot's picture name: the row's witness that a picture moved, since buttons and tags key on the index.
 fn slot_picture_names(
     _window: &adw::ApplicationWindow,
 ) -> std::collections::BTreeMap<String, String> {
@@ -224,29 +187,14 @@ fn slot_picture_names(
     out
 }
 
-/// A row entry as the slot's label spells it: the last path piece, so `frame:3.000` stays itself and
-/// `project:x/y.jpg` prints as `y.jpg`.
+/// The entry as the slot's label spells it: `frame:3.000` stays, `project:x/y.jpg` prints as `y.jpg`.
 fn short_name(entry: &str) -> String {
     entry.rsplit('/').next().unwrap_or(entry).to_string()
 }
 
-/// Press a per-slot button by name and read back the status line. Same hand `press` gives the page's own
-/// buttons: the widget comes from the window passed in, so the press and the reads address ONE tree — and it
-/// is this check's own window that is published as the page's live one first, because `draw_into` finds its
-/// Images box through `held_window()`, so leaving an earlier check's window there would repaint a stale copy
-/// while this window's rows sat untouched.
-/// Press a per-slot button by name and read back the status line. Same hand `press` gives the page's own
-/// buttons: the widget is found in THIS window's tree (so an absent or unwired slot fails here), and the click
-/// is emitted on it.
+/// Presses a slot button found in this window's tree (so an absent or unwired slot fails) and reads the status.
 fn press_slot(window: &adw::ApplicationWindow, name: &str) -> String {
-    // The page is one tree for the whole process (`build()` runs once and every window embeds that surface), so
-    // the row found by name IS the row the door repaints — no window has to be published first. Pressing the
-    // widget rather than calling the door keeps this a test of the wire: an unwired button clicks silently and
-    // the state below then refuses to move, which is the failure this check exists to catch.
-    // The page is one tree for the whole process (`build()` runs once and every window embeds that surface), so
-    // the row found by name IS the row the door repaints. The WINDOW still has to be published: `thumb_size`
-    // reads the cut's aspect off `held_window()`, so with an earlier check's window in the slot the crop is
-    // asked for some other session's shape.
+    // Published so `thumb_size` reads this session's aspect off `held_window()`, not an earlier check's.
     ui::produce_page::hold_window_for_test(window);
     let button = slot_widget(window, name)
         .and_then(|widget| widget.downcast::<gtk::Button>().ok())
@@ -264,7 +212,7 @@ fn press_slot(window: &adw::ApplicationWindow, name: &str) -> String {
         .to_string()
 }
 
-/// Run one check so a panic becomes a recorded message rather than an abort through the C trampoline.
+/// Runs one check so a panic becomes a recorded message rather than an abort through GTK's C trampoline.
 fn record(
     slot: &Mutex<Option<String>>,
     label: &str,
@@ -287,8 +235,7 @@ fn record(
     }
 }
 
-/// Move into a fresh subfolder of this test's root and run one check there, so each check owns its own
-/// session folder while cwd is what the page reads.
+/// Runs one check in a fresh subfolder as cwd, so each check owns the session folder the page reads.
 fn in_root(name: String, check: fn(&Path)) -> impl FnOnce() -> Result<(), String> {
     move || {
         let base = std::env::current_dir().expect("cwd pinned before the run");
@@ -315,8 +262,7 @@ fn two_segs() -> Vec<naivepost::cut::Seg> {
     vec![first, second]
 }
 
-// The app handle the checks build their windows under, published so each check can use it without taking
-// an argument through the `catch_unwind` boundary.
+// The app handle, published so a check need not take it through the `catch_unwind` boundary.
 thread_local! {
     static CURRENT_APP: std::cell::RefCell<Option<adw::Application>> =
         const { std::cell::RefCell::new(None) };
@@ -328,7 +274,6 @@ fn app_in_round() -> adw::Application {
         .expect("run_round published the application")
 }
 
-/// A window sitting on the Produce tab.
 fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -339,8 +284,7 @@ fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Seed the live cut the presses read through `window_preview::newest_review_cut`, and the row they read their settings from.
-/// Must run on the window's own thread — both write thread-local slots.
+/// Seeds the live cut the presses read and the page row; must run on the window's thread (thread-local slots).
 fn seed_live_cut(window: &adw::ApplicationWindow) {
     ui::seed_review_cut(&Cut {
         segs: two_segs(),
@@ -361,11 +305,9 @@ fn seed_live_cut(window: &adw::ApplicationWindow) {
     page.mono = row[10].1 == "on";
     page.blurred_edges = row[11].1 == "on";
     page.voice = "1".to_string();
-    // An edit instruction, so ↻ over the thumbnail has something to tell the image model: without one the
-    // walk refuses with NO_INSTRUCTION rather than drawing noise, which is its own rule but not this check's.
+    // An instruction, or ↻ over the thumbnail refuses with NO_INSTRUCTION.
     page.instruction = "a slide deck under a dark sky".to_string();
-    // One marked text box, so the reprint pass has something to print and the count is non-zero where the
-    // spec says words go back over the picture.
+    // One marked text box, so the reprint has something to print.
     page.texts = vec![TextMark {
         cx: 0.5,
         cy: 0.78,
@@ -379,23 +321,27 @@ fn seed_live_cut(window: &adw::ApplicationWindow) {
     settle();
 }
 
-/// Counters the scripted legs bump. The model's own count lives in the walk's `Outcome` (it is a rule about
-/// what the press asked for, not about a leg); these counters are for the legs that have no other witness.
-static DRAWS: AtomicUsize = AtomicUsize::new(0);
+/// The fake sd.cpp the presses draw on: its address, and the request lines it saw.
+static SD: Mutex<Option<common::Fake>> = Mutex::new(None);
+
+/// How many pictures the presses asked sd.cpp for since `script_legs`.
+fn draws() -> usize {
+    SD.lock().unwrap().as_ref().map_or(0, |sd| {
+        sd.seen()
+            .iter()
+            .filter(|seen| seen.line() == "POST /sdcpp/v1/img_gen")
+            .count()
+    })
+}
 static PRINTS: AtomicUsize = AtomicUsize::new(0);
 static ENCODES: AtomicUsize = AtomicUsize::new(0);
 
 fn reset_counters() {
-    DRAWS.store(0, Ordering::SeqCst);
     PRINTS.store(0, Ordering::SeqCst);
     ENCODES.store(0, Ordering::SeqCst);
 }
 
-/// Lay a plain drawn picture on disk so the print leg has a base to copy. Used by the presses that reprint
-/// without drawing first (↻ beside Title, Set Thumbnail): in a real session `thumbnail-plain.png` is what
-/// sd.cpp left behind, and headless this test leaves it there itself.
-/// Real pictures at the row's `project:produce/publish/<name>` entries: Set Thumbnail crops the one it is pressed
-/// on, and a picture that is not there is a failed press (2026-11-21), not a thumbnail taken.
+/// Real pictures at the row's `project:produce/publish/<name>` entries, for Set Thumbnail to crop.
 fn lay_publish_frames(names: &[&str]) {
     let tree = session_tree();
     for name in names {
@@ -406,18 +352,17 @@ fn lay_publish_frames(names: &[&str]) {
     }
 }
 
+/// The plain picture sd.cpp would have left, as the base the print leg letters for presses that do not draw.
 fn lay_plain_picture() {
     let tree = session_tree();
     let plain = tree.thumbnail_plain_png();
     std::fs::create_dir_all(plain.parent().unwrap()).ok();
-    // A real PNG: the print leg reads this file back and letters it, so a token string would make every
-    // press that prints fail on the base rather than on anything it is being tested for.
+    // A real PNG: the print leg reads it back and letters it.
     naivepost::produce_upload_print::flat_png_for_test(&plain, 320, 180, 0.3)
         .expect("a flat base to print onto");
 }
 
-/// The newest extracted frame this session holds, as `<seconds, path>` — the shape `listed_frames` answers
-/// with, so a check can name the file its own entry points at.
+/// The newest extracted frame as `(seconds, path)`, the shape `listed_frames` answers with.
 fn newest_frame() -> Option<(f64, PathBuf)> {
     let stems = ui::produce_press_wiring::frame_source_stems();
     let tree = session_tree();
@@ -435,82 +380,7 @@ fn newest_frame() -> Option<(f64, PathBuf)> {
     newest
 }
 
-/// A loopback LLM answering `/v1/chat/completions` with one scripted reply, repeated for every request — so
-/// each press of the page's buttons gets the same answer. This replaces the SERVER, not the work: the program
-/// dials it through the address in the settings file (§02-services#1 re-reads them per request), exactly as it
-/// dials a real llama.cpp. Same harness `tests/suite/produce_upload_wire.rs` proves the wire with.
-struct FakeLlm {
-    address: String,
-}
-
-impl FakeLlm {
-    fn start(reply: &str) -> FakeLlm {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let address = format!(
-            "http://127.0.0.1:{}",
-            listener.local_addr().expect("an address").port()
-        );
-        let reply = reply.to_string();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                serve_one(stream, &reply);
-            }
-        });
-        FakeLlm { address }
-    }
-
-    fn address(&self) -> &str {
-        &self.address
-    }
-}
-
-/// Answer one request with the scripted content wrapped in the chat envelope, then close: the client reads to
-/// EOF, so a kept-open socket would make every round wait for a timeout.
-fn serve_one(mut stream: std::net::TcpStream, reply: &str) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-    let mut request_line = String::new();
-    let _ = reader.read_line(&mut request_line);
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .ok()
-            .filter(|read| *read > 0)
-            .is_none()
-        {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return;
-    }
-    LLM_BODIES
-        .lock()
-        .unwrap()
-        .push(String::from_utf8_lossy(&payload).into_owned());
-    let body = serde_json::json!({ "choices": [ { "message": { "content": reply }, "finish_reason": "stop" } ] }).to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-}
-
-/// Point the SETTINGS at that fake: temp config/data folders through the XDG variables, the fake's address as
-/// `server`, and an sd.cpp address no poll could wait on (the draw leg is scripted here anyway).
+/// Points the settings at the fake through temp XDG folders, with an sd.cpp address no poll could wait on.
 fn point_settings_at(url: &str) {
     let root = std::env::current_dir().expect("cwd pinned before this runs");
     let config = root.join("config");
@@ -526,33 +396,31 @@ fn point_settings_at(url: &str) {
     let mut conf = naivepost::settings::Conf::default();
     conf.model = "presses-model".to_string();
     conf.server = url.to_string();
-    conf.sd_server = "http://127.0.0.1:1".to_string();
+    conf.sd_server = SD
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or("http://127.0.0.1:1".to_string(), common::Fake::url);
     naivepost::settings::save(&paths, &conf).expect("settings written");
 }
 
-/// Script every leg this round fires: the picture answers at once, the model answers with three things over
-/// the fake server, and nothing spawns a process. Counters start clean so each check reads its own press.
-fn script_legs() -> FakeLlm {
+/// Scripts every leg this round fires over fake servers, nothing spawned; counters start clean.
+fn script_legs() -> common::Fake {
     reset_counters();
-    // The picture: counted, then accepted, with the plain PNG laid down for the print leg's base.
-    ui::produce_languages::set_draw_for_test(std::sync::Arc::new(|_body| {
-        DRAWS.fetch_add(1, Ordering::SeqCst);
-        lay_plain_picture();
-        Ok(naivepost::produce_upload::DrawnJob {
-            id: "job-1".to_string(),
-        })
-    }));
-    // The model: a local fake the settings name, whose reply's three answers the walk keeps whether or not it
-    // also draws.
-    let fake = FakeLlm::start(
+    let png_file = std::env::temp_dir().join(format!("np-presses-sd-{}.png", std::process::id()));
+    naivepost::produce_upload_print::flat_png_for_test(&png_file, 320, 180, 0.3)
+        .expect("the picture the server draws");
+    *SD.lock().unwrap() = Some(common::fake_sd(
+        std::fs::read(&png_file).expect("its bytes"),
+    ));
+    let fake = common::Fake::chat(
         "TITLE: a rewritten title\nTHUMBNAIL: an instruction of its own\nDESCRIPTION: a paragraph about \
 the video",
     );
-    point_settings_at(fake.address());
+    point_settings_at(&fake.url());
     fake
 }
 
-/// The session folder the scripted legs write into.
 fn session_tree() -> Tree {
     Tree::new(naivepost::startup::session_dir(
         &std::env::current_dir().unwrap_or_default(),
@@ -560,7 +428,6 @@ fn session_tree() -> Tree {
     .unwrap_or_else(|_| Tree::new(Path::new("session.naivepost")).unwrap())
 }
 
-/// Fire one named button and report what the status line ended up saying.
 fn press(window: &adw::ApplicationWindow, name: &str) -> String {
     let button = ui::line_step_button(window, name)
         .unwrap_or_else(|| panic!("the page drew no widget named {name}"));
@@ -577,10 +444,8 @@ fn press(window: &adw::ApplicationWindow, name: &str) -> String {
         .to_string()
 }
 
-/// Click a button that asks for a file (§08 items 1, 3, 6 and 10) and answer it. The press must raise its REAL
-/// dialog (counted by the opener, `produce_choosers::asks_for_test(which)`) and change nothing by itself; the
-/// answer is then given through the door the dialog's response calls (`answer`), and its walk lands before the
-/// status is read. `slot` names a slot button (found inside the slot row) rather than a page button.
+/// Clicks a button that asks for a file: it must raise its real dialog and change nothing, then `answer` replies.
+/// `slot` names a slot button rather than a page button.
 fn press_answering(
     window: &adw::ApplicationWindow,
     name: &str,
@@ -626,8 +491,7 @@ fn press_answering(
     status()
 }
 
-/// ⤓ export through its button: the save dialog raised, then answered with `to` (the page's own default when
-/// `None`, which is what a person accepting the dialog as it opens sends).
+/// ⤓ export: the dialog raised, then answered with `to` (`None` = its default, as a person accepting it sends).
 fn press_export(window: &adw::ApplicationWindow, to: Option<&str>) -> String {
     let to = to
         .map(str::to_string)
@@ -637,7 +501,7 @@ fn press_export(window: &adw::ApplicationWindow, to: Option<&str>) -> String {
     })
 }
 
-/// ⤓ Save video through its button, the same way: the dialog raised, then answered with `to` or its default.
+/// ⤓ Save video, the same way.
 fn press_save(window: &adw::ApplicationWindow, to: Option<&str>) -> String {
     let to = to.map(str::to_string).unwrap_or_else(|| {
         session_tree()
@@ -666,17 +530,13 @@ fn log_mark() -> usize {
     ui::window_logs().len()
 }
 
-/// The rung ⤓ chose is the rung `jpeg_rung` picks over the weights the ENCODER produced, and the weight the
-/// sentence quotes is read back off the file on disk — not a number a widget handed over. ffmpeg is present in
-/// this container, so the ladder really encodes five JPEGs here. The base picture is made BIG (a 1920x1080
-/// gradient) so the rungs differ by more than the rounding of one decimal place: with a tiny flat PNG every
-/// rung lands under 0.1 MiB and the sentence cannot be told apart from a fixed number.
+/// ⤓'s rung is what `jpeg_rung` picks over the encoder's real weights, quoted from the file on disk; the base is
+/// a big gradient so the rungs differ by more than one decimal of MiB.
 fn check_export_measured(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
-    // A real, busy PNG to export from: every rung of the ladder is an encode of THIS file.
     std::fs::create_dir_all(tree.thumbnail_png().parent().unwrap()).ok();
     make_noisy_png(&tree.thumbnail_png(), 1920, 1080);
     let source = std::fs::read(tree.thumbnail_png()).expect("the picture reads back");
@@ -686,7 +546,7 @@ fn check_export_measured(root: &Path) {
         source.len()
     );
 
-    // The dialog answered with a name of the person's own, `.png` typed: the ladder writes there, `.jpg` forced.
+    // Answered with the person's own name, `.png` typed: the ladder writes there with `.jpg` forced.
     let chosen = std::env::temp_dir().join(format!("np-export-{}", std::process::id()));
     std::fs::create_dir_all(&chosen).expect("a folder to export into");
     let said = press_export(&window, Some(chosen.join("picked.png").to_str().unwrap()));
@@ -698,8 +558,7 @@ fn check_export_measured(root: &Path) {
         chosen.join("picked.jpg").is_file(),
         "the JPEG is where the dialog said, extension forced: {said:?}"
     );
-    // The file the ladder wrote is the one the sentence NAMES — the default is a bare name and the leg
-    // writes it where the process was standing, so the path to measure is the one in the line itself.
+    // The default is a bare name written where the process stands, so measure the path the line itself names.
     let out = PathBuf::from(
         said.trim_start_matches(">>> exported ")
             .split(" (")
@@ -715,15 +574,13 @@ fn check_export_measured(root: &Path) {
     );
     let quoted =
         quoted_bytes(&said).unwrap_or_else(|| panic!("the line carries a weight: {said:?}"));
-    // `human_size` prints MiB to one decimal, so the sentence and the file agree within that rounding — which
-    // is only observable because the ladder really encoded the JPEG whose length this is.
+    // `human_size` prints MiB to one decimal: the sentence and the file agree within that rounding.
     assert!(
         quoted.abs_diff(written.len()) < 64 * 1024,
         "the sentence's weight must be the file's own length ({} bytes vs {quoted}): {said:?}",
         written.len()
     );
-    // And the rung under those measured weights is what `jpeg_rung` would pick for them: whatever fits 2 MiB
-    // first, else the last attempt.
+    // Whatever fits 2 MiB first, else the last attempt.
     let sizes = vec![written.len(); naivepost::produce_runs::JPEG_QUALITIES.len()];
     let chosen = naivepost::produce_runs::jpeg_rung(&sizes).expect("five rungs always answer");
     assert!(
@@ -734,9 +591,7 @@ fn check_export_measured(root: &Path) {
     settle();
 }
 
-/// ffmpeg through a script, the same seam `tests/suite/produce_upload_media.rs` uses for every other media call:
-/// a shell stub that honours the `-vf scale=W:H:…` the app builds by drawing a flat picture at exactly that
-/// size, so the crop leg runs a REAL subprocess and the file on disk carries the size the arguments asked for.
+/// A shell-stub ffmpeg that draws a flat picture at the `-vf scale=W:H` it is given, so the crop leg runs for real.
 fn point_ffmpeg_at_fake_crop() {
     let stub = std::env::current_dir()
         .unwrap_or_default()
@@ -761,8 +616,7 @@ fn point_ffmpeg_at_fake_crop() {
     std::env::set_var("NAIVEPOST_FFMPEG", &stub);
 }
 
-/// A PNG with enough high-frequency content that JPEG quality actually changes its size: cairo draws random
-/// pixels, which no encoder can compress into a few hundred bytes.
+/// Random pixels, so JPEG quality really changes the file's size.
 fn make_noisy_png(path: &Path, wide: u32, high: u32) {
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, wide as i32, high as i32)
         .expect("surface");
@@ -790,10 +644,7 @@ fn quoted_bytes(line: &str) -> Option<u64> {
     Some((mib * 1024.0 * 1024.0) as u64)
 }
 
-/// Set Thumbnail through the slot's own button. §F5.7's `Set Thumbnail on an image` line is "that image as it
-/// is, cropped", and §A says the row stays the person's ("after that the row is yours") with its own remove
-/// buttons — so this door marks the picture as the thumbnail and leaves the row alone. The rule that DOES
-/// collapse the row to one entry is §S3's picked frame, which `check_picked_frame_sole_entry` drives.
+/// Set Thumbnail marks the picture as the thumbnail and leaves the row alone: the row is the person's (§A).
 fn check_set_thumbnail_marks_own(root: &Path) {
     let _tree = session(root);
     let _fake = script_legs();
@@ -801,7 +652,6 @@ fn check_set_thumbnail_marks_own(root: &Path) {
     lay_publish_frames(&["frame-1.jpg", "frame-2.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
-    // Three frames in the row, so the press has a row to keep rather than an empty one to fill.
     let mut page = ui::produce_page::read_state();
     page.frames = vec![
         "project:produce/publish/frame-1.jpg".to_string(),
@@ -825,24 +675,17 @@ fn check_set_thumbnail_marks_own(root: &Path) {
         3,
         "§A: the row is the person's own \u{2014} Set Thumbnail picks the thumbnail, it does not delete their images"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a chosen frame draws nothing"
-    );
+    assert_eq!(draws(), 0, "a chosen frame draws nothing");
     window.close();
     settle();
 }
 
-/// §S3's own rule, through the door that owns it: a frame the model PICKED becomes the row's only entry with
-/// `own` true. The page has no button for a model answer — ▶'s words half does — so this drives the walk's own
-/// rule (`produce_upload::picked_row`, the function `walk` calls) over a real extracted frame and then puts
-/// the row on the page, where every slot is drawn from it.
+/// §S3: a frame the model picked becomes the row's only entry, `own` true, via `produce_upload::picked_row`.
 fn check_picked_frame_sole_entry(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
     lay_plain_picture();
-    // One extracted frame inside the second segment, so "the nearest frame" has an answer at all.
+    // One extracted frame inside the second segment, so "the nearest frame" has an answer.
     let seconds = 12.0;
     let frame = tree
         .frames_dir(FOOTAGE)
@@ -859,7 +702,6 @@ fn check_picked_frame_sole_entry(root: &Path) {
         vec![format!("frame:{seconds:.1}")],
         "\u{00a7}S3: the row holds that frame only"
     );
-    // And the page's own state — what every slot is drawn from — carries the same single entry.
     let mut page = ui::produce_page::read_state();
     page.frames = outcome.clone();
     page.own = true;
@@ -872,13 +714,10 @@ fn check_picked_frame_sole_entry(root: &Path) {
     assert!(read.own, "and it says the picture is one's own");
 }
 
-/// ＋ Add image on a session that HAS extracted frames: the entry the row gains names a real `frame:<seconds>`
-/// whose file exists, not a synthesised name. That is what makes every later step (crop, request, print) able
-/// to open what the row holds.
+/// ＋ Add image with extracted frames: the row gains a real `frame:<seconds>` whose file exists.
 fn check_add_image_is_a_real_frame(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
-    // One extracted JPEG where the project's footage frames are looked for (its stem's folder).
     let seconds = 4.0;
     let frame = tree
         .frames_dir(FOOTAGE)
@@ -894,7 +733,6 @@ fn check_add_image_is_a_real_frame(root: &Path) {
     ui::produce_page::refresh(&window);
     settle();
 
-    // ＋ Add image… raises the image chooser; the person picks the frame on disk.
     let picked = frame.clone();
     let said = press_answering(&window, "add-image-button", "image", |w| {
         ui::produce_choosers::answer_image(w, None, &picked);
@@ -930,9 +768,7 @@ fn check_add_image_is_a_real_frame(root: &Path) {
     settle();
 }
 
-/// ＋ Add image… with NOTHING extracted: the chooser still opens (there is always a folder to pick from), and
-/// a chooser closed without a pick adds nothing. The first rewrite had no chooser and made up
-/// `produce/publish/frame-1.jpg`, a path to a file that was not there.
+/// ＋ Add image… with nothing extracted: the chooser still opens, and closing it without a pick adds nothing.
 fn check_add_image_nothing_extracted(root: &Path) {
     let _tree = session(root);
     let _fake = script_legs();
@@ -953,12 +789,10 @@ fn check_add_image_nothing_extracted(root: &Path) {
     settle();
 }
 
-/// Change… over a slot whose picture is gone from disk: the image chooser opens, and a picture picked from
-/// outside the project takes the slot's place (written as its absolute path); the row keeps its length.
+/// Change… over a slot whose picture is gone: an outside picture takes its place by absolute path.
 fn check_change_nothing_extracted(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
-    // One frame on disk, so a slot can be seeded with a real entry …
     let seconds = 6.0;
     let frame = tree
         .frames_dir(FOOTAGE)
@@ -973,11 +807,10 @@ fn check_change_nothing_extracted(root: &Path) {
     ui::produce_page::set_state(page);
     ui::produce_page::refresh(&window);
     settle();
-    // … then take it away, which is the state a Change… press finds nothing to answer with.
+    // Gone from under the slot: the state Change… finds nothing to answer with.
     std::fs::remove_file(&frame).expect("the frame is removed from under the slot");
     let before = ui::produce_page::read_state().frames.clone();
 
-    // A picture from outside the project: it lands in the same slot, written as its absolute path.
     let outside = std::env::temp_dir().join(format!("np-outside-{}.png", std::process::id()));
     naivepost::produce_upload_print::flat_png_for_test(&outside, 64, 36, 0.3)
         .expect("a picture outside the project");
@@ -1004,12 +837,7 @@ fn check_change_nothing_extracted(root: &Path) {
     settle();
 }
 
-/// §1 item 3 through the four slot buttons, one press each. What is pinned is PLACE, not names: `Make base`
-/// moves a picture to the front and the base tag, the tooltip wording and the button set all follow it (read
-/// back as WIDGETS, never off a state field); `Change…` swaps one picture in place and leaves the row's length
-/// alone; `remove` keeps a base; and the ninth picture is refused rather than one dropped. The row is seeded
-/// from state (`seed_row`) because task 2 already pins what ＋ Add image appends — what is under test here is
-/// what a slot's own four doors do with a row that exists.
+/// §1 item 3 through the four slot buttons; the pin is place, read back as widgets, not names or state.
 fn check_slot_buttons(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
@@ -1017,8 +845,6 @@ fn check_slot_buttons(root: &Path) {
     seed_live_cut(&window);
     let row = seed_row(&window, &tree, &[1.0, 2.0, 3.0]);
     assert_eq!(row.len(), 3, "three moments, three slots");
-    // `screen::slot_actions` gives the base three buttons and a reference four, so the count per slot IS the
-    // claim about which picture the image model edits — read off THIS window's tree, the same tree pressed.
     let before = slot_button_counts(&window);
     assert_eq!(
         before.get("image-slot-0").copied().unwrap_or_default(),
@@ -1046,10 +872,7 @@ fn check_slot_buttons(root: &Path) {
         "the picture the press named is the base now: {after:?}"
     );
     assert_eq!(after.len(), 3, "a swap adds and drops nothing: {after:?}");
-    // The refresh rebuilds the rows whole, and what follows the PICTURE is its name on the row: slot 0 now
-    // carries the moved file's name, slot 2 the one that used to be the base's. (The button SETS do not move:
-    // `screen::slot_actions` keys on the index, so index 0 stays the three-button base and index 2 stays the
-    // four-button reference whoever sits there — which is exactly why the names are the witness.)
+    // The names are the witness: button sets key on the index, so slot 0 stays the base whoever sits there.
     let names = slot_picture_names(&window);
     assert_eq!(
         names.get("image-slot-0").cloned().unwrap_or_default(),
@@ -1086,8 +909,7 @@ fn check_slot_buttons(root: &Path) {
             .text(),
         "reference"
     );
-    // §1's reference wording follows the PICTURE'S NEW PLACE: the sentence about naming a reference by order
-    // sits on whatever slot is a reference now, and only there.
+    // §1's reference wording follows the picture's new place, and sits only there.
     assert!(
         third_tag
             .tooltip_text()
@@ -1104,9 +926,7 @@ fn check_slot_buttons(root: &Path) {
         "the base's own tooltip says what the base is, not how to name a reference"
     );
 
-    // --- Change…: one slot's picture, in place -----------------------------------------
-    // The chooser is answered with the newest laid frame: it must land in slot 1 (as the moment it shows),
-    // rather than at the end of the row.
+    // Change…: the newest frame lands in slot 1, not at the end of the row.
     let newest = row[row.len() - 1].clone();
     let newest_file = {
         let at: f64 = newest
@@ -1137,7 +957,7 @@ fn check_slot_buttons(root: &Path) {
         "and slot 1 holds the newest frame on disk — in place, not appended"
     );
 
-    // --- remove: the base survives losing a reference ------------------------------------
+    // remove: the base survives losing a reference.
     let before_remove = ui::produce_page::read_state().frames.clone();
     let said = press_slot(&window, "image-remove-2");
     assert!(
@@ -1159,7 +979,7 @@ fn check_slot_buttons(root: &Path) {
         "the removed slot's buttons are gone with it"
     );
 
-    // --- the ceiling: a ninth picture is refused, not one dropped -----------------------
+    // The ceiling: a ninth picture is refused, not one dropped.
     seed_row(&window, &tree, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     assert_eq!(
         ui::produce_page::read_state().frames.len(),
@@ -1187,23 +1007,18 @@ fn check_slot_buttons(root: &Path) {
     settle();
 }
 
-/// §F5.7 `Set Thumbnail on an image`: the chosen frame's own pixels, cropped to the video's shape, with no
-/// model call and no GPU — and the row left exactly as it was, because after that the row is the person's.
+/// §F5.7 Set Thumbnail: the frame's own pixels cropped to the video's shape, no model call, the row left alone.
 fn check_set_thumbnail_prints(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
-    // ffmpeg runs from the scripted seam like every other media tool here: the fake crop re-encodes at the size
-    // it was asked for, so the shape asserted below is the shape the crop ARGUMENT carried, read off a real file.
+    // The fake crop encodes at the size it is asked for, so the shape below is the crop argument's.
     point_ffmpeg_at_fake_crop();
-    // The plain picture has to exist for a chosen frame: §F5.7 sends no model call, so nothing else lays it.
-    // Seed it at the video's OWN shape (the stub draws flat, so its pixels carry no colour information and no
-    // colour space can be misread): what the press must then prove is that it kept that shape and lettered it.
+    // No model call lays the plain picture, so seed it at the video's own shape.
     std::fs::create_dir_all(tree.publish_dir()).ok();
     let plain_file = tree.thumbnail_plain_png();
     naivepost::produce_upload_print::flat_png_for_test(&plain_file, 1280, 720, 0.3)
         .expect("a plain picture to print onto");
-    // Read back through the SAME decoder the shape claim below uses, so that claim can only ever be moved by the
-    // crop and never by a seed that failed to land.
+    // Read through the same decoder as the shape claim, so only the crop can move that claim.
     assert_eq!(
         naivepost::produce_upload_print::png_shape_for_test(&plain_file),
         Some((1280, 720)),
@@ -1213,14 +1028,8 @@ fn check_set_thumbnail_prints(root: &Path) {
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     let row = seed_row(&window, &tree, &[1.0, 2.0]);
-    // A word to print, because §F5.7's sentence promises it (“the words are printed on it”) and the print pass
-    // skips an empty list entirely — with no title there would be no printed picture at all. Seeded AFTER
-    // `seed_row`, which clears the title as part of seeding a row.
-    //
-    // It goes in as a MARKED TEXT, not as the title: `set_own_thumbnail` copies the Title entry over the printed
-    // title, so on a picture chosen from a slot the title is only printed if a title was ever typed. The words
-    // the person dragged onto the picture are the guarantee that something is lettered, which is what this check
-    // needs the print pass to have done.
+    // A marked text, not the title (`set_own_thumbnail` copies the Title entry), so the print pass letters something;
+    // seeded after `seed_row`, which clears the words.
     let mut page = ui::produce_page::read_state();
     page.title = "THE LECTURE, CUT".to_string();
     page.texts = vec![naivepost::project::TextMark {
@@ -1243,14 +1052,9 @@ fn check_set_thumbnail_prints(root: &Path) {
         state.frames, row,
         "§A: the row stays the person's — the press picks a thumbnail, not a row"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a chosen frame draws nothing"
-    );
-    // ffmpeg's own argv is in the log, so the crop is witnessed BEFORE the file is read: the line names both
-    // pictures and the filter, and an ffmpeg that was never asked would leave no such line.
-    let crop_line = ui::window::logs_for_test()
+    assert_eq!(draws(), 0, "a chosen frame draws nothing");
+    // ffmpeg's argv is in the log, so the crop is witnessed before the file is read.
+    let crop_line = ui::window_logs()
         .into_iter()
         .find(|line| line.contains("thumbnail-plain.png") && line.contains("crop="))
         .unwrap_or_else(|| {
@@ -1260,8 +1064,7 @@ fn check_set_thumbnail_prints(root: &Path) {
         crop_line.contains("scale=1280:720"),
         "the crop asks for the video's shape at the thumbnail tier: {crop_line}"
     );
-    // The bytes on disk are the proof the crop ran: `write_own_picture` really invokes ffmpeg, and the base it
-    // wrote carries the video's shape at the thumbnail tier — read off the file, not from the request.
+    // The base on disk carries the video's shape at the thumbnail tier: proof the crop ran.
     let plain = session_tree().thumbnail_plain_png();
     let (wide, high) = ui::produce_press_wiring::thumb_size();
     assert_eq!(
@@ -1275,9 +1078,7 @@ fn check_set_thumbnail_prints(root: &Path) {
         "the base the words go onto is the cropped one: {} was left at its own shape",
         plain.display()
     );
-    // The FILE THE PERSON SEES: §F5.7's sentence promises the words are printed on it, and the print leg reads
-    // the cropped base and letters THAT into `thumbnail.png` — the picture the page draws and ⤓ exports. Its
-    // shape is the cropped base's, so this is where the crop's size becomes the thumbnail's size.
+    // The print leg letters the cropped base into `thumbnail.png`, the picture the page draws and ⤓ exports.
     let printed = session_tree().thumbnail_png();
     assert!(
         std::fs::metadata(&printed)
@@ -1292,40 +1093,30 @@ fn check_set_thumbnail_prints(root: &Path) {
         Some((wide, high)),
         "the picture on disk is the video's shape at the thumbnail tier, read off the file cairo will open"
     );
-    // And it really is the LETTERED one: the print pass drew onto it, so its bytes differ from the flat base's.
+    // The lettered one: its bytes differ from the flat base's.
     assert_ne!(
         std::fs::read(&printed).unwrap_or_default(),
         std::fs::read(&plain).unwrap_or_default(),
         "the printed picture is the base with the words on it, not a copy of it"
     );
-    // And it really is the LETTERED one, not a copy of the base: the print pass drew onto it, so its bytes
-    // differ from the flat base's — a printed picture identical to its base would mean no words went on.
     window.close();
     settle();
 }
 
-// ---- S1: ↻ over the thumbnail -----------------------------------------------------
-
-/// ↻ redraw: refuses with its OWN no-cut sentence when there is no cut; with a cut it opens with
-/// DRAW_AGAIN_LOG, draws exactly once, reprints the words over the fresh picture, and ends with
-/// REDRAW_DONE.
+/// ↻ redraw: its own no-cut refusal; with a cut, DRAW_AGAIN_LOG, exactly one draw, a reprint, REDRAW_DONE.
 fn check_redraw(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
     let window = produce_window(&app_in_round());
 
-    // Refusal first: no cut seeded yet, so the press must say its own sentence and touch NOTHING.
+    // No cut seeded yet: its own sentence, and nothing touched.
     let said_no_cut = press(&window, "thumbnail-redraw");
     assert_eq!(
         said_no_cut,
         naivepost::produce_runs::REDRAW_NO_CUT,
         "↻ with no cut must give the thumbnail's own refusal, not the Cut step's"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a refused press draws nothing"
-    );
+    assert_eq!(draws(), 0, "a refused press draws nothing");
 
     seed_live_cut(&window);
     let mark = log_mark();
@@ -1344,7 +1135,7 @@ fn check_redraw(root: &Path) {
         "the opening line names the one sd.cpp call before it happens: {logged:?}"
     );
     assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
+        draws(),
         1,
         "exactly one draw — a second would be a new picture"
     );
@@ -1352,9 +1143,7 @@ fn check_redraw(root: &Path) {
         tree.publish_dir().exists(),
         "and the picture's folder is there behind it"
     );
-    // §F5.7's parenthetical, through the button: the picture goes back to the model, so the page must stop
-    // calling it the person's own. `check_set_thumbnail_marks_own` above puts `own` true; a redraw that left it
-    // there would make decision 34 refuse to reprint the title onto the picture it has just drawn.
+    // The picture goes back to the model, so it is no longer the person's own (or decision 34 refuses the reprint).
     let mut page = ui::produce_page::read_state();
     page.own = true;
     ui::produce_page::set_state(page);
@@ -1375,9 +1164,7 @@ fn check_redraw(root: &Path) {
     settle();
 }
 
-/// ↻ over the thumbnail when the prompt says to pick a frame: the model's answer names one, so that frame is
-/// the thumbnail as it is. No sd.cpp call, the row holds that frame only, the picture is one's own, and the
-/// edit instruction left over from an earlier run is not drawn. The title and description stay.
+/// ↻ when the prompt says pick a frame: that frame is the thumbnail, no draw, and the row holds only it.
 fn check_redraw_takes_a_frame(root: &Path) {
     let tree = session(root);
     let _scripted = script_legs();
@@ -1388,22 +1175,20 @@ fn check_redraw_takes_a_frame(root: &Path) {
         .join(format!("{}.jpg", naivepost::clock::frame_name(seconds)));
     std::fs::create_dir_all(frame.parent().unwrap()).expect("frame folder");
     make_noisy_png(&frame, 640, 360);
-    // The run lists frames under its footage recordings, so the session names one.
     let mut project = naivepost::project::load(tree.dir()).unwrap_or_default();
     project.sources = vec![naivepost::project::Source {
         path: format!("sources/{FOOTAGE}.mkv"),
         footage: true,
         ..Default::default()
     }];
-    // The User Context is what says "pick a frame": the model must be shown it.
+    // The User Context is what says "pick a frame".
     let context = "For the thumbnail just pick a frame of the video and put the title on it.";
     project.context = context.to_string();
     naivepost::project::save(&project, tree.dir()).expect("the session names its footage");
-    LLM_BODIES.lock().unwrap().clear();
-    let fake = FakeLlm::start(
+    let fake = common::Fake::chat(
         "TITLE: a title the redraw must not take\nTHUMBNAIL: frame: clip 2 +2\nDESCRIPTION: nor this",
     );
-    point_settings_at(fake.address());
+    point_settings_at(&fake.url());
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     let before = ui::produce_page::read_state();
@@ -1411,8 +1196,7 @@ fn check_redraw_takes_a_frame(root: &Path) {
         !before.instruction.trim().is_empty(),
         "an instruction from an earlier run stands"
     );
-    // Set last, right before the press: the window applies the opened project and earlier checks' windows write theirs,
-    // either of which can land after an earlier set under load. The window's copy is the one the press reads.
+    // Set right before the press: windows applying projects under load can overwrite an earlier set.
     ui::window::set_session_context(context);
     let mark = log_mark();
     let said = press(&window, "thumbnail-redraw");
@@ -1422,17 +1206,13 @@ fn check_redraw_takes_a_frame(root: &Path) {
         naivepost::produce_runs::REDRAW_TAKEN,
         "status: {said:?}, log: {logged:#?}"
     );
-    let bodies = LLM_BODIES.lock().unwrap().clone();
+    let bodies = fake.seen();
     assert!(
-        bodies.iter().any(|body| body.contains(context)),
+        bodies.iter().any(|seen| seen.body.contains(context)),
         "the User Context reaches the model: {} request(s)",
         bodies.len()
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a frame answer never reaches sd.cpp"
-    );
+    assert_eq!(draws(), 0, "a frame answer never reaches sd.cpp");
     let state = ui::produce_page::read_state();
     assert_eq!(
         state.frames,
@@ -1454,80 +1234,18 @@ fn check_redraw_takes_a_frame(root: &Path) {
     settle();
 }
 
-/// A fake sd.cpp on loopback: `POST /sdcpp/v1/img_gen` answers a job id, `GET /sdcpp/v1/jobs/<id>` answers it
-/// done with `png` as `result.images[0].b64_json` (the shape `produce_upload_draw::state_of` reads). Every request
-/// line is recorded, so a check proves the REAL submit and poll went out.
-fn fake_sd(png: Vec<u8>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let address = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    let done = serde_json::json!({
-        "id": "job-7",
-        "status": "done",
-        "result": { "images": [ { "b64_json": naivepost::checks::base64(&png) } ] },
-    })
-    .to_string();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().expect("a clone to read with"));
-            let mut first = String::new();
-            let _ = reader.read_line(&mut first);
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                if reader
-                    .read_line(&mut line)
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .is_none()
-                {
-                    break;
-                }
-                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = rest.trim().parse().unwrap_or(0);
-                }
-                if line.trim().is_empty() {
-                    break;
-                }
-            }
-            let mut payload = vec![0u8; length];
-            let _ = reader.read_exact(&mut payload);
-            log.lock().unwrap().push(first.trim().to_string());
-            let body = if first.starts_with("POST /sdcpp/v1/img_gen") {
-                r#"{"id":"job-7"}"#.to_string()
-            } else {
-                done.clone()
-            };
-            let framed = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            let _ = stream.write_all(framed.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (address, seen)
-}
-
-/// §F5.6 S6 through the real ↻ over the thumbnail and the REAL sd.cpp legs: no draw script, a fake sd.cpp on
-/// loopback named in the settings. The press submits, polls, and the picture the server handed back is the
-/// plain thumbnail on disk.
+/// §F5.6 S6 through the real ↻ and real sd.cpp legs on a loopback fake: submit, poll, the plain picture on disk.
 fn check_redraw_real_server(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
-    ui::produce_languages::clear_draw_for_test();
     let png_file = root.join("drawn.png");
     naivepost::produce_upload_print::flat_png_for_test(&png_file, 96, 54, 0.6)
         .expect("the picture the server draws");
     let png = std::fs::read(&png_file).expect("its bytes");
-    let (sd, seen) = fake_sd(png.clone());
+    let sd = common::fake_sd(png.clone());
     let paths = naivepost::settings::from_environment().expect("the settings folder");
     let mut conf = naivepost::settings::read(&paths).expect("the settings");
-    conf.sd_server = sd;
+    conf.sd_server = sd.url();
     naivepost::settings::save(&paths, &conf).expect("sd.cpp pointed at the fake");
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
@@ -1540,7 +1258,7 @@ fn check_redraw_real_server(root: &Path) {
     let mark = log_mark();
     let said = press(&window, "thumbnail-redraw");
     let logged = logs_since(mark);
-    let asked = seen.lock().unwrap().clone();
+    let asked: Vec<String> = sd.seen().iter().map(common::Seen::line).collect();
     assert!(
         asked
             .iter()
@@ -1561,8 +1279,6 @@ fn check_redraw_real_server(root: &Path) {
     window.close();
     settle();
 }
-
-// ---- S2: ↻ beside Title -----------------------------------------------------------
 
 /// ↻ suggest: one LLM call answering three things, and NO draw — the picture stays exactly as it was.
 fn check_reword(root: &Path) {
@@ -1587,12 +1303,7 @@ fn check_reword(root: &Path) {
         "the opening line names all three answers: {logged:?}"
     );
     assert_eq!(
-        naivepost::produce_runs::reword().llm_calls,
-        1,
-        "one LLM call answering three things — the cost this press pays"
-    );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
+        draws(),
         0,
         "§F5.7: a re-word never redraws — the picture is what this press must not touch"
     );
@@ -1600,18 +1311,15 @@ fn check_reword(root: &Path) {
     settle();
 }
 
-// ---- S3: Set Thumbnail on an image ------------------------------------------------
-
 /// Set Thumbnail: the chosen picture as it is, with the words printed on it and no draw.
 fn check_taken(root: &Path) {
     let _tree = session(root);
     let _fake = script_legs();
-    // The chosen picture is the base the words print onto; lay it as if a draw had produced it earlier.
     lay_plain_picture();
     lay_publish_frames(&["frame-1.jpg"]);
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
-    // A frame in the row, so slot 0 exists and its `Set Thumbnail` button is drawn.
+    // A frame in the row, so slot 0's `Set Thumbnail` button is drawn.
     let mut page = ui::produce_page::read_state();
     page.frames = vec!["project:produce/publish/frame-1.jpg".to_string()];
     ui::produce_page::set_state(page);
@@ -1630,17 +1338,12 @@ fn check_taken(root: &Path) {
         said.contains("\u{21bb} draws over it"),
         "and says how to take them off again: {said:?}"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "using a picture as the thumbnail draws nothing"
-    );
+    assert_eq!(draws(), 0, "using a picture as the thumbnail draws nothing");
     assert!(
         ui::produce_page::read_state().own,
         "and the choice is recorded as `own`, which is what keeps a later ↻ from painting over it"
     );
-    // A picture that cannot be cropped is not taken, though a thumbnail stands from before: the press says it
-    // failed (first rewrite: "thumbnail taken from gone.jpg" over the old picture).
+    // A picture that cannot be cropped is not taken, though a thumbnail stands from before: the press says it failed.
     let mut page = ui::produce_page::read_state();
     page.frames = vec!["project:produce/publish/gone.jpg".to_string()];
     ui::produce_page::set_state(page);
@@ -1656,10 +1359,7 @@ fn check_taken(root: &Path) {
     settle();
 }
 
-// ---- S6: ⤓ export -----------------------------------------------------------------
-
-/// ⤓ export: refused with its own sentence while no picture exists; once one does, the ladder's rung is
-/// chosen and the exported path and weight are reported.
+/// ⤓ export: its own refusal while no picture exists; then the ladder's rung, path and weight reported.
 fn check_export(_root: &Path) {
     let _fake = script_legs();
     let window = produce_window(&app_in_round());
@@ -1671,17 +1371,12 @@ fn check_export(_root: &Path) {
         "with nothing drawn, ⤓ names both ways out rather than exporting nothing"
     );
 
-    // The source has to be a picture ffmpeg will actually decode: an encode that fails every rung leaves no
-    // JPEG at all, and the press answers "nothing to export" (which is true of a broken base too, but is not
-    // what this check is about). A flat cairo PNG reads back at every quality.
+    // A flat cairo PNG decodes at every quality; a base no rung can encode would answer "nothing to export".
     let tree = session_tree();
     std::fs::create_dir_all(tree.thumbnail_plain_png().parent().unwrap()).ok();
     naivepost::produce_upload_print::flat_png_for_test(&tree.thumbnail_png(), 640, 360, 0.4)
         .expect("a base ffmpeg can read");
-    // The export's own door, and the refusal that comes before it. The BUTTON is already proven to reach this
-    // walk in `check_refusals` (an empty root answers `EXPORT_NO_PICTURE` through the widget); what this
-    // clause pins is the NAME the walk is handed, which a press's own sentence already carries but a dialog's
-    // default has to agree with.
+    // `check_refusals` proves the button reaches this walk; this pins the name the dialog's default hands it.
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
     assert!(
@@ -1694,8 +1389,6 @@ fn check_export(_root: &Path) {
         "a typed name keeps its path and takes the forced extension"
     );
     // With a picture on disk, the dialog accepted as it opens writes the JPEG under the page's own default.
-    // (This clause once asserted the refusal here and only "passed" because the round's failures were read
-    // before the round finished; see `round`.)
     let said = press_export(&window, None);
     assert!(
         said.starts_with(">>> exported ") && said.contains("session-thumbnail.jpg"),
@@ -1705,8 +1398,7 @@ fn check_export(_root: &Path) {
         std::path::Path::new(&ui::produce_press_wiring::offered_export_name()).is_file(),
         "the JPEG is at the default the dialog opened on"
     );
-    // The rung the page chose is the rung `jpeg_rung` picks over the same weights — the decision is shared,
-    // not duplicated page-side.
+    // The page's rung is `jpeg_rung`'s over the same weights: the decision is shared, not duplicated.
     let sizes = vec![4096u64; naivepost::produce_runs::JPEG_QUALITIES.len()];
     assert_eq!(
         naivepost::produce_runs::jpeg_rung(&sizes),
@@ -1717,18 +1409,13 @@ fn check_export(_root: &Path) {
     settle();
 }
 
-// ---- S7: ⤓ Save video -------------------------------------------------------------
-
-/// ⤓ Save video: refused while nothing was rendered; once a video stands there, the walk announces the copy
-/// and confirms its size. Driven through the real button: the save dialog is raised, then answered through the
-/// door its response calls (`produce_choosers::answer_save_video`).
+/// ⤓ Save video: refused with nothing rendered; then the copy is announced and its size confirmed.
 fn check_save(root: &Path) {
     let tree = session(root);
     let _fake = script_legs();
     let window = produce_window(&app_in_round());
     seed_live_cut(&window);
-    // No video on disk yet: the press names ▶ rather than copying nothing. Its one line is the refusal, so
-    // the mark taken below sits after it and reads only the successful press that follows.
+    // No video yet: the press names ▶; the mark below reads only the successful press that follows.
     let said = press_save(&window, None);
     assert_eq!(
         said,
@@ -1740,7 +1427,7 @@ fn check_save(root: &Path) {
     let video = tree.final_video("mp4");
     std::fs::create_dir_all(video.parent().unwrap()).unwrap();
     std::fs::write(&video, vec![3u8; 4096]).unwrap();
-    // The dialog opens on the project-named default `save_default` gives (`<project>.<container>`) …
+    // The dialog opens on `save_default`'s `<project>.<container>` …
     assert_eq!(
         ui::produce_press_wiring::offered_save_name(),
         "session.mp4",
@@ -1769,7 +1456,6 @@ fn check_save(root: &Path) {
             && logged.iter().any(|l| l.starts_with("saved ")),
         "both lines, announced then confirmed, in that order: {logged:?}"
     );
-    // The copy left the render's own file where it was: `produce/final.mp4` is still the stamped output.
     assert!(
         video.is_file(),
         "a copy out never moves or replaces the render's own file"
@@ -1777,8 +1463,6 @@ fn check_save(root: &Path) {
     window.close();
     settle();
 }
-
-// ---- S8: ↻ Transcode --------------------------------------------------------------
 
 /// ↻ Transcode: ffmpeg with the row's own settings and no model call, no draw and no reprint.
 fn check_transcode(root: &Path) {
@@ -1802,13 +1486,8 @@ fn check_transcode(root: &Path) {
         said.contains("transcode"),
         "status carries the transcode's own line: {said:?}"
     );
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "§F5.7: a transcode draws no picture"
-    );
+    assert_eq!(draws(), 0, "§F5.7: a transcode draws no picture");
     assert_eq!(PRINTS.load(Ordering::SeqCst), 0, "and prints no words");
-    // No model in the transcode's cost list at all — `runs::transcode_args` builds ffmpeg argv and stops.
     assert!(
         !logged.iter().any(|l| l.contains("LLM")),
         "no LLM line anywhere near a transcode: {logged:?}"
@@ -1817,14 +1496,10 @@ fn check_transcode(root: &Path) {
     settle();
 }
 
-// ---- the refusals, fired together --------------------------------------------------
-
-/// The two refusals §F5.7 puts ahead of every run, checked in one window: no cut for the picture presses,
-/// no video for the copy, no picture for the export. Both must leave every counter at zero.
+/// §F5.7's refusals in one window: no cut, no video, no picture; every counter stays at zero.
 fn check_refusals(_root: &Path) {
     let _fake = script_legs();
     let window = produce_window(&app_in_round());
-    // Nothing seeded: no cut, no video, no picture.
     let redraw = press(&window, "thumbnail-redraw");
     let suggest = press(&window, "title-suggest");
     let save = press_save(&window, None);
@@ -1833,11 +1508,7 @@ fn check_refusals(_root: &Path) {
     assert_eq!(suggest, naivepost::produce_runs::REWORD_NO_CUT);
     assert_eq!(save, naivepost::produce_runs::SAVE_NO_VIDEO);
     assert_eq!(export, naivepost::produce_runs::EXPORT_NO_PICTURE);
-    assert_eq!(
-        DRAWS.load(Ordering::SeqCst),
-        0,
-        "a refused press runs no leg at all"
-    );
+    assert_eq!(draws(), 0, "a refused press runs no leg at all");
     window.close();
     settle();
 }
@@ -1894,8 +1565,6 @@ fn run_round(app: &adw::Application) {
         "transcode press",
         std::panic::AssertUnwindSafe(in_root("transcode".to_string(), check_transcode)),
     );
-    // F5.6's own audit: the weight ⤓ quotes is measured, Set Thumbnail leaves one entry, ＋ Add image adds a
-    // frame that exists.
     record(
         &EXPORT_MEASURED_FAIL,
         "f5_6_s6 export measured",
@@ -1928,7 +1597,6 @@ fn run_round(app: &adw::Application) {
             check_picked_frame_sole_entry,
         )),
     );
-    // §1 items 1/3's other half: with nothing extracted both chooser doors cancel honestly.
     record(
         &ADD_IMAGE_EMPTY_FAIL,
         "f5_7_s1 add-image with nothing extracted",
@@ -1967,9 +1635,7 @@ fn run_round(app: &adw::Application) {
     });
 }
 
-/// The one round this binary drives, started by whichever test asks first. `Once` makes the other test WAIT for
-/// it to finish before reading its slots: the first version read them at once from the second test, so a check
-/// that failed inside a round still running was never seen (a broken ⤓ Save video passed that way).
+/// The one round this binary drives; `Once` makes the other test wait for it before reading its slots.
 fn round() -> PathBuf {
     let root = std::env::temp_dir().join(format!("np-f56-presses-{}", std::process::id()));
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -1990,9 +1656,7 @@ fn round() -> PathBuf {
 #[test]
 fn f5_7_s1_pressing_the_page_buttons_runs_each_walk_through_the_real_widget() {
     round();
-    // The application is started once, by whichever check runs first in this binary (alphabetically that is
-    // `f5_6_s3_s4_s6_presses_through_the_real_widgets`); both share the round it activates on its own thread.
-    // This check reads back its own six slots plus the four F5.6 ones, so a red block names itself here too.
+    // Reads back its own six slots plus the four F5.6 ones, so a red block names itself.
     let refusals = REFUSAL_FAIL.lock().unwrap().take();
     let redraw = REDRAW_FAIL.lock().unwrap().take();
     let reword = REWORD_FAIL.lock().unwrap().take();
@@ -2017,16 +1681,9 @@ fn f5_7_s1_pressing_the_page_buttons_runs_each_walk_through_the_real_widget() {
     assert!(transcode.is_none(), "{}", transcode.unwrap_or_default());
 }
 
-/// The four F5.6 doors, each driven through the widget that owns it, on the one thread the application runs
-/// on (a second activate elsewhere is what produced "Default main context is already acquired by another
-/// thread!"). Alphabetical order inside this binary puts it BEFORE the F5.7 check, so it starts the round and
-/// reads back the four slots its checks parked — each named for the §F5.6 step whose door it drives.
+/// The four F5.6 doors through their widgets; each failure is parked in a slot named for its §F5.6 step.
 #[test]
 fn f5_6_s3_s4_s6_presses_through_the_real_widgets() {
-    // Starts the single application this binary drives (alphabetical order puts it first), on the thread
-    // `run_with_args` owns — a second activate elsewhere is what produced "Default main context is already
-    // acquired by another thread!". `run_round` dispatches the four doors and parks a failure in each one's
-    // own slot; reading those slots here is what fails the test, naming the §F5.6 step whose door broke.
     let root = round();
 
     let export = EXPORT_MEASURED_FAIL.lock().unwrap().take();

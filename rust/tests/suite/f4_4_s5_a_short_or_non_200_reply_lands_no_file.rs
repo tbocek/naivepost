@@ -1,6 +1,5 @@
-//! F4.4 S5 over a socket: only a 200 of at least MIN_WAV_BYTES is a take. A short body, however
-//! confident its status, files nothing; a non-200 files nothing; a real reply lands at
-//! `narrate/tts/‹hash›.wav` holding the bytes that crossed the wire. One scenario per binary.
+//! F4.4 S5 over a socket: only a 200 of at least MIN_WAV_BYTES is a take: a short body or a non-200 files nothing,
+//! and a real reply lands at `narrate/tts/‹hash›.wav` with the bytes that crossed the wire. One scenario per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -20,18 +19,11 @@ fn take_folder(fixture: &Fixture) -> PathBuf {
 fn f4_4_s5_a_short_or_non_200_reply_lands_no_file() {
     let fixture = fixture("s5");
     write_reference(&fixture, b"RIFF fake reference");
-    // Three asks in order: a 900-byte 200, a 500, then a real wav. The script repeats its last
-    // entry after it runs out, so these three are spent in order by three speaks.
-    let audio = FakeAudio::start(Script::healthy().speech_with(vec![
-        Reply {
-            status: 200,
-            body: wav_bytes(900),
-        },
-        Reply::json(500, r#"{"error":"out of memory"}"#),
-        Reply {
-            status: 200,
-            body: wav_bytes(2400),
-        },
+    // Three asks in order: a 900-byte 200, a 500, then a real wav (the script repeats its last entry after).
+    let audio = fake_audio(Script::healthy().speech_with(vec![
+        Reply::ok(wav_bytes(900)),
+        Reply::status(500, r#"{"error":"out of memory"}"#),
+        Reply::ok(wav_bytes(2400)),
     ]));
     point_at(&audio.url());
 

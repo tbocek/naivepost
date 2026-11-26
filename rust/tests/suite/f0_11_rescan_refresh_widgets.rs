@@ -1,12 +1,5 @@
-//! §03-shell.md F0.11 Rescan — the refresh half, through the real ⟳ button.
-//!
-//! `tests/suite/rescan.rs` pins what [`naivepost::rescan`] decides; `tests/suite/rescan_widgets.rs` pins that a
-//! click names the dropped row and says "rescanned". What neither could pin is S2's second node —
-//! "refresh every tab's readouts · Cut rebuilds · Narrate re-reads its file" — because the window used
-//! to do those repaints only when the current page had become locked, so on a normal press the readouts
-//! kept counting the dropped file, the Cut page kept the old clip list and Narrate kept lines whose
-//! recording is gone. Every check below therefore presses ⟳ while the page stays put (both sources are
-//! footage, so nothing vanishes out from under it) and asserts the screen moved.
+//! §03-shell F0.11 Rescan, the refresh half through the real ⟳ button: on a press where the page stays put, the
+//! readouts refresh, Cut rebuilds and Narrate re-reads its file (S2).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,8 +16,7 @@ use naivepost::rescan::RESCANNED;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-/// One application for the whole binary, entered once; the checks run sequentially inside its single
-/// `activate` (GTK allows one `g_application_run` per process) and each records that it finished.
+/// One application entered once (GTK allows one `g_application_run` per process); the checks run inside it.
 fn window_round() {
     common::one_app_round(|app| {
         check_readouts_refreshed(app);
@@ -49,10 +41,7 @@ static RAN_WRITEBACK: AtomicBool = AtomicBool::new(false);
 static RAN_SLOT1: AtomicBool = AtomicBool::new(false);
 static RAN_REDRAWN: AtomicBool = AtomicBool::new(false);
 
-/// The session folder of a check's own root. `startup::session_dir(cwd)` is what the shell resolves
-/// the session to, so every check pins cwd to a root named after ITSELF: a pid-only name is shared by
-/// every test binary of one `cargo test` run, and a sibling that renames cwd's folder (F0.10's Save As
-/// does exactly that) would move this folder out from under the press.
+/// A root named after the check: a pid-only name is shared, and F0.10's Save As renames cwd's folder.
 fn session_folder(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("np-f11-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -75,17 +64,12 @@ fn source(path: &str, footage: bool, narrator: u32) -> Source {
     }
 }
 
-/// A session folder naming two FOOTAGE rows — one whose file exists, one already deleted — plus a cut
-/// and a narration on disk. Footage matters: with both rows marked, no page becomes locked when the
-/// dead one drops, which is the case the refresh used to miss.
+/// Two footage rows (one file already deleted), a cut and a narration: with footage no page locks on the drop.
 fn plant(name: &str) -> (PathBuf, Tree) {
     let dir = session_folder(name);
     fs::create_dir_all(dir.join("sources")).expect("sources/");
     fs::write(dir.join("sources/talk.mkv"), b"video").expect("the surviving file is real");
-    // `gone.mkv` is deliberately NOT written: it is the row the scan must drop.
-    // Frames and a transcript on the row that is ABOUT TO BE DROPPED: only a counted lane belonging to
-    // `gone.mkv` makes the number move when the scan drops it (the surviving row's files stay counted,
-    // and with nothing counted at all the row reads 0 whatever the session names).
+    // `gone.mkv` is NOT written: it is the row the scan must drop, and its frames and transcript make the count move.
     let inputs = dir.join("prepare").join("inputs");
     let frames = inputs.join("frames").join("gone");
     fs::create_dir_all(&frames).expect("frames/");
@@ -151,8 +135,7 @@ fn plant(name: &str) -> (PathBuf, Tree) {
     (dir, tree)
 }
 
-/// A window built over that session and showing the Cut tab: the page STAYS there through the press,
-/// which is what makes these checks about the refresh rather than about F0.1's silent bounce.
+/// A window on the Cut tab, which stays there through the press.
 fn cut_window(app: &adw::Application, dir: &Path) -> adw::ApplicationWindow {
     let window = prepare_window(app, dir);
     ui::tab_button(&window, Page::Cut)
@@ -189,19 +172,13 @@ fn inputs_text(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// Close the window a check built BEFORE its folder goes away.
-///
-/// A window's close hook flushes the session into `session.naivepost` beside the cwd (F0.5 §2 S6), so a
-/// check that deletes its project folder and leaves the window standing hands the next check in this
-/// process a flush that rewrites -- or recreates -- a folder it no longer owns. Every check here closes
-/// its own window for that reason, and each names its own root, so no sibling can be affected either way.
+/// Closes the window before its folder goes: its close hook flushes the session beside the cwd (F0.5 §2 S6).
 fn retire(window: adw::ApplicationWindow) {
     window.close();
     glib::MainContext::default().iteration(false);
 }
 
-/// Row count of the Narrate page's line list: the same walk `narrate_page`'s own row-selection uses,
-/// with the empty-state placeholder excluded because it is not a line.
+/// Lines in the Narrate list, the empty-state placeholder excluded.
 fn narrate_row_count(window: &adw::ApplicationWindow) -> usize {
     let list = common::widget_in(window, "narrate-lines")
         .and_then(|w| w.downcast::<gtk::ListBox>().ok())
@@ -214,9 +191,7 @@ fn narrate_row_count(window: &adw::ApplicationWindow) -> usize {
 /// S2 clause 1: the readouts come off the refreshed session, on a press where nothing vanished.
 fn check_readouts_refreshed(app: &adw::Application) {
     let (dir, _tree) = plant("f11-readouts");
-    // A PREPARE window: its readout row counts the session's files, so the drop is visible as a number
-    // this widget carries before and after one press. The Cut page's row counts clips, which a scan does
-    // not change, so it could not show S2's first clause at all.
+    // Prepare, not Cut: Cut's row counts clips, which a scan does not change.
     let window = prepare_window(app, &dir);
     assert_eq!(
         inputs_text(&window),
@@ -243,10 +218,6 @@ fn check_readouts_refreshed(app: &adw::Application) {
         "S1 named the dropped row: {:?}",
         ui::window_logs()
     );
-    // After: the count went to zero because every counted file belonged to the lane the scan just
-    // dropped -- the SAME widget carried three frames before the press. That is S2's first clause: a
-    // normal press, with no page becoming locked, still moved the number. The write-back check reads
-    // the file.
     assert_eq!(
         inputs_text(&window),
         "Inputs: 0 frames \u{2192} 0 vision \u{b7} 0 lines \u{2192} 0 fixer",
@@ -263,7 +234,7 @@ fn check_readouts_refreshed(app: &adw::Application) {
 fn check_cut_rebuilt(app: &adw::Application) {
     let (dir, _tree) = plant("f11-cut");
     let window = cut_window(app, &dir);
-    // Stale state, seeded the way a review press would leave it: three segs that no file on disk has.
+    // Stale state the way a review press leaves it: three segs no file on disk has.
     ui::seed_review_cut(&Cut {
         segs: vec![
             Seg {
@@ -339,9 +310,7 @@ fn check_narrate_reread(app: &adw::Application) {
         on_disk.entries.len(),
         "the page re-read its file instead of keeping what was published"
     );
-    // And the rows are the FILE's words, not merely two of them: a rebuild that kept the stale
-    // publication and appended would satisfy the count above and be wrong. Each row's text box is
-    // `line-text-<index>`; its content is what `write_box` puts there for that entry.
+    // The rows are the file's words, not merely two of them: a rebuild that appended would pass the count.
     let mut texts: Vec<String> = Vec::new();
     for index in 0.. {
         let Some(box_) = common::widget_in(&window, &format!("line-text-{index}")) else {
@@ -373,8 +342,7 @@ fn check_narrate_reread(app: &adw::Application) {
     .ok();
 }
 
-/// S1's persistence half: the pruned list reaches `naivepost.json`, or the next launch shows the dead
-/// row again and the same `!!! dropped` line repeats on every rescan.
+/// S1: the pruned list reaches `naivepost.json`, or the next launch shows the dead row again.
 fn check_pruned_list_written_back(app: &adw::Application) {
     let (dir, _tree) = plant("f11-writeback");
     let window = cut_window(app, &dir);
@@ -399,8 +367,7 @@ fn check_pruned_list_written_back(app: &adw::Application) {
     .ok();
 }
 
-/// F0.11: a file that goes while the window is open is dropped by ⟳ Rescan from the list on screen too: a row left
-/// drawn for it sent every row button below it to the wrong source (first rewrite: the list was never redrawn).
+/// A row left drawn for a gone file would send every row button below it to the wrong source.
 fn check_a_file_gone_while_open_leaves_the_list(app: &adw::Application) {
     let (dir, _tree) = plant("f11-redrawn");
     fs::write(dir.join("sources/gone.mkv"), b"video").expect("there when the window opens");
@@ -423,8 +390,7 @@ fn check_a_file_gone_while_open_leaves_the_list(app: &adw::Application) {
     .ok();
 }
 
-/// S1's other half through the button: the row on voice 1 is dropped, and what lands on disk is the pruned
-/// list with the survivor as it was (voices are shared, so nothing is handed on).
+/// S1 through the button: the row on voice 1 is dropped and the survivor lands on disk as it was.
 fn check_slot_1_persisted(app: &adw::Application) {
     let dir = session_folder("f11-slot1");
     fs::create_dir_all(dir.join("sources")).expect("sources/");

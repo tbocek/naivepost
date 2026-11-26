@@ -1,14 +1,5 @@
-//! §07-narrate#1-screen — the WIRE: a click on the Narrate page reaches the rules in
-//! `naivepost::narrate_screen` / `narrate_details`, and what they answer lands on the status line and in
-//! the log instead of staying inside a callback.
-//!
-//! `rust/tests/suite/narrate_screen_widgets.rs` proves the rules; this file proves the page can be reached at
-//! all — before this round `page_box` drew only a title for the Narrate tab, so every rule was tested and
-//! no click arrived at any of them.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared
-//! state (this window's widgets and the page's published state), so they run once and report through the
-//! flags asserted at the end — the shape tests/suite/clamp_effects_widget.rs uses.
+//! §07-narrate#1-screen wire: clicks on the Narrate page reach `narrate_screen` / `narrate_details` and land on
+//! the status line and log. One `#[test]`: the blocks share the window and the page's published state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -23,104 +14,40 @@ use naivepost::ui;
 
 use naivepost::narrate_tts;
 
-/// The session folder as the press sees it: `narrate_session_tree` resolves `startup::session_dir` against
-/// the process's cwd, which this test pins to its own temp root — so the readout is the same folder the
-/// press wrote into, not a path built from a remembered name.
+/// The session folder the press resolves from cwd (pinned to this test's temp root).
 fn session_tree() -> naivepost::layout::Tree {
     let dir = naivepost::startup::session_dir(&std::env::current_dir().unwrap());
     naivepost::layout::Tree::new(&dir).expect("the session folder ends in .naivepost")
 }
 
-/// A take that exists on disk is played by `narrate_sample::play`, which spawns the player program
-/// `narrate_preview_leg::voice_program` resolves — Settings' `VOICE_PLAYER`, then `NAIVEPOST_VOICE_PLAYER`,
-/// then `gst-play-1.0`. This container has no sound hardware and that name may resolve to nothing, so the
-/// press is pointed at `true`: a child that exits at once. The env var is read per spawn, so nothing leaks
-/// into a settings file and the program still takes its real path through `play`.
+/// Point the voice player at `true` (no sound hardware here); the env var is read per spawn.
 fn point_the_player_nothing() {
     std::env::set_var("NAIVEPOST_VOICE_PLAYER", "/usr/bin/true");
 }
 
-/// One audio.cpp on a free loopback port that can do every step of the flowchart: `/health` answers 200,
-/// `/v1/models` lists one cloneable model (`checks::tts_endpoint_verdict` wants `task: "clon"` or the
-/// `index_tts2` family), `/v1/ui/upload` answers a server path, and `/v1/audio/speech` answers a 200 big
-/// enough to be a wav (`narrate_tts::MIN_WAV_BYTES`). The address IS the seam (`speak_leg`'s own note):
-/// no program code knows the difference between this and the real server.
-///
-/// It is held for the whole run because the port must not be recycled: released, another test binary can
-/// take it and this press then dials an ANSWERER when the scenario meant a refusal, or vice versa — the
-/// shape this check flaked in.
-struct FakeAudio {
-    url: String,
+/// An audio.cpp on a loopback port that passes every flowchart step; held for the whole run so the port is
+/// not recycled to another test binary.
+fn fake_audio() -> common::Fake {
+    common::Fake::answering(|seen| {
+        let path = seen.path.to_lowercase();
+        if path.contains("audio/speech") {
+            common::Reply::ok(vec![0x52_u8; 4096])
+        } else if path.contains("upload") {
+            "/uploaded/voice_ref.wav".into()
+        } else if path.contains("v1/models") {
+            r#"{"data":[{"id":"index-tts2","task":"clon","family":"index_tts2"}]}"#.into()
+        } else {
+            "".into()
+        }
+    })
 }
 
-impl FakeAudio {
-    fn start() -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free loopback port");
-        let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        let want_upload = url.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                use std::io::{Read, Write as _};
-                let mut request = Vec::new();
-                let mut byte = [0u8; 1];
-                let mut content_length = 0usize;
-                let mut header_end = None;
-                while stream.read(&mut byte).unwrap_or(0) == 1 {
-                    request.push(byte[0]);
-                    if header_end.is_none() && request.ends_with(b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&request).to_lowercase();
-                        content_length = head
-                            .lines()
-                            .find_map(|line| line.strip_prefix("content-length:"))
-                            .and_then(|value| value.trim().parse::<usize>().ok())
-                            .unwrap_or(0);
-                        header_end = Some(request.len());
-                    }
-                    if let Some(end) = header_end {
-                        if request.len() >= end + content_length {
-                            break;
-                        }
-                    }
-                }
-                let text = String::from_utf8_lossy(&request).to_lowercase();
-                // Only the request line: a body carrying the word "health" must not read as a health ask.
-                let line = text.lines().next().unwrap_or("").to_string();
-                let body: Vec<u8> = if line.contains("audio/speech") {
-                    vec![0x52_u8; 4096]
-                } else if line.contains("upload") {
-                    b"/uploaded/voice_ref.wav".to_vec()
-                } else if line.contains("v1/models") {
-                    br#"{"data":[{"id":"index-tts2","task":"clon","family":"index_tts2"}]}"#
-                        .to_vec()
-                } else {
-                    Vec::new()
-                };
-                let note = if line.contains("audio/speech") && !text.contains(&want_upload) {
-                    "x-fake-note: address is not the fake's\r\n"
-                } else {
-                    ""
-                };
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\n{note}content-length: {}\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-            }
-        });
-        Self { url }
-    }
-
-    /// Settings wins over the environment for audio.cpp (`services::audio_endpoint`), and `speak_leg`
-    /// re-reads that file on EVERY call, so the next press dials here.
-    fn point(&self) {
-        let paths = naivepost::settings::from_environment().expect("the settings folder");
-        let mut conf = naivepost::settings::read(&paths).expect("the settings read back");
-        conf.audio_server = self.url.clone();
-        naivepost::settings::save(&paths, &conf).expect("the audio address written");
-    }
+/// Settings wins over the environment for audio.cpp and is re-read per call, so the next press dials `url`.
+fn point_audio_at(url: &str) {
+    let paths = naivepost::settings::from_environment().expect("the settings folder");
+    let mut conf = naivepost::settings::read(&paths).expect("the settings read back");
+    conf.audio_server = url.to_string();
+    naivepost::settings::save(&paths, &conf).expect("the audio address written");
 }
 
 use crate::common;
@@ -175,8 +102,7 @@ fn three_clips() -> Vec<Seg> {
     ]
 }
 
-/// One written line on clip 1, one caption on clip 2, one blank row on clip 3: the three states the row's
-/// ▶ has to tell apart, plus the two the other buttons refuse about.
+/// Written, caption and blank rows: the three states the row's ▶ tells apart.
 fn three_entries() -> Vec<Entry> {
     vec![
         Entry {
@@ -231,15 +157,13 @@ fn base_state() -> ui::NarrateState {
         started: false,
         busy: false,
         sample_busy: false,
-        // F4.4's three inputs, published by the flow that reads the project. Left at "nothing checked":
-        // block (4) drives the refusals, and block (11) sets these where it wants a server that answers.
+        // F4.4's inputs, left at "nothing checked": block (4) drives the refusals.
         language: String::new(),
         // F4.5's coverage spans: unpublished, which the page reads as full coverage of the cut.
         covered_spans: Vec::new(),
     }
 }
 
-/// A window sitting on the Narrate tab with the given state published into the page.
 fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -291,12 +215,8 @@ fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::Applica
     window
 }
 
-// --- the round ----------------------------------------------------------------------------------------
-
 fn narrate_round(app: &adw::Application) {
-    // --- (1) no narration switch: no tick, the game audio slider shown, the page live ----------------
-    // §07 §1: the page is always live, and a video is narrated when its narration has lines (first rewrite: a
-    // Narration tick here greyed the lines, the preview and the voice picker, and hid the slider).
+    // (1) no narration switch: the page is always live and the game audio slider shown (§07 §1).
     let window = narrate_page(app, base_state());
     assert!(
         widget_in(&window, "narration-tick").is_none(),
@@ -321,7 +241,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) the transport steps BACK_SECONDS and the clock follows -----------------------------
+    // (2) the transport steps BACK_SECONDS and the clock follows
     let mut state = base_state();
     state.session = 10.0;
     state.cut_at = 10.0;
@@ -350,7 +270,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) ＋ at the playhead: refused over a gap, added inside a clip -------------------------
+    // (3) ＋ at the playhead: refused over a gap, added inside a clip
     let mut state = base_state();
     // Between the clips: 10.0 is the border, and `clip_at` wants s <= at < e, so aim past the third clip.
     state.session = 45.0;
@@ -383,7 +303,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (4) the row's ▶ says its own thing for each of the three kinds --------------------------
+    // (4) the row's ▶ says its own thing for each of the three kinds
     let window = narrate_page(app, base_state());
     // Rows are sorted by clip then offset, so index 0 = spoken, 1 = caption, 2 = blank.
     button(&window, "line-speak-2").emit_by_name::<()>("clicked", &[]);
@@ -407,9 +327,7 @@ fn narrate_round(app: &adw::Application) {
     );
     settle();
     let spoken_said = status_text(&window);
-    // F4.4 reached through the row's ▶: this state has neither a reference on disk nor a checked server, so
-    // the flow refuses at S1 and says so on the status line — where the old bare "synthesizing…" used to
-    // promise work it never did.
+    // No reference and no checked server: F4.4 refuses at S1 and says so.
     assert!(
         spoken_said.contains("voice_ref.wav") || spoken_said.contains("/health"),
         "a speak with nothing in place names what is missing, not a promise: {spoken_said}"
@@ -420,7 +338,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (5) ↻ / ＋ below / 🗑 on rows ---------------------------------------------------------
+    // (5) ↻ / ＋ below / 🗑 on rows
     let window = narrate_page(app, base_state());
     button(&window, "line-reroll-2").emit_by_name::<()>("clicked", &[]);
     settle();
@@ -435,9 +353,7 @@ fn narrate_round(app: &adw::Application) {
         "the press's worker answered"
     );
     settle();
-    // F4.7's ↻ is roll + 1 and then the SAME real speak leg a row's ▶ uses. This state has neither a
-    // reference on disk nor a checked server, so the flow refuses at F4.4 S1 and says what is missing —
-    // where the old bare "new take, speaking it" used to promise work it never did.
+    // F4.7's ↻ is roll + 1 then the row ▶'s speak leg, so it refuses at F4.4 S1 and names what is missing.
     let re_rolled = status_text(&window);
     assert!(
         re_rolled.contains("voice_ref.wav") || re_rolled.contains("/health"),
@@ -467,12 +383,11 @@ fn narrate_round(app: &adw::Application) {
     window2.close();
     settle();
 
-    // --- (6) the take band: P.eng.takeMinSeconds refuses, and ▶ with no takes says so -----------
+    // (6) the take band: P.eng.takeMinSeconds refuses, and ▶ with no takes says so
     let window = narrate_page(app, base_state());
     button(&window, "take-add").emit_by_name::<()>("clicked", &[]);
     settle();
-    // The button carries no selection of its own; the seam is what the drag-end calls, so drive it with
-    // the too-short span the same way the band's gesture would.
+    // The seam is what the drag-end calls, so drive it with the too-short span as the gesture would.
     let refused = ui::press_take_add(&window, (3.0, 3.2));
     assert_eq!(
         refused,
@@ -480,9 +395,7 @@ fn narrate_round(app: &adw::Application) {
         "// P.eng.takeMinSeconds 0.4: a 0.2 s span is refused with the module's own sentence"
     );
     assert!(ui::read_state().takes.is_empty(), "no take was made");
-    // A span that clears `P.eng.takeMinSeconds` is accepted, and the sentence it says is §F4.6's own:
-    // the seconds just dragged, then §6's commit status judged against `P.machine.refWantSeconds` — the
-    // mark a reference is worth cloning at. `take_min()` there read "(0 s is plenty)" beside 2.6 s.
+    // A span clearing P.eng.takeMinSeconds says §F4.6's sentence, judged against P.machine.refWantSeconds.
     let added = ui::press_take_add(&window, (0.0, 2.6));
     assert_eq!(
         added,
@@ -498,15 +411,13 @@ fn narrate_round(app: &adw::Application) {
         "// \u{a7}F4.6's caption: 'take added: 0:00\u{2013}0:03 \u{2014} 1 take(s), 2.6 s of reference (14 s is plenty)', to the minute `mm_ss` floors to"
     );
     assert_eq!(status_text(&window), added, "the status line says it too");
-    // --- the take band's ▶ and the empty case, measured while NO take is on the band ------------------
-    // (the assertions below expect `takes.is_empty()`), so the take this arm added comes back off here.
+    // The band's ▶ is measured with no take on it, so this arm's take comes back off.
     ui::press_take_remove(&window, (0.0, 2.6));
     settle();
     assert!(
         ui::read_state().takes.is_empty(),
         "\u{ff}－ took the seconds back out"
     );
-    // and the − sentence carries the same 14 s mark
     ui::press_take_add(&window, (5.0, 8.0));
     settle();
     let minus = ui::press_take_remove(&window, (6.0, 7.0));
@@ -514,13 +425,11 @@ fn narrate_round(app: &adw::Application) {
         minus.contains("(14 s is plenty)"),
         "// \u{a7}6's commit status is judged against refWantSeconds: {minus}"
     );
-    // \u{ff} take everything back off: the \u{25b6} assertion below is the NO-takes sentence, and a band
-    // left holding a take would answer with the takes-playing one instead.
+    // Take everything back off: a band left holding a take would answer ▶ with the takes-playing sentence.
     ui::press_take_remove(&window, (5.0, 8.0));
     settle();
     assert!(ui::read_state().takes.is_empty(), "the band is empty again");
-    // ▶ plays the voice's RECORDING from the red bar (§1 **8**), so the voice needs one on disk: the fixture
-    // tags narrator 1, and its file is planted where that row points.
+    // ▶ plays the voice's recording from the red bar (§1 8), so plant narrator 1's file where its row points.
     let tree =
         naivepost::ui::window::narrate_session_tree().expect("the page resolves its project");
     let project = naivepost::project::load(tree.dir()).expect("the project loads");
@@ -543,7 +452,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (7) the sample ladder: four refusals, each its own sentence ----------------------------
+    // (7) the sample ladder: four refusals, each its own sentence
     let window = narrate_page(app, base_state());
     button(&window, "sample-play").emit_by_name::<()>("clicked", &[]);
     settle();
@@ -584,12 +493,9 @@ fn narrate_round(app: &adw::Application) {
     {
         entry.set_text(narrate_screen::DEFAULT_SAMPLE);
     }
-    // A fake audio.cpp held for the whole run, so the press below that really dials answers as the flowchart
-    // says rather than meeting whatever happens to own the loopback port under a full-suite run: here the
-    // reference is missing, so S1 refuses BEFORE any dial (F4.4 S1) -- the fake's job is to make that
-    // ordering observable, since a live server answering /health would otherwise put two requests on the wire.
-    let audio = FakeAudio::start();
-    audio.point();
+    // A fake audio.cpp held for the run: the missing reference must refuse before any dial (F4.4 S1).
+    let audio = fake_audio();
+    point_audio_at(&audio.url());
     point_the_player_nothing();
     if let Some(entry) =
         widget_in(&window, "sample-sentence").and_then(|w| w.downcast::<gtk::Entry>().ok())
@@ -625,7 +531,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (8) pitch clamps at the slider's end and says who speaks at what -----------------------
+    // (8) pitch clamps at the slider's end and says who speaks at what
     let mut voiced = base_state();
     voiced.voice = "narrator1".into();
     let window = narrate_page(app, voiced);
@@ -643,8 +549,7 @@ fn narrate_round(app: &adw::Application) {
         "the status says who speaks at what shift"
     );
     assert_eq!(status_text(&window), said, "the real channel carried it");
-    // A pitch step goes on as the hand moves: the status line says it, the log does not (first rewrite: one log
-    // line per slider step).
+    // A pitch step goes on the status line, not the log.
     let logged_before = ui::window_logs().len();
     ui::narrate_page::apply_pitch(
         &window,
@@ -664,10 +569,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (10) the voice picker shows the published voice's row, not row 0 ----------------------
-    // The dropdown is unlabelled and carries the chosen voice as its own face, so "which row is showing"
-    // IS the answer to who speaks. `base_state` has no voice set; publishing `narrator1` and refreshing
-    // must move the shown row to that option's index rather than leaving it on `captions`.
+    // (10) the voice picker shows the published voice's row (its face is who speaks), not row 0
     let mut voiced = base_state();
     voiced.voice = "narrator1".into();
     let window = narrate_page(app, voiced.clone());
@@ -695,7 +597,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (11) back three seconds clamps at zero and forward walks back off it -------------------
+    // (11) back three seconds clamps at zero and forward walks back off it
     let mut near_start = base_state();
     near_start.session = 1.0;
     near_start.cut_at = 1.0;
@@ -717,9 +619,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (12) the LAST seeded row's ▶ and 🗑 fire by name -------------------------------------
-    // Rows are rebuilt whole and sorted, so the highest index is the last entry's buttons; firing them
-    // proves the wiring tracks the rebuilt list rather than the first build's indices.
+    // (12) the last row's ▶ and 🗑 fire by name: the wiring tracks the rebuilt, sorted list.
     let window = narrate_page(app, base_state());
     button(&window, "line-speak-2").emit_by_name::<()>("clicked", &[]);
     settle();
@@ -740,9 +640,7 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (13) the pitch slider's debounce writes the clamped value through the widget ---------
-    // Block (8) drives `press_pitch` directly; this one moves the real `Scale`, which is the path a drag
-    // takes, and waits out PITCH_APPLY_MS so the deferred write is the thing being checked.
+    // (13) moving the real pitch `Scale` writes the clamped value once PITCH_APPLY_MS has passed
     let mut voiced = base_state();
     voiced.voice = "narrator1".into();
     let window = narrate_page(app, voiced);
@@ -762,11 +660,8 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (9) the two readouts, on the window's BOTTOM BAR (§A.8), not in this page -----------------
-    // §A.8 heads its Inputs/Outputs block "Bottom bar", and §3 §1 puts that row on every tab, so the
-    // widgets checked here are the shell's (`inputs-readout`, `outputs-readout`), painted by
-    // `window_bench::paint_readouts` from `Shell::inputs` / `Shell::outputs`. The page draws no copy: the
-    // names it used to carry are gone, which is the second half of what this pins.
+    // (9) the two readouts sit on the shell's bottom bar (§A.8: `inputs-readout`, `outputs-readout`); the page
+    // draws no copy.
     let window = narrate_page(app, base_state());
     for gone in [
         "narrate-inputs",
@@ -797,14 +692,8 @@ fn narrate_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (10) F4.3: the row's warning read off the WIDGET, not off the fit logic -----------------
-    // Four entries on three 10 s clips, chosen so each rung of the render's ladder shows up in a different
-    // row. Speech length here is §F4.3's page rule (chars / SPEECH_CHARS_PER_SECOND), so the character
-    // counts below ARE the seconds: 38 chars ~ 2.53 s, 240 chars = 16.0 s.
-    //   index 0 -> clip 1 (0..10): placed at 1.0, 2.0 s of speech  -> Fits, no warning, unclassed
-    //   index 1 -> clip 2 (10..20): placed at 14.0, 2.53 s         -> past room + extend, slid only
-    //   index 2 -> clip 3 (20..30): placed at 0.3, 16.0 s          -> past what a slide fixes, sped up
-    //   index 3 -> clip 1 again: a CAPTION (pos set)               -> never warns, spoken or not
+    // (10) F4.3: the row's warning read off the widget. Speech length is chars / SPEECH_CHARS_PER_SECOND, so
+    // index 0 fits, 1 is slid only, 2 is sped up, and 3 is a caption that never warns.
     let mut fit_state = base_state();
     fit_state.entries = vec![
         Entry {
@@ -846,10 +735,7 @@ fn narrate_round(app: &adw::Application) {
     ];
     let window = narrate_page(app, fit_state.clone());
 
-    // The rows are drawn in the page's own order (sorted by start, then `at`), which is NOT the order above,
-    // so each row is found by matching its own text box. That match must be EXACT: every field on this page
-    // carries a name, and an index whose field is missing would otherwise read as "no match" rather than as a
-    // row that failed to draw.
+    // Rows are drawn sorted by start, then `at`, so each is found by an exact match on its own text box.
     let row_of = |needle: &Entry| -> usize {
         let matches: Vec<usize> = (0..fit_state.entries.len())
             .filter(|index| {
@@ -873,7 +759,6 @@ fn narrate_round(app: &adw::Application) {
     let rows: Vec<usize> = (0..fit_state.entries.len())
         .map(|n| row_of(&fit_state.entries[n]))
         .collect();
-    // Each of the four entries landed on its own row, and no two of them share one.
     assert_eq!(rows.len(), 4);
     assert_eq!(
         rows.iter().collect::<std::collections::HashSet<_>>().len(),
@@ -891,16 +776,14 @@ fn narrate_round(app: &adw::Application) {
         !quiet_widget.has_css_class("error"),
         "a fitting row is not marked red"
     );
-    // A.5 marks the ROW red, not only its warning: the row that fits wears no `error` class either.
+    // A.5 marks the row red, not only its warning.
     let quiet_row = widget_in(&window, &format!("narrate-line-{short}")).expect("row exists");
     assert!(
         !quiet_row.has_css_class("error"),
         "a fitting row is not marked red"
     );
 
-    // (a) the slide rung: 'moved earlier' and NOT 'sped up', and red because row_is_red drove it. The
-    // expected sentence is rebuilt from this clip's OWN set of lines through the same page rule the wire
-    // uses, so the widget and the logic are pinned to one sentence rather than to two estimates.
+    // (a) the slide rung, rebuilt from this clip's own lines through the page rule the wire uses.
     let speech_of = |entry: &Entry| -> f64 {
         if entry.text.is_empty() || !entry.pos.is_empty() {
             0.0
@@ -936,7 +819,6 @@ fn narrate_round(app: &adw::Application) {
             .has_css_class("error"),
         "row_is_red drives the error class on a slid row"
     );
-    // A.5: it is THE ROW that is marked red, so the row itself carries the class its warning wears.
     assert!(
         widget_in(&window, &format!("narrate-line-{slid}"))
             .expect("row exists")
@@ -944,7 +826,7 @@ fn narrate_round(app: &adw::Application) {
         "a warned row is marked red, not only its warning label"
     );
 
-    // (b) the tempo rung: the branch the old per-line estimate could never produce.
+    // (b) the tempo rung.
     let sped_warning = label_text(&window, &format!("line-warning-{sped}"));
     let sped_speech =
         narrate_screen::page_speech_seconds(240, narrate_screen::SPEECH_CHARS_PER_SECOND);
@@ -987,19 +869,11 @@ fn narrate_round(app: &adw::Application) {
     RAN_FIT_ROW.store(true, Ordering::SeqCst);
     window.close();
     settle();
-
-    // --- (11) F4.4's widget wire is proven elsewhere, over a real socket -------------------------
-    // The row button `line-speak-0` now goes to `speak_leg`, which dials the address the Settings
-    // name: scripting the reply here would mean no request ever left, so this whole block moved to
-    // `tests/suite/speak_tts_wire_widgets.rs`, where a fake audio.cpp on a loopback port answers the
-    // same click and the take lands from bytes that really crossed a socket.
 }
 
 #[test]
 fn sec_07_narrate_1_surface_the_narrate_page_reaches_its_rules() {
-    // Pin cwd to a folder that no OTHER test binary shares (the pid alone is shared by every binary
-    // of one `cargo test` run, and a sibling that saves the project under a new name moves this
-    // folder out from under the tick's write -- which is exactly F0.10 S3).
+    // Pin cwd to a folder no other test binary shares (the pid alone is shared by every binary of one run).
     let root = std::env::temp_dir().join(format!(
         "np-narrate-{}-{}",
         std::process::id(),

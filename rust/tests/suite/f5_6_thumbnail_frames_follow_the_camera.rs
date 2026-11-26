@@ -1,8 +1,5 @@
-// F5.6 / 05 F2.10 — the thumbnail's frames are the frames the cut SHOWS (`produce_upload_media::shown_frames`). Two
-// cameras film the same minute, listed host first as in the interview, pinned guest to row 0 and host to row 1.
-// Inside the guest's scene a `frame:` second is the guest's picture, inside the host's the host's; outside every kept
-// scene both cameras' frames stand, as before. 2026-11-20: every camera's frames stood at every second, so the run's
-// nearest frame — and the page's plate — showed the host in the guest's scenes.
+// F5.6 / 05 F2.10: the thumbnail's frames are the frames the cut shows (`produce_upload_media::shown_frames`): inside
+// a camera's scene its picture, outside every kept scene both cameras' frames.
 
 use std::path::PathBuf;
 

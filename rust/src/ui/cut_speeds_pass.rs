@@ -1,16 +1,11 @@
-//! F3.10 S1–S5 (`⏩ Speeds`) — the pass's own half of the shell: read the page, telephone, write back.
-//!
-//! No rule lives here: every decision belongs to [`crate::cut_speed_pass`], the wire leg to [`crate::speeds_ask`]. This module is the seam to the page: which clips make the batch, which captions are on them, how many rounds §S4 allows,
-//! and where an answer is written so one ↶ takes it back. [`run_speeds_pass`] dials for real; [`run_speeds_pass_with_reply`] hands the same calls back each round for tests; both run one private body.
+//! F3.10 S1–S5 (`⏩ Speeds`) — the pass's half of the shell: read the page, ask, write back. Rules live in
+//! [`crate::cut_speed_pass`], the wire leg in [`crate::speeds_ask`].
 
 use crate::policy;
 use crate::ui::clip_pass;
 use crate::ui::window;
 
-/// F3.10 S1–S5: run the speeds pass over this window's newest cut and say what happened.
-///
-/// Rule-free like [`window::run_captions_pass`]. This seam reads the page, hands the rules their inputs (the kept clips AND the captions already on them: S1's brief notes them and S2 refuses a fast rate over one),
-/// and writes back what they answer. Placed speeds go through `record_edit`, NEVER `seed_review_cut`, so one ↶ takes the pass back. Each round asks afresh through `ask_speeds` (§F3.10 S4).
+/// Placed speeds go through `record_edit`, never `seed_review_cut`, so one ↶ takes the pass back.
 pub fn run_speeds_pass(window: &adw::ApplicationWindow) -> String {
     let inputs = window::pass_inputs();
     let cut_ = window::newest_review_cut();
@@ -19,10 +14,8 @@ pub fn run_speeds_pass(window: &adw::ApplicationWindow) -> String {
     out.said
 }
 
-/// The speeds pass over `cut_`, asking for real, with nothing read off the window: what a worker runs.
 pub fn walk_speeds(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    // §09 §2 S8: an ask no answer reached is said by the pass as that, not as an answer of nothing (first rewrite: the
-    // failure was logged, then the status read "nothing proposed" as if the model had answered).
+    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
     let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     walk_speeds_with(inputs, cut_, &failed, &|round, batch| {
         let (calls, why) = ask_speeds(inputs, cut_, batch, round);
@@ -33,7 +26,6 @@ pub fn walk_speeds(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> windo
     })
 }
 
-/// F3.10 S2/S4/S5 with a scripted reply: the same route minus the telephone, as `run_captions_pass_with_reply`.
 pub fn run_speeds_pass_with_reply(
     window: &adw::ApplicationWindow,
     calls: &[crate::cut_speed_pass::Call],
@@ -47,7 +39,7 @@ pub fn run_speeds_pass_with_reply(
     out.said
 }
 
-/// F3.10 S1's leg: the ask over the batch just built, for this round. No calls when there is nothing to ask about or nowhere to ask it (as `window::ask_captions`).
+/// No calls when there is nothing to ask about or nowhere to ask it.
 fn ask_speeds(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
@@ -63,7 +55,7 @@ fn ask_speeds(
         .iter()
         .map(|clip| (clip.n, clip.length))
         .collect();
-    // Which clips carry captions comes off the batch itself, so the brief says what the refusal will (§F3.10 S1's `N caption(s) -- runs at 1`).
+    // Off the batch itself, so the brief says what the refusal will (§F3.10 S1).
     let captioned: Vec<(u32, usize)> = batch
         .clips()
         .iter()
@@ -81,13 +73,12 @@ fn ask_speeds(
         &crate::cancel_leg::cancel_check_now(),
     );
     if asked.failed {
-        // Said once, by the pass's own sentence.
         return (asked.calls, Some(asked.reason));
     }
     (asked.calls, None)
 }
 
-/// `ask` is called once per round with the batch as it stands, so a retry asks again; the scripted door hands back the same calls every time to exercise the two-round rule.
+/// `ask` is called once per round, so a retry asks again.
 fn walk_speeds_with(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
@@ -103,8 +94,7 @@ fn walk_speeds_with(
     let mut cut_ = cut_.clone();
     let mut changed = false;
     let mut batch = clip_pass::visible_clips(&cut_);
-    // Speech stays at 1 unless the User Context switched the pass on (a context that asks for speed-ups decides it;
-    // the default leaves it on for footage with dull stretches, never for talk).
+    // Speech stays at 1 unless the User Context switched the pass on.
     if inputs.policy.speed_pass.origin == crate::project::Origin::Default {
         batch.mark_spoken(&spoken_clips(inputs.tree.as_ref(), &batch));
     }
@@ -118,7 +108,6 @@ fn walk_speeds_with(
     let mut said = match placed {
         Some(effects) => {
             if effects.is_empty() {
-                // Nothing fast was proposed, which is a right answer, not a failure.
                 "nothing runs fast \u{2014} every clip plays at 1".to_string()
             } else {
                 cut_.fx.extend(effects.iter().cloned());
@@ -126,13 +115,9 @@ fn walk_speeds_with(
                 crate::cut_speed_pass::runs_fast(&batch, &effects, footage)
             }
         }
-        None => {
-            // §F3.10's own line, spelled by the module; a cut with every clip at 1 is a cut, not a failed run.
-            crate::cut_speed_pass::no_answer()
-        }
+        None => crate::cut_speed_pass::no_answer(),
     };
     clip_pass::say_refusals(&mut said, refusals);
-    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
     if let (Some(why), false) = (failed.borrow().clone(), changed) {
         said = format!("speed: no answer came back ({why}) \u{2014} the cut stands as it was");
         window::log_line(&format!("!!! {said}"));

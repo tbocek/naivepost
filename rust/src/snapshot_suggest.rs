@@ -13,14 +13,12 @@ pub fn stage() -> Option<crate::layout::Tree> {
     crate::layout::Tree::new(dir).ok()
 }
 
-/// Press ▶ in the MODEL mode through the window's own door and answer what the status row shows.
 pub fn press_through_page(window: &adw::ApplicationWindow) -> String {
     let landed = crate::ui::cut_suggest_model_run::press();
     crate::ui::window::set_status_line(window, &landed.said);
     landed.said
 }
 
-/// Land a suggestion through the page's own doors and answer the sentence the status row shows.
 pub fn press_landed(window: &adw::ApplicationWindow) -> String {
     let words: Vec<f64> = vec![3.0, 17.0, 24.6, 38.4, 45.6, 57.4];
     let walk = suggest::Walk {
@@ -34,8 +32,7 @@ pub fn press_landed(window: &adw::ApplicationWindow) -> String {
         marks: vec![(36.0, 37.0)],
         words: Vec::new(),
     };
-    // What a model would have stamped: seconds copied off the request's timeline, each one between two
-    // words, which is exactly what §3.6 tells it not to do and what the walk-back exists to undo.
+    // Seconds a model would have copied off the timeline, mid-word: what the walk-back undoes (§3.6).
     let answer = suggest::apply(&[(4.0, 18.0), (24.0, 38.0), (45.0, 58.0)], &[], &[], &walk);
     crate::ui::cut_suggest_land::land_spans(window, &answer.segs);
     crate::ui::cut_suggest_land::land_effects(window, &answer);

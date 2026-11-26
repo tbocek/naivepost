@@ -1,6 +1,5 @@
-// §04 F1.7 S2: a chunk's EVENT rows take the seconds they cover. After a changed scene pick the chunks start on other
-// frames, so an earlier run's rows for those seconds are replaced, never kept beside the new ones. First rewrite: the
-// rows were appended, so `events.tsv` held two rows for every second it was described twice.
+// §04 F1.7 S2: a chunk's EVENT rows take the seconds they cover, so a later run with another scene pick replaces an
+// earlier run's rows for those seconds.
 
 #[test]
 fn f1_7_rows_for_seconds_already_logged_replace_them() {

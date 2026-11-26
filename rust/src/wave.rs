@@ -1,47 +1,36 @@
-//! The waveform cache of spec/01-project-and-files.md §6: `cache/waves/<lane>.wave`, magic
-//! `AWV4`, a header naming the recording it was made from, then the peak bytes.
+//! The waveform cache of 01 §6: `cache/waves/<lane>.wave`, magic `AWV4`, a header naming the recording it was
+//! made from, then the peak bytes.
 
 use std::path::Path;
 
 use crate::layout;
 
-/// The format's name in its first four bytes. It changes when the layout does, so an old
-/// cache is simply not read rather than read as something it is not — the prototype has
-/// moved AWV2 → AWV3 → AWV4 for exactly that reason (go/cut_audio.go:250-256).
+/// Changes with the layout, so an old cache is not read rather than misread.
 pub const MAGIC: &[u8; 4] = b"AWV4";
 
-/// The header's length after the magic: `chans` u8, `hz` u16, `count` u32, `size` i64,
-/// `mtime` i64 — little-endian and unpadded, as §6 spells it. 23 bytes, 27 from the start
-/// of the file.
+/// After the magic: `chans` u8, `hz` u16, `count` u32, `size` i64, `mtime` i64, little-endian, unpadded.
 pub const HEADER_LEN: usize = 1 + 2 + 4 + 8 + 8;
 
-/// A lane's peaks: one block of bytes per channel, all the same length, at `hz` samples of
-/// envelope per second.
+/// A lane's peaks: one equal-length block of bytes per channel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wave {
-    /// Peaks per second. The header keeps whole hertz (§6's `hz` is a u16), so a fractional
-    /// rate is the writer's to round before it gets here.
+    /// Peaks per second; the header keeps whole hertz (u16), so the writer rounds before it gets here.
     pub hz: f64,
     pub chans: Vec<Vec<u8>>,
 }
 
-/// The bytes of one cache file.
 pub fn encode(wave: &Wave, size: i64, mtime: i64) -> Result<Vec<u8>, String> {
     let count = match wave.chans.first() {
         None => return Err("a wave with no channels has nothing to cache".to_string()),
         Some(first) => first.len(),
     };
     if wave.chans.iter().any(|c| c.len() != count) {
-        // One `count` in the header covers every block, so blocks of different lengths
-        // could not be read back even by whoever wrote them.
         return Err("a wave's channels must hold the same number of peaks".to_string());
     }
     if count > u32::MAX as usize {
         return Err(format!("{} peaks is past what the header holds", count));
     }
     if wave.hz < 1.0 || wave.hz > f64::from(u16::MAX) {
-        // `hz` is a whole number in the header and nought means "not a rate" to the reader,
-        // so a rate that cannot be stored is a caller's mistake, not a cache miss.
         return Err(format!(
             "{} peaks per second does not fit the header",
             wave.hz
@@ -51,7 +40,6 @@ pub fn encode(wave: &Wave, size: i64, mtime: i64) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(HEADER_LEN + wave.chans.len() * count);
     out.extend_from_slice(MAGIC);
     out.push(wave.chans.len() as u8);
-    // Whole hertz, and nought means "not a rate" — which is why the reader rejects it.
     out.extend_from_slice(&(wave.hz as u16).to_le_bytes());
     out.extend_from_slice(&(count as u32).to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
@@ -68,7 +56,7 @@ pub fn decode(bytes: &[u8], size: i64, mtime: i64) -> Option<Wave> {
     }
     let head = &bytes[MAGIC.len()..MAGIC.len() + HEADER_LEN];
     let chans = head[0];
-    // A u16 at 1, not at 2: the header is packed, with no alignment padding.
+    // A u16 at 1, not at 2: the header is packed.
     let hz = u16::from_le_bytes([head[1], head[2]]);
     let count = u32::from_le_bytes(head[3..7].try_into().ok()?) as usize;
     let stored_size = i64::from_le_bytes(head[7..15].try_into().ok()?);
@@ -81,14 +69,10 @@ pub fn decode(bytes: &[u8], size: i64, mtime: i64) -> Option<Wave> {
         return None;
     }
     let body = &bytes[MAGIC.len() + HEADER_LEN..];
-    // Exactly `chans` blocks of `count`: a short file was cut off mid-write, and a long one
-    // says something about the format this reader does not know. A zero count is allowed —
-    // it is a recording too short to hold a peak — and its blocks are empty.
+    // Exactly `chans` blocks: shorter was cut off mid-write, longer is a format this reader does not know.
     if body.len() != usize::from(chans) * count {
         return None;
     }
-    // A zero count is allowed — it is a recording too short to hold a peak — and its blocks
-    // are empty, so there is nothing to cut.
     let chans = if count == 0 {
         vec![Vec::new(); usize::from(chans)]
     } else {
@@ -100,7 +84,6 @@ pub fn decode(bytes: &[u8], size: i64, mtime: i64) -> Option<Wave> {
     })
 }
 
-/// Cache one lane's peaks, beside the lane's own file in `cache/waves`.
 pub fn write(
     tree: &layout::Tree,
     lane: &str,
@@ -110,14 +93,11 @@ pub fn write(
 ) -> Result<(), String> {
     let bytes = encode(wave, size, mtime)?;
     let path = tree.wave(lane);
-    // The path comes from layout and goes through write_file, so §1's 0755 directory spine
-    // and 0644 file mode hold without this module repeating them.
     let rel = relative(&path, tree.dir());
     tree.write_file(&rel, &bytes)
 }
 
-/// Read one lane's cached peaks: `None` when there is no cache or it does not apply to the
-/// recording that is being drawn now.
+/// `None` when there is no cache or it does not apply to the recording drawn now.
 pub fn read(
     tree: &layout::Tree,
     lane: &str,
@@ -133,8 +113,6 @@ pub fn read(
     Ok(decode(&bytes, size, mtime))
 }
 
-/// The path as `Tree::write_file` wants it: inside the project, with the project taken off
-/// the front.
 fn relative(path: &Path, dir: &Path) -> std::path::PathBuf {
     path.strip_prefix(dir).unwrap_or(path).to_path_buf()
 }

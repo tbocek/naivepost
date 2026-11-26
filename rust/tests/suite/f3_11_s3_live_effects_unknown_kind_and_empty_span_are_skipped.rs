@@ -1,6 +1,5 @@
-//! F3.11 S3 over a socket: an unknown kind and an empty span are SKIPPED — the reply stays usable, the good
-//! decoration lands, each skip is SAID, and neither costs the round. One scenario per binary
-//! (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
+//! F3.11 S3 over a socket: an unknown kind and an empty span are skipped: the good decoration lands, each skip is
+//! said, and neither costs the round. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -38,8 +37,7 @@ fn asked(fixture: &Fixture) -> usize {
 #[test]
 fn f3_11_s3_live_effects_unknown_kind_and_empty_span_are_skipped_and_said() {
     let fixture = fixture("f311-s3-skips");
-    // One reply, three lines: a kind this pass does not place, a span that is empty inside its clip, and one
-    // decoration that is perfectly usable.
+    // A kind this pass does not place, a span empty inside its clip, and one usable decoration.
     let llm = FakeLlm::start(vec![effects_json(&[
         fx(1, "blur", 2.0, 5.0),
         fx(2, "zoom", 7.0, 7.0),
@@ -72,8 +70,7 @@ fn f3_11_s3_live_effects_unknown_kind_and_empty_span_are_skipped_and_said() {
     );
     assert_eq!(reply.effects[0].rate, 0.0, "and its rate says so");
 
-    // Each skip is SAID. Dropping them silently would leave the user counting bars on the lane, finding fewer
-    // than the reply proposed, with no reason printed anywhere.
+    // Each skip is said, or the lane shows fewer bars than the reply proposed with no reason.
     let said: Vec<String> = reply
         .answers
         .iter()
@@ -98,6 +95,5 @@ fn f3_11_s3_live_effects_unknown_kind_and_empty_span_are_skipped_and_said() {
         "the empty span says why it is nothing: {said:?}"
     );
 
-    // And the round was NOT retried: skips are unwelcome, not unusable. One request, one timed row.
     assert_eq!(asked(&fixture), 1, "one ask, because a skip costs no round");
 }

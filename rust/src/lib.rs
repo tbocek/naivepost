@@ -84,7 +84,6 @@ pub mod holds;
 pub mod icons;
 pub mod join_ask;
 pub mod joins;
-/// F2.5 S3/S4.
 pub mod layout;
 pub mod llm_budget;
 pub mod llm_cache;
@@ -125,13 +124,11 @@ pub mod narrate_tts;
 pub mod narration;
 pub mod new_project;
 pub mod open_project;
-/// F2.1's media leg: the `gst-play-1.0` subprocess ▶ starts and stops over the session's footage.
 pub mod play_back;
 /// F2.1's built-in player: the recording played inside the preview, a playbin into the GTK4 sink.
 pub mod play_built_in;
 pub mod play_shift;
 pub mod policy;
-/// F0.7 S2's live half: the derivation's own HTTP leg, so a non-empty User Context reaches a model.
 pub mod policy_call;
 pub mod policy_length;
 pub mod prepare;
@@ -158,7 +155,6 @@ pub mod produce_runs;
 pub mod produce_screen;
 pub mod produce_stamp;
 pub mod produce_subtitles;
-/// F5.4's write side: which clips are burned, what a cue-less run says, and the sentence naming the sheet.
 pub mod produce_subtitles_only;
 pub mod produce_subtitles_run;
 pub mod produce_tag_page;
@@ -230,7 +226,6 @@ pub mod snapshot_text;
 pub mod snapshot_trim;
 pub mod snapshot_verbs;
 pub mod snapshot_words;
-/// §4's track menu: how many audio streams a file really holds, asked of the real ffprobe.
 pub mod source_probe;
 pub mod sources;
 pub mod speak_leg;

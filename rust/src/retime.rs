@@ -1,38 +1,25 @@
-//! 04 F1.11 (new, 2026-11-15): a word the aligner squeezed is timed again before an edge is placed beside it.
-//!
-//! The aligner sometimes gives a word a sliver of the time its letters need and stretches its neighbour over the rest
-//! (09-rest 27:57: "401" over 1.20 s, "heißt" over 0.08 s, the boundary 0.34 s late, and the cut kept "hei" of the
-//! dropped word). Where such a word stands at a cut edge, a speech recognizer that times its own words
-//! (Parakeet-TDT, served by audio.cpp, 25 European languages) is asked about the few seconds around it, and where it
-//! hears the word start replaces the aligner's (the word before it ends there). Its word ends are not taken: it gives
-//! a word the silence after it, and often the next word's onset. A word it does not hear at all is left as the
-//! aligner placed it and said in the log: such a word is most often one the transcript has and the speaker never said.
-//!
-//! Measured 2026-11-15 on 09-rest's 57 squeezed words: the start Parakeet gives agrees within 50 ms whether it hears
-//! ±2 s or ±3 s (36 of 38; the aligner asked again moved by up to 0.7 s with the window), and 27:57 lands on the hand
-//! cut (2239.65 against 2239.66).
+//! 04 F1.11: a word the aligner squeezed at a cut edge is timed again by a recognizer that times its own words
+//! (Parakeet-TDT); only the start it hears is taken, since it gives a word the silence after it.
 
 use crate::edges::{self, AlignedWord};
 use crate::layout::Tree;
 use crate::project::Project;
 use crate::word_list::Word;
 
-/// The model family asked: any served model of it will do, whatever its id.
+/// Any served model of it will do, whatever its id.
 pub const FAMILY: &str = "parakeet_tdt";
-/// The languages that family is made for (its catalogue entry); in any other the words stay as aligned.
+/// In any other language the words stay as aligned.
 pub const LANGUAGES: [&str; 25] = [
     "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt",
     "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk",
 ];
-/// The word in the Timing check box that turns the check off.
 pub const OFF: &str = "none";
 
 pub fn is_off(configured: &str) -> bool {
     configured.trim().eq_ignore_ascii_case(OFF)
 }
 
-/// Which served model the Timing check box names: the id typed when it is served for `asr`; empty, the first model
-/// of [`FAMILY`]; `none`, nothing. `Err` with the sentence to log when a typed id is not served.
+/// The id typed when served for `asr`; empty, the first model of [`FAMILY`]; `none`, nothing. `Err` when not served.
 pub fn chosen(
     configured: &str,
     models: &[crate::services::AudioModel],
@@ -55,7 +42,7 @@ pub fn chosen(
         .map(|m| m.id.clone()))
 }
 
-/// The Settings row's answer to Test (03 §5): what the box would use, said the way the other model rows say it.
+/// The Settings row's answer to Test (03 §5), said the way the other model rows say it.
 pub fn timing_verdict(
     configured: &str,
     models: &[crate::services::AudioModel],
@@ -67,11 +54,10 @@ pub fn timing_verdict(
     }
 }
 
-/// How much sound either side of the word is heard: enough for the recognizer to know the words around it.
+/// Enough for the recognizer to know the words around it.
 pub const REACH_SECONDS: f64 = 2.0;
 
-/// Is the word at `index` squeezed: four letters or more, and less than [`edges::SQUEEZED_SHARE`] of the time they
-/// take at the speaker's own pace around it ([`edges::pace`])?
+/// Four letters or more, and under [`edges::SQUEEZED_SHARE`] of their time at the speaker's pace ([`edges::pace`]).
 pub fn squeezed(words: &[AlignedWord], index: usize) -> bool {
     let word = &words[index];
     let letters = crate::word_list::bare(&word.word).chars().count();
@@ -80,7 +66,7 @@ pub fn squeezed(words: &[AlignedWord], index: usize) -> bool {
             .is_some_and(|pace| word.e - word.s < edges::SQUEEZED_SHARE * pace * letters as f64)
 }
 
-/// The squeezed words that stand at a cut edge: kept beside a removed word, or removed beside a kept one.
+/// Kept beside a removed word, or removed beside a kept one.
 pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
     (0..words.len())
         .filter(|&index| {
@@ -96,10 +82,56 @@ pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
         .collect()
 }
 
-/// Where the recognizer heard `word`, nearest `near`, on the session clock: its own start and end when it heard the
-/// word alone; only the end (or only the start) when it glued the word to the transcript's word before (or after)
-/// it ("json401" for "JSON 401"), the other side left `None`. A heard word that merely ends like it is another word
-/// ("herausfinden" for the repeated "finden" after it), not the word glued on.
+/// `P.eng.retimeLateSeconds`: a removed word after a kept one heard starting this much later than aligned was put by
+/// the aligner inside the kept word's sound (12-admin 0:58: "unterricht.ost.ch" said as "…punkt ost punkt ch",
+/// "dort" aligned 0.88 s early); over 131 such edges of five projects every other one was within 0.32 s.
+pub const LATE_SECONDS: f64 = 0.4;
+
+/// The first removed word after a kept one in the same recording: where the kept speech stops.
+pub fn after_kept(kept: &[bool], sources: &[String]) -> Vec<usize> {
+    (1..kept.len())
+        .filter(|&index| {
+            kept[index - 1] && !kept[index] && sources.get(index - 1) == sources.get(index)
+        })
+        .collect()
+}
+
+/// Heard starting more than [`LATE_SECONDS`] after its aligned start: the kept word before runs up to `start`, and the
+/// removed words from `index` on start no earlier. The last index moved, `None` when nothing moves.
+pub fn heard_later(
+    times: &mut [(f64, f64)],
+    sources: &[String],
+    index: usize,
+    start: f64,
+) -> Option<usize> {
+    if index == 0
+        || start - times[index].0 <= LATE_SECONDS
+        || sources.get(index - 1) != sources.get(index)
+    {
+        return None;
+    }
+    times[index - 1].1 = start;
+    let mut last = index;
+    for at in index..times.len() {
+        if sources.get(at) != sources.get(index) || times[at].0 >= start {
+            break;
+        }
+        times[at] = (start, times[at].1.max(start));
+        last = at;
+    }
+    Some(last)
+}
+
+pub fn late_log(word: &str, was: f64, now: f64) -> String {
+    format!(
+        ">>> text edit: \"{word}\" at {} is heard {:.2} s later than aligned -- the word before it now runs up to {now:.2} s",
+        crate::tools::mm_ss(now),
+        now - was
+    )
+}
+
+/// On the session clock: start and end when heard alone; one side `None` when glued to a neighbour ("json401").
+/// A heard word that merely ends like it is another word, not the word glued on.
 pub fn heard_at(
     word: &str,
     before: &str,
@@ -133,8 +165,7 @@ pub fn heard_at(
         .map(|(_, found)| found)
 }
 
-/// Put a word's new times in, and keep its neighbours in the same recording from overlapping it: a neighbour that
-/// ran into the word now stops (or starts) where the word does. Times keep their order.
+/// A neighbour that ran into the word now stops (or starts) where the word does; times keep their order.
 pub fn apply(
     times: &mut [(f64, f64)],
     sources: &[String],
@@ -180,10 +211,8 @@ pub fn no_model_log(count: usize) -> String {
     )
 }
 
-/// F1.11's re-timing, before the edges are placed: every squeezed word at a cut edge timed again where the recognizer
-/// hears it. `times` and `aligned` change together; nothing changes when Settings' Timing check is `none` or names no
-/// served model ([`chosen`]), when the session's language is not one of [`LANGUAGES`], or when a word's recording has
-/// no 16 kHz sound.
+/// F1.11, before the edges are placed; nothing changes when Timing is `none` or names no served model ([`chosen`]),
+/// the language is not one of [`LANGUAGES`], or a word's recording has no 16 kHz sound.
 pub fn retime(
     tree: &Tree,
     project: &Project,
@@ -193,7 +222,12 @@ pub fn retime(
     kept: &[bool],
     log: &mut dyn FnMut(String),
 ) {
-    let found = at_edges(aligned, kept);
+    let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
+    let squeezed_found = at_edges(aligned, kept);
+    let stops = after_kept(kept, &sources);
+    let mut found: Vec<usize> = squeezed_found.iter().chain(&stops).copied().collect();
+    found.sort_unstable();
+    found.dedup();
     if found.is_empty() {
         return;
     }
@@ -215,7 +249,9 @@ pub fn retime(
     let model = match chosen(&configured, &models) {
         Ok(Some(model)) => model,
         Ok(None) => {
-            log(no_model_log(found.len()));
+            if !squeezed_found.is_empty() {
+                log(no_model_log(squeezed_found.len()));
+            }
             return;
         }
         Err(why) => {
@@ -224,8 +260,8 @@ pub fn retime(
         }
     };
     let lanes = crate::joins::project_lanes(tree, project);
-    let sources: Vec<String> = words.iter().map(|word| word.source.clone()).collect();
     for index in found {
+        let squeezed = squeezed_found.contains(&index);
         let word = &words[index];
         let Some(lane) = lanes.iter().find(|lane| lane.key == word.source) else {
             continue;
@@ -234,10 +270,12 @@ pub fn retime(
         let heard = match hear(tree, &paths, &model, &language, lane, was) {
             Ok(heard) => heard,
             Err(why) => {
-                log(format!(
-                    ">>> text edit: could not time \"{}\" again -- {why}",
-                    aligned[index].word
-                ));
+                if squeezed {
+                    log(format!(
+                        ">>> text edit: could not time \"{}\" again -- {why}",
+                        aligned[index].word
+                    ));
+                }
                 continue;
             }
         };
@@ -248,27 +286,40 @@ pub fn retime(
         };
         let (before, after) = (neighbour(index.checked_sub(1)), neighbour(Some(index + 1)));
         match heard_at(&aligned[index].word, &before, &after, &heard, was.0) {
-            // Only where the word starts: the recognizer gives a word the silence after it, and often the onset of
-            // the next (09-rest 4847: "REST" heard to 4847.94, over the pause and into the removed "Sie").
+            // Only where the word starts: the recognizer gives a word the silence after it, often the next onset too.
             Some((Some(start), _)) => {
-                apply(times, &sources, index, Some(start), None);
-                for at in [index.saturating_sub(1), index] {
+                let late = stops
+                    .contains(&index)
+                    .then(|| heard_later(times, &sources, index, start))
+                    .flatten();
+                let last = match late {
+                    Some(last) => {
+                        log(late_log(&aligned[index].word, was.0, start));
+                        last
+                    }
+                    None if squeezed => {
+                        apply(times, &sources, index, Some(start), None);
+                        if (times[index].0 - was.0).abs() >= 0.01 {
+                            log(retimed_log(&aligned[index].word, was, times[index]));
+                        }
+                        index
+                    }
+                    None => continue,
+                };
+                for at in index.saturating_sub(1)..=last {
                     if let (Some(word), Some(time)) = (aligned.get_mut(at), times.get(at)) {
                         (word.s, word.e) = *time;
                     }
                 }
-                if (times[index].0 - was.0).abs() >= 0.01 {
-                    log(retimed_log(&aligned[index].word, was, times[index]));
-                }
             }
             Some((None, _)) => {}
-            None => log(not_heard_log(&aligned[index].word, was.0)),
+            None if squeezed => log(not_heard_log(&aligned[index].word, was.0)),
+            None => {}
         }
     }
 }
 
-/// Ask the recognizer about [`REACH_SECONDS`] either side of `was`, out of the recording's 16 kHz sound; its words on
-/// the session clock.
+/// [`REACH_SECONDS`] either side of `was`, out of the recording's 16 kHz sound; words on the session clock.
 fn hear(
     tree: &Tree,
     paths: &crate::settings::Paths,
@@ -302,8 +353,7 @@ fn hear(
     Ok(heard_words(&value, offset))
 }
 
-/// The recognizer's words with their times, from `start_sample`/`end_sample` (16 kHz) or `start`/`end` (seconds),
-/// moved onto the session clock by `offset`.
+/// From `start_sample`/`end_sample` (16 kHz) or `start`/`end` (seconds), moved by `offset`.
 pub fn heard_words(value: &serde_json::Value, offset: f64) -> Vec<(String, f64, f64)> {
     let list = value
         .get("words")
@@ -333,7 +383,7 @@ pub fn heard_words(value: &serde_json::Value, offset: f64) -> Vec<(String, f64, 
         .collect()
 }
 
-/// A 16-bit mono 16 kHz WAV of these samples.
+/// 16-bit mono 16 kHz.
 fn wav_bytes(samples: &[i16]) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data as usize);

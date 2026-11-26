@@ -1,17 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview — the wire: the band's effects lane and the preview's overlays draw what
-// the records actually hold, through the real page. The strip of bars that stood under the preview is gone
-// (2026-11-20): an effect is a bar or a badge on the band's effects lane alone.
-//
-// `naivepost::fx_lane` holds every number on these two surfaces (proven by tests/suite/cut_six_lane_preview.rs and
-// tests/suite/lane_preview_surfaces.rs); this file proves the Cut page pushes them into named widgets rather than
-// leaving a placeholder behind. Every check reads a widget the page drew — its existence, its css class, its
-// opacity — and never re-asserts a colour or an alpha the logic test already pins.
-//
-// One application, one `connect_activate`, exactly one `Application::run`: `g_application_run` refuses a second
-// claimant of the default main context, so all four checks live inside that single activate and each ends with the
-// window dropped before the next is built. cwd is pinned to our own temp root BEFORE the run because the presses
-// resolve the project through `startup::session_dir(current_dir())`; leaving it at rust/ writes a stray
-// `rust/session.naivepost/` into the repo. No sleeps: `settle()` pumps the glib context instead.
+//! §06-effects §2 over the real Cut page: the effects lane and the preview overlays draw what the records hold.
+//! GTK allows one `Application::run`, so every check runs inside one activate; cwd is pinned to a temp root.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -30,7 +18,6 @@ static RAN_HELD_OVERLAY: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO_TAKES_BAR: AtomicBool = AtomicBool::new(false);
 static RAN_SEAT: AtomicBool = AtomicBool::new(false);
 
-// Let the main context run what the widget emissions queued.
 fn click(window: &adw::ApplicationWindow, name: &str) {
     ui::line_step_button(window, name)
         .unwrap_or_else(|| panic!("the Cut page drew no {name}"))
@@ -38,7 +25,6 @@ fn click(window: &adw::ApplicationWindow, name: &str) {
     settle();
 }
 
-/// Whether the band shows the record at `index` on its effects lane, as a bar or a badge.
 fn on_band(window: &adw::ApplicationWindow, index: usize) -> bool {
     ui::cut_view::repaint_page(window);
     settle();
@@ -50,7 +36,7 @@ fn on_band(window: &adw::ApplicationWindow, index: usize) -> bool {
     })
 }
 
-/// Build a window sitting on the Cut tab with the given cut seeded, dropping the previous check's window first.
+/// A window on the Cut tab with `seeded` as its cut; the previous check's window is dropped first.
 fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -64,8 +50,7 @@ fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::Ap
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")
         .emit_by_name::<()>("clicked", &[]);
-    // The order build_window uses: open the history on what the page opens with, then show it, so a recorded
-    // effect is one Undo away from THIS baseline rather than from a stale one.
+    // build_window's order: reopen the history on the seeded cut, then show, so Undo returns to this baseline.
     ui::reopen_history_on(seeded);
     ui::seed_review_cut(seeded);
     settle();
@@ -73,8 +58,7 @@ fn cut_page(app: &adw::Application, tape: &[Recording], seeded: &Cut) -> adw::Ap
     window
 }
 
-/// A caption covering the line at 12.0, faded in over 2 s so its own alpha at the line is NOT 1.0 — which is
-/// what makes "held draws full" a real answer rather than a coincidence of a fully-visible overlay.
+/// A caption covering 12.0 mid-fade (2 s fade in), so "held draws full" is not a coincidence of full alpha.
 fn held_caption() -> Fx {
     Fx {
         kind: "text".to_string(),
@@ -86,8 +70,7 @@ fn held_caption() -> Fx {
     }
 }
 
-/// §2 (2026-11-20): nothing stands under the preview frame — the strip of effect bars there is gone; every effect is
-/// on the band's effects lane.
+/// §2: nothing stands under the preview frame; every effect is on the band's effects lane.
 fn the_lane_sits_under_the_frame(app: &adw::Application) {
     let window = cut_page(app, &tape(), &Cut::default());
     assert!(
@@ -103,12 +86,10 @@ fn the_lane_sits_under_the_frame(app: &adw::Application) {
     settle();
 }
 
-/// §06-effects#2 — the band's lane and the preview draw what the records hold: nothing when empty, a bar or badge per
-/// record, the one in hand full and outlined, and nothing left behind when Undo takes a record away.
+/// §06-effects §2: the lane and preview draw what the records hold, the one in hand full and outlined.
 fn lane_preview_round(app: &adw::Application) {
     the_lane_sits_under_the_frame(app);
 
-    // --- (a) an EMPTY cut shows no effect on the band ---------------------------------------------
     let window = cut_page(app, &tape(), &Cut::default());
     assert!(
         !on_band(&window, 0),
@@ -118,10 +99,7 @@ fn lane_preview_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (b) a real click puts a named bar in that row -------------------------------------------
-    // §F3.6 supersedes the press: 🔊 Volume now opens its form and records nothing until the form's first
-    // answer (F3.8 S5: no Apply), so the bar arrives with the typed percent rather than out of the dropdown. A placed line gives the
-    // press seconds to work on; without one §F3.6 refuses and no bar would ever appear.
+    // 🔊 Volume records on its form's first answer; a placed line gives the press seconds to work on (§F3.6).
     let window = cut_page(app, &tape(), &Cut::default());
     ui::note_place(true);
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
@@ -147,9 +125,7 @@ fn lane_preview_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (c) the overlay in hand is full and outlined; released, the outline goes ------------------
-    // The line sits at 12.0, two seconds into a caption that fades in over 2 s, so its OWN alpha there is
-    // mid-fade. Held, it must read 1.0 (§2 "the held one full"), and carry the dashed violet class.
+    // Held, the mid-fade caption must read 1.0 (§2 "the held one full") and carry the dashed violet class.
     let mut seeded = Cut::default();
     seeded.fx.push(held_caption());
     let window = cut_page(app, &tape(), &seeded);
@@ -168,7 +144,6 @@ fn lane_preview_round(app: &adw::Application) {
         held_overlay.has_css_class("held-effect"),
         "and carries the dashed outline class"
     );
-    // Put it down the way the app does — the effects lane takes it — and the class must be GONE, not left over.
     ui::press_fx_lane(&window);
     ui::refresh_effects_lane(&window);
     settle();
@@ -186,7 +161,6 @@ fn lane_preview_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (d) Undo takes the bar away -------------------------------------------------------------
     let window = cut_page(app, &tape(), &Cut::default());
     ui::note_place(true);
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
@@ -218,7 +192,6 @@ fn lane_preview_round(app: &adw::Application) {
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_wire_the_lane_and_the_preview_draw_what_the_records_hold(
 ) {
-    // Pin cwd to our own temp root BEFORE anything builds.
     let root = std::env::temp_dir().join(format!("np-lane-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
@@ -230,8 +203,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_wire_the_lane_and_the_preview_draw_
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(lane_preview_round);
-        // `app.run()` hands GTK this process whole argv, so a harness flag like
-        // `--nocapture` would be rejected as an unknown option and the round would never run.
+        // `run()` would hand GTK the harness argv, which rejects flags like `--nocapture`.
         app.run_with_args::<String>(&[]);
     });
 
@@ -255,6 +227,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_wire_the_lane_and_the_preview_draw_
         RAN_SEAT.load(Ordering::SeqCst),
         "the lane-seat check never ran"
     );
-    // Silence the unused-import lint for the kind the fixtures spell as a string.
+    // Keeps the `EffectKind` import used.
     let _ = EffectKind::Text;
 }

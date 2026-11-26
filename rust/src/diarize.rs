@@ -8,7 +8,7 @@ pub const ANCHOR_MIN_SECONDS: f64 = 4.0;
 
 pub const ANCHOR_CUT_SECONDS: f64 = 0.3;
 
-/// Anchor-block overlap that claims a slot. Below it two voices merely happen to be near each other.
+/// Anchor-block overlap that claims a slot; below it two voices merely happen to be near each other.
 pub const MIN_ANCHOR_OVERLAP: f64 = 0.5;
 
 pub const WINDOW_MIN_SECONDS: f64 = 10.0;
@@ -17,50 +17,41 @@ pub const WINDOW_SLACK_SECONDS: f64 = 1.0;
 
 pub const NEW_AUDIO_MIN_SECONDS: f64 = 15.0;
 
-/// A voice's slot in the anchor, and where its piece of the anchor file lands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slot {
-    /// The server's own id inside the window it was heard in — never a session-wide speaker.
+    /// The server's id inside its window, never a session-wide speaker.
     pub slot: u32,
-    /// Seconds of this voice in the anchor window.
     pub speech: f64,
-    /// Where its cut starts on the recording's clock.
     pub from: f64,
     pub to: f64,
-    /// Its offset inside the anchor file, which is what a pass-2 overlap is measured against.
+    /// Offset inside the anchor file, which a pass-2 overlap is measured against.
     pub anchor_from: f64,
     pub anchor_to: f64,
 }
 
-/// The anchor pass 1 chose and built.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Anchor {
-    /// Index into the pass-1 windows of the one that carried the most voices.
     pub window: usize,
-    /// Where that window sits on the recording's clock.
     pub from: f64,
     pub to: f64,
-    /// One entry per voice, longest speech first — the order their cuts are concatenated in.
+    /// Longest speech first: the order the cuts are concatenated in.
     pub slots: Vec<Slot>,
 }
 
 impl Anchor {
-    /// Seconds of anchor audio: what pass 2 prepends, and what a window loses from its own length.
+    /// What pass 2 prepends, and what a window loses from its own length.
     pub fn seconds(&self) -> f64 {
         self.slots.iter().map(|slot| slot.to - slot.from).sum()
     }
 }
 
-/// What the scan decided, or why it stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scan {
-    /// Nothing in any window was a voice long enough to anchor on: no turns, and that is the answer.
     NoVoice,
     AnchorTooLong {
         anchor: f64,
         window: f64,
     },
-    /// The windows pass 1 read, the anchor it built, and the spans pass 2 is sent.
     Planned {
         scan: Vec<(f64, f64)>,
         anchor: Anchor,
@@ -75,16 +66,12 @@ pub fn scan_windows(duration: f64, window: f64) -> Vec<(f64, f64)> {
     let mut from = 0.0;
     while from < duration {
         let to = (from + window).min(duration);
-        // A window shorter than a second of audio holds no sentence worth asking about. The last window
-        // ends at the end of the recording rather than being padded to the full width — padding would send
-        // the server silence and call it a window — so it is usually the shortest one there is.
+        // Under a second holds no sentence worth asking about; the last window ends at the recording's end, unpadded.
         if to - from < 1.0 {
             break;
         }
         windows.push((from, to));
-        // A window that already reaches the end of the recording is the last one: another would only be
-        // opened for seconds the one just pushed covered anyway, and every window is counted in
-        // "finding voices i/n" as if the server had been sent it.
+        // A window reaching the end is the last one; another would only re-cover its seconds and count in "i/n".
         if duration - to < 1.0 {
             break;
         }
@@ -137,8 +124,7 @@ pub fn plan(duration: f64, window: f64, windows: &[(f64, f64)], per_window: &[Ve
     let (from, to) = windows[chosen];
     let per = anchor_per(to - from);
 
-    // Each voice's speech in this window: its total, and the turns it was heard in, longest first, so a
-    // flicker never stands in for a long stretch when the cut has room for the long one.
+    // Turns longest first, so a flicker never stands in for a long stretch the cut has room for.
     struct Voice {
         slot: u32,
         speech: f64,
@@ -148,9 +134,7 @@ pub fn plan(duration: f64, window: f64, windows: &[(f64, f64)], per_window: &[Ve
     for turn in &per_window[chosen] {
         let start = (turn.start_sample as f64 / SAMPLE_RATE as f64).clamp(from, to);
         let end = (turn.end_sample as f64 / SAMPLE_RATE as f64).clamp(from, to);
-        // Speech *inside this window* is what counts: a turn reaching past the window's end says nothing
-        // about audio the server was not sent, and counting it would both inflate the voice's weight and
-        // let the cut run past the request.
+        // Only speech inside this window counts: the server was not sent the rest, and the cut must not run past it.
         let seconds = (end - start).max(0.0);
         if seconds <= 0.0 {
             continue;
@@ -176,8 +160,7 @@ pub fn plan(duration: f64, window: f64, windows: &[(f64, f64)], per_window: &[Ve
             }),
         }
     }
-    // Only a voice with ANCHOR_MIN_SECONDS of speech is one; most speech first, which is the order
-    // anchor.list is written in and so has to be decided, not whatever the map yielded.
+    // Most speech first: the order anchor.list is written in, so decided, not the map's.
     voices.retain(|voice| voice.speech >= ANCHOR_MIN_SECONDS);
     if voices.is_empty() {
         return Scan::NoVoice;
@@ -198,10 +181,7 @@ pub fn plan(duration: f64, window: f64, windows: &[(f64, f64)], per_window: &[Ve
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         let mut taken = 0.0;
-        // Where the anchor's piece for this voice starts on the recording's clock. `to` is that start
-        // plus what was cut, not the end of the last turn it was cut from — those two differ as soon as
-        // a voice is heard in more than one stretch, and reading the field as an end would put audio in
-        // the anchor that was never cut.
+        // `to` is start plus what was cut, not the last turn's end (they differ for a voice heard twice).
         let mut start = 0.0;
         let mut opened = false;
         for (cut_from, cut_to) in cuts {
@@ -248,9 +228,7 @@ pub fn plan(duration: f64, window: f64, windows: &[(f64, f64)], per_window: &[Ve
             window,
         };
     }
-    // Pass 2 strides the whole recording without overlap: each second is placed once, and a second
-    // heard twice would come back with two ids to reconcile for nothing. A stretch under a second of new
-    // audio at the end is not a request; it rides on the window before it.
+    // Pass 2 strides without overlap so each second is placed once; a tail under a second rides on the window before.
     let mut place = Vec::new();
     let mut from = 0.0;
     while from < duration {
@@ -290,7 +268,6 @@ pub fn no_voice_log(base: &str) -> String {
     format!(">>> [{base}] diarization: no voice long enough to anchor -- no turns")
 }
 
-/// `anchor too long (X s of Y s window)` — the anchor left this little new audio per window.
 pub fn anchor_too_long(anchor: f64, window: f64) -> String {
     format!(
         "anchor too long ({} s of {} s window)",
@@ -300,9 +277,7 @@ pub fn anchor_too_long(anchor: f64, window: f64) -> String {
 }
 
 pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Option<usize>)> {
-    // Strongest claim first, over all blocks: a tie keeps the order the answer came in, so the result
-    // does not depend on how the sort broke it. The owner is recorded per slot, not per rank — see the
-    // `owner` writes below, which is what lets the answer be rewritten in its own order afterwards.
+    // Strongest claim first; a tie keeps the answer's order. Owners are recorded per slot, not per rank.
     let mut order: Vec<usize> = (0..claims.len()).collect();
     order.sort_by(|a, b| {
         strength(claims[*b], anchor)
@@ -310,15 +285,12 @@ pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Opt
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    // Slot id -> the block it was given. Keyed by slot because a pass-2 answer may name the same slot in
-    // more than one turn, and all of its turns are the same voice; keyed by claim as well, since two
-    // slots' claims compete for the same block.
+    // Keyed by slot: a pass-2 answer may name one slot in several turns, all the same voice.
     let mut winners: Vec<(u32, usize)> = Vec::new();
     let mut taken: Vec<bool> = vec![false; anchor.slots.len()];
     for index in order {
         let (slot, _, _) = claims[index];
-        // The block this claim overlaps most, provided it clears MIN_ANCHOR_OVERLAP and nobody else has
-        // been given it. A claim overlapping nothing that far is a voice the anchor never held.
+        // The block overlapped most, past MIN_ANCHOR_OVERLAP and untaken; else a voice the anchor never held.
         let best = anchor
             .slots
             .iter()
@@ -336,7 +308,6 @@ pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Opt
         .iter()
         .map(|(slot, from, to)| {
             let claim = (*slot, *from, *to);
-            // Which block this slot matches best, win or lose the contest for it.
             let matched = anchor
                 .slots
                 .iter()
@@ -356,12 +327,10 @@ pub fn match_slots(claims: &[(u32, f64, f64)], anchor: &Anchor) -> Vec<(u32, Opt
             (*slot, named)
         })
         .collect();
-    // Answered in the order the answer came in, not in the order the claims were settled: the caller
-    // rewrites its own turns by position.
+    // In the answer's order: the caller rewrites its own turns by position.
     owners
 }
 
-/// Seconds a claim reaches into one anchor block: the length of their intersection, never negative.
 fn overlap(claim: (u32, f64, f64), block: &Slot) -> f64 {
     (claim.2.min(block.anchor_to) - claim.1.max(block.anchor_from)).max(0.0)
 }
@@ -380,22 +349,15 @@ pub fn ladder() -> &'static [f64] {
     &DIAR_WINDOWS_SECONDS
 }
 
-// ---- Linking pass 1's windows (F1.3 S5, new) -------------------------------------------------------------
-
-/// Seconds of agreement a link between two neighbouring windows needs, and by which the best naming must beat
-/// the next best: under it the windows share too little speech to say which voice is which.
+/// Agreement a link between neighbouring windows needs, and its margin over the next best naming.
 pub const LINK_MIN_SECONDS: f64 = 2.0;
 
-/// Pass 1's windows named as one recording: every window's own speaker numbers rewritten to the session's.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Linked {
-    /// The turns, each window giving the stretch it holds best (up to the middle of what it shares with its
-    /// neighbours), on the recording's clock, with session-wide speaker ids.
+    /// Each window gives the stretch it holds best (to the middle of what it shares), with session-wide ids.
     pub turns: Vec<Turn>,
-    /// The ids of each run of windows that could be linked to one another, in order. More than one run means a
-    /// link was unsure there and the runs' ids are not yet the same people ([`settle`]).
+    /// Ids per run of linked windows; more than one run means the runs are not yet the same people ([`settle`]).
     pub runs: Vec<Vec<u32>>,
-    /// The windows (by index) whose link to the window before them was unsure.
     pub unsure: Vec<usize>,
 }
 
@@ -410,7 +372,6 @@ fn shared(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.1.min(b.1) - a.0.max(b.0)).max(0.0)
 }
 
-/// Every one-to-one naming of `locals` by `globals` (a local may also stay unnamed, `None`), best total first.
 fn namings(
     locals: usize,
     globals: usize,
@@ -468,17 +429,8 @@ fn namings(
     out
 }
 
-/// F1.3 S5 (new): name pass 1's windows as one recording by what neighbouring windows SHARE. The windows overlap
-/// by a third, and the same seconds heard twice are split into the same voices both times, so a window's
-/// speakers are the previous window's speakers they talk over in the shared stretch. A voice the shared stretch
-/// does not hold is the one session voice left over when exactly one is, else a new voice. A link is unsure
-/// when the best naming has under [`LINK_MIN_SECONDS`] of agreement or beats the next best by less: a new run
-/// starts there.
-///
-/// First rewrite: every window's turns were kept under the window's OWN speaker numbers, beside pass 2's, so a
-/// second's speaker was whichever of two or three contradicting turns covered it longest, and pass 2, the anchor
-/// in front of each window, heard both voices of whole windows as one (10-interview: the camera followed the
-/// wrong person for minutes at a time).
+/// F1.3 S5: windows overlap by a third, so a window's speakers are the previous window's they talk over in the
+/// shared stretch; a link under [`LINK_MIN_SECONDS`] of agreement or margin is unsure and starts a new run.
 pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
     let mut linked = Linked::default();
     let mut named: Vec<Vec<(f64, f64, u32)>> = Vec::new();
@@ -521,12 +473,10 @@ pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
                         })
                         .sum()
                 };
-                // Small by nature (the voices of one window against the voices of a recording); a crowd is cut
-                // to its first voices rather than walked in every order.
+                // A crowd is cut to its first voices rather than walked in every order.
                 let ranked = namings(locals.len().min(6), run.len().min(6), &score);
                 let best = ranked.first().cloned().unwrap_or((0.0, Vec::new()));
-                // The best naming that CONTRADICTS it: one that gives some voice another name. A naming that only
-                // leaves a voice unnamed says nothing against it.
+                // The best naming that contradicts it; one that only leaves a voice unnamed says nothing against it.
                 let runner_up = ranked
                     .iter()
                     .find(|(_, naming)| {
@@ -547,8 +497,7 @@ pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
                                 .map(|global| run[global])
                         })
                         .collect();
-                    // A voice the shared stretch does not hold: the one session voice left over, when exactly
-                    // one voice and one name are open; else somebody new.
+                    // Not in the shared stretch: the one session voice left open, if exactly one is; else somebody new.
                     let open: Vec<u32> = run
                         .iter()
                         .copied()
@@ -590,7 +539,6 @@ pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
         );
         previous = Some(index);
     }
-    // Each window gives the stretch it holds best: up to the middle of what it shares with its neighbours.
     for (index, turns) in named.iter().enumerate() {
         let (from, to) = windows.get(index).copied().unwrap_or((0.0, f64::MAX));
         let low = match index.checked_sub(1).and_then(|before| windows.get(before)) {
@@ -615,9 +563,7 @@ pub fn link(windows: &[(f64, f64)], per_window: &[Vec<Turn>]) -> Linked {
     linked
 }
 
-/// The runs of [`link`] made one recording by pass 2's anchored answer: each run's voices are named after the
-/// anchored voices they talk over most, strongest first and one-to-one inside a run; a voice that talks over none
-/// keeps a number of its own, above the anchored ones.
+/// Each run's voices named after the anchored voices they talk over most, one-to-one; the rest numbered above.
 pub fn settle(linked: &Linked, placed: &[Turn]) -> Vec<Turn> {
     let seconds = |id: u32, other: u32| -> f64 {
         linked
@@ -674,12 +620,10 @@ pub fn settle(linked: &Linked, placed: &[Turn]) -> Vec<Turn> {
         .collect()
 }
 
-/// The log line for a recording whose windows all linked: nothing more is asked.
 pub fn linked_log(base: &str, windows: usize, voices: usize) -> String {
     format!(">>> [{base}] speakers: {voices} voice(s), {windows} window(s) linked by the speech they share")
 }
 
-/// The log line when a link was unsure and pass 2 is asked to say which run's voices are whose.
 pub fn unsure_log(base: &str, unsure: &[usize], windows: usize) -> String {
     format!(
         ">>> [{base}] speakers: {} of {windows} window(s) share too little speech with the one before to link -- asking with a reference of each voice in front",

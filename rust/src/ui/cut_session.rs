@@ -1,4 +1,4 @@
-//! §05-cut#F2.10 — the session's recordings, from what the PROJECT holds, not from the kept clips.
+//! §05-cut#F2.10 — the session's recordings, from what the project holds, not from the kept clips.
 
 use std::path::{Path, PathBuf};
 
@@ -10,20 +10,15 @@ use crate::settings;
 use crate::timeline::Recording;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 
-/// The session's recordings, in the order the project lists its footage sources.
+/// In the order the project lists its footage sources.
 pub fn session_recordings(
     project: &Project,
     cut_: &Cut,
     root: &Path,
     project_dir: &Path,
 ) -> Vec<Recording> {
-    // One clock over the WHOLE session, every source in project order as Prepare places them
-    // (`fix_transcripts::placement`): zero is the earliest stamp in the list, so a shorter list would move zero
-    // and slide every other file to a different second (`clock::clock`'s own rule), and a footage row's
-    // position in the project is its place on this clock. First rewrite: the clock held the footage alone and
-    // was asked by project position, so a sound recording listed between two cameras put the second camera
-    // past the clock's end (10-interview 2026-11-19: cam2, final.synced, cam1.deblurred).
-    // A clip from elsewhere has no name on the clock: it sits at the session's start, and its row's shift moves it.
+    // One clock over the whole session, every source in project order as Prepare places them: a shorter list would
+    // move zero and slide every file to another second. A clip from elsewhere sits at the session's start.
     let clock = clock::clock(
         &project
             .sources
@@ -63,14 +58,13 @@ pub fn session_recordings(
     recordings
 }
 
-/// Where to resolve a stored path from: the application root (the process cwd, which is what every other
-/// door here uses) and the folder this window opened.
+/// The application root (the process cwd) and the folder this window opened.
 pub fn open_roots() -> Option<(PathBuf, PathBuf)> {
     let project_dir = crate::startup::open_dir_if_set()?;
     Some((std::env::current_dir().unwrap_or_default(), project_dir))
 }
 
-/// The session's recordings for the page, or `None` when there is no open folder to resolve paths against.
+/// `None` when there is no open folder to resolve paths against.
 pub fn for_open_session(cut_: &Cut) -> Option<Vec<Recording>> {
     let (root, project_dir) = open_roots()?;
     let project = crate::project::load(&project_dir).ok()?;
@@ -81,14 +75,10 @@ fn open_tree() -> Option<layout::Tree> {
     layout::Tree::new(&crate::startup::open_dir_if_set()?).ok()
 }
 
-/// The door an open or a Rescan calls: this window's session spans, asked of the OPEN PROJECT through
-/// [`for_open_session`] and written into the page's own session slot, so every reader of
-/// `page_recordings()` (the row list, folds, the painter) sees the same spans.
+/// Written into the page's own session slot, so every reader of `page_recordings()` sees the same spans.
 pub fn refresh_page_spans(cut_: &Cut) -> Option<Vec<Recording>> {
-    // §7's `the page is rebuilt only when Prepare's output changed`: the spans come from what Prepare wrote
-    // (`transcript/session.tsv` places every take on the session clock), so when that file has not moved since
-    // the page last drew, this whole recompute — reload the project, ffprobe each footage file, rebuild the row
-    // list and the badges — has a known answer and is skipped.
+    // §7: the page is rebuilt only when Prepare's output changed, so with `transcript/session.tsv` unmoved since the
+    // last draw the whole recompute is skipped.
     if let Some(tree) = open_tree() {
         if !crate::ui::cut_rebuild::output_changed(&tree) {
             return Some(crate::ui::cut_folds::page_recordings());
@@ -103,7 +93,6 @@ pub fn refresh_page_spans(cut_: &Cut) -> Option<Vec<Recording>> {
     Some(spans)
 }
 
-/// What ffprobe says this file runs for, remembered per path.
 fn length_of(configured: &str, path: &Path) -> Option<f64> {
     let key = path.display().to_string();
     if let Some(known) =
@@ -166,7 +155,7 @@ fn ask_length(configured: String, key: String) {
                     cell.borrow_mut().insert(key.clone(), seconds);
                 }),
                 None => {
-                    // Said by name and reason rather than dropped quietly: a missing row reads as a bug.
+                    // Said by name and reason: a missing row reads as a bug.
                     let name = std::path::Path::new(&key)
                         .file_stem()
                         .map(|stem| stem.to_string_lossy().into_owned())
@@ -231,19 +220,15 @@ fn configured_ffmpeg() -> String {
         .unwrap_or_default()
 }
 
-/// What a `Scope::Sound` / a name plate / the clock all call a source: its file name, without the folder.
 fn base(source: &crate::project::Source) -> String {
     crate::audio_task::source_lane(&source.path)
 }
 
-/// The page's session spans: what this session actually filmed, asked of the OPEN PROJECT
-/// ([`crate::ui::cut_session`] — stamped names + hand shifts + probed lengths), UNIONED with what the cut
-/// implies.
+/// What this session filmed, asked of the open project, unioned with what the cut implies.
 pub fn session_or_kept(cut_: &Cut) -> Vec<Recording> {
     let mut spans = for_open_session(cut_).unwrap_or_default();
     let mut named: Vec<String> = spans.iter().map(|span| span.base.clone()).collect();
-    // The cut's camera spans (`cam<N>`) stand in for recordings only when the session named no footage FILE: their
-    // names never match a file, so added beside the real recordings they drew one phantom row spanning the cut.
+    // The cut's camera spans (`cam<N>`) stand in only when the session named no footage file, else a phantom row.
     let files_named = !spans.is_empty();
     let implied = if !files_named {
         kept_cam_spans(cut_)

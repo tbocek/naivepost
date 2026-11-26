@@ -1,9 +1,8 @@
-//! §05-cut#2-model: the timeline model: rows, runs, cells, folds and x↔time. The page draws these numbers and decides nothing (spec/00-principles.md §5); spec/inventory/cut.md §B is normative, field names come from spec/01-project-and-files.md §3's `cut.json`.
+//! §05-cut §2's timeline model: rows, runs, cells, folds and x↔time (inventory/cut.md §B is normative).
 
 use crate::cut::Cut;
 use crate::cut_screen;
 
-/// One recording's span on the session clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recording {
     pub base: String,
@@ -11,7 +10,7 @@ pub struct Recording {
     pub end: f64,
 }
 
-/// The footage this project keeps, as recordings: every kept (non-insert) segment of its own `cut.json`, one row per camera. Only maps; merging stays in [`filmed_runs`].
+/// Every kept non-insert segment of the project's own `cut.json`, one row per camera; merging is [`filmed_runs`]'s.
 pub fn kept_footage_recordings(cut: &Cut) -> Vec<Recording> {
     cut.segs
         .iter()
@@ -24,8 +23,8 @@ pub fn kept_footage_recordings(cut: &Cut) -> Vec<Recording> {
         .collect()
 }
 
-/// Which row each recording is drawn on: greedy interval colouring in start order, pins applied first (spec/inventory/cut.md §B).
-/// A pin is taken literally and may overlap. Everything else goes to the lowest free row. Ties keep input order, else rows move on every redraw.
+/// Greedy interval colouring in start order, pins first and taken literally (§B); ties keep input order, so
+/// rows do not move on redraw.
 pub fn rows_for(recordings: &[Recording], cut: &Cut) -> Vec<usize> {
     let mut rows = vec![0usize; recordings.len()];
     let mut taken: Vec<Vec<(f64, f64)>> = Vec::new();
@@ -67,10 +66,8 @@ fn first_free(taken: &[Vec<(f64, f64)>], start: f64, end: f64) -> usize {
         .unwrap_or(taken.len())
 }
 
-/// The recording a scene shown from camera row `row` is cut from at session second `t` (05 F2.10): among the
-/// recordings [`rows_for`] puts on that row, the one holding `t`, else the nearest; a row holding none answers from
-/// every recording. The Cut page's picture and the render ask this one rule (2026-11-20: the render took the FIRST
-/// recording holding the second, so with two cameras over the same hour every scene came from the first camera).
+/// 05 F2.10: among the recordings on row `row`, the one holding `t`, else the nearest; a row holding none
+/// answers from every recording. The page's picture and the render share this rule.
 pub fn recording_on_row<'a>(
     recordings: &'a [Recording],
     cut: &Cut,
@@ -105,14 +102,14 @@ pub fn recording_on_row<'a>(
     })
 }
 
-/// How many rows the page draws: what the colouring needed, floored by [`Cut::row_count`]'s `nrows`, so an emptied bottom row survives until its ✕ (§B).
+/// Floored by [`Cut::row_count`]'s `nrows`, so an emptied bottom row survives until its ✕ (§B).
 pub fn row_count(recordings: &[Recording], cut: &Cut) -> usize {
     let rows = rows_for(recordings, cut);
     let coloured = rows.iter().max().map(|row| row + 1).unwrap_or(0);
     cut.row_count(coloured)
 }
 
-/// The stretches with footage (§B: "Filmed runs = merged recording spans"). Recordings touching end to end are one run.
+/// Merged recording spans (§B); recordings touching end to end are one run.
 pub fn filmed_runs(recordings: &[Recording]) -> Vec<(f64, f64)> {
     let mut spans: Vec<(f64, f64)> = recordings
         .iter()
@@ -138,7 +135,6 @@ pub struct Cell {
     pub folded: bool,
 }
 
-/// The runs cut at the folded gaps (§B). A fold covering a whole run folds the whole run.
 pub fn cells(runs: &[(f64, f64)], folds: &[[f64; 2]]) -> Vec<Cell> {
     let mut folds: Vec<(f64, f64)> = folds.iter().map(|f| (f[0], f[1])).collect();
     folds.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -182,7 +178,6 @@ pub fn cells(runs: &[(f64, f64)], folds: &[[f64; 2]]) -> Vec<Cell> {
     out
 }
 
-/// The laid-out band: cells, the zoom, and the gutter they start after (§B).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub cells: Vec<Cell>,
@@ -208,12 +203,11 @@ impl Span {
         }
     }
 
-    /// The band's whole width: the gutter plus every unfolded stretch; the answer for a time past the end.
     pub fn total_px(&self) -> f64 {
         self.gutter_px + self.cells.iter().map(|cell| self.width(cell)).sum::<f64>()
     }
 
-    /// Where a second is drawn (§B: "xOf walks spans"). Inside a fold it is the seam x, so a playhead there sits at the fold. Half-open on the right: a second AT a cell's end belongs to the NEXT cell.
+    /// Inside a fold, the seam x. Half-open on the right: a second at a cell's end belongs to the next cell (§B).
     pub fn x_of(&self, t: f64) -> f64 {
         let mut x = self.gutter_px;
         for cell in &self.cells {
@@ -230,7 +224,7 @@ impl Span {
         self.total_px()
     }
 
-    /// What second an x is (§B: "tAt is the inverse, half-open on the right"). A folded cell is passed over, so a press there lands in the footage after the fold.
+    /// The inverse of [`Span::x_of`], half-open on the right; a press on a fold lands in the footage after it.
     pub fn t_at(&self, x: f64) -> f64 {
         let mut cursor = self.gutter_px;
         for cell in &self.cells {
@@ -259,9 +253,7 @@ impl Span {
     }
 }
 
-/// The zoom floor: the filmed length across the view (§2); [`cut_screen::fit_pps`] owns the rule.
-/// How much footage lies before `clock`: what a person reads off the ruler. The session clock runs on through the hours
-/// nobody filmed (a lecture recorded over two days has a night in it); the tape does not lay those out, so neither do its numbers.
+/// Footage before `clock`, as the ruler reads: the session clock runs through hours nobody filmed, the tape does not.
 pub fn filmed_seconds(runs: &[(f64, f64)], clock: f64) -> f64 {
     if runs.is_empty() {
         return clock;
@@ -271,7 +263,6 @@ pub fn filmed_seconds(runs: &[(f64, f64)], clock: f64) -> f64 {
         .sum()
 }
 
-/// The session second `filmed` seconds of footage in: the inverse of [`filmed_seconds`]. Past the end it runs on linearly.
 pub fn clock_at(runs: &[(f64, f64)], filmed: f64) -> f64 {
     let mut left = filmed;
     for (start, end) in runs {
@@ -288,7 +279,6 @@ pub fn floor_pps(runs: &[(f64, f64)], view_px: f64) -> f64 {
     cut_screen::fit_pps(filmed, view_px)
 }
 
-/// The hand correction stored for one source (§B's `shift` map), defaulting to 0.0 when never slid.
 pub fn shift_of(cut: &Cut, base: &str) -> f64 {
     cut.shift.get(base).copied().unwrap_or(0.0)
 }
@@ -303,7 +293,7 @@ pub fn session_at(local: f64, start: f64, off: f64, shift: f64) -> f64 {
     start + local - off - shift
 }
 
-/// Do these two stretches share any second? Half-open on the right, so **touching is not overlapping**, as [`Span::t_at`] reads a seam (§7).
+/// Half-open on the right, so touching is not overlapping (§7).
 pub fn spans_overlap(a: (f64, f64), b: (f64, f64)) -> bool {
     a.0 < b.1 && b.0 < a.1
 }

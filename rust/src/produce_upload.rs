@@ -1,19 +1,14 @@
-//! F5.6 Upload text and thumbnail — `spec/08-produce.md` §F5.6.
-//!
-//! No GTK, socket or subprocess: each external leg is a caller-supplied closure, so a test asserts the
-//! order and the sentences with no model or image server. The text is written before the picture is
-//! drawn (S5); a picked frame means nothing is drawn (S3).
+//! F5.6 Upload text and thumbnail (`spec/08-produce.md` §F5.6); each external leg is a caller-supplied closure.
+//! The text is written before the picture is drawn (S5); a picked frame means nothing is drawn (S3).
 
 use crate::produce_details as details;
 use crate::project::{Publish, TitleBox};
 
 pub const BRIEF_HEAD: &str = "THE FINISHED VIDEO";
 
-/// S1: `P.machine.briefMaxChars` (§10, 120 000). Over it every clip folds to its first lines and the model
-/// reads more with `get_lines`.
+/// S1: `P.machine.briefMaxChars` (§10); over it clips fold and the model reads more with `get_lines`.
 pub const BRIEF_MAX_CHARS: usize = 120_000;
 
-/// Folded lines kept per clip when the brief is over the bound.
 pub const FOLDED_LINES: usize = 3;
 
 pub fn take_three_log() -> &'static str {
@@ -27,7 +22,6 @@ pub fn print_order() -> &'static [&'static str] {
     &["texts", "title"]
 }
 
-/// A missing title or description keeps the previous value (S8); the walk names it and carries on.
 pub fn kept_previous_log(missing: &[&str]) -> String {
     format!(
         "    publish: no {} in the answer \u{2014} keeping what was there before",
@@ -35,37 +29,24 @@ pub fn kept_previous_log(missing: &[&str]) -> String {
     )
 }
 
-/// One clip as the upload brief sees it; all of it supplied by the caller.
 #[derive(Debug, Clone)]
 pub struct BriefClip {
     pub number: usize,
-    /// Start on the PRODUCED clock, the only clock this brief speaks.
     pub at_output: f64,
     pub seconds: f64,
     pub session: String,
     pub seen: Vec<String>,
-    /// Where each `seen` line is in the clip, in session seconds from the clip's start: printed as `SEEN +12.5:`, the
-    /// offset a `frame: clip n +s` answer copies. The middle of the event's stretch inside the clip, because its first
-    /// frame can be the crossfade into it (09-news: "+11" was guessed with no stamp and took the fade into the title
-    /// slide). Same order as `seen`; empty, or shorter, where there is no time to give.
+    /// Per `seen` line: the middle of its stretch, seconds from the clip's start (its first frame may be a fade).
     pub seen_at: Vec<f64>,
     pub said: Vec<String>,
-    /// Rate on the produced clock; printed in the header only when not 1.0 (§12 #30).
     pub rate: f64,
-    /// Decorations on the clip as `crate::narrate_pass::effect_tag` spells them, printed under `MARKED:`
-    /// (§12 #30).
     pub marked: Vec<String>,
 }
 
-/// S1: the upload brief. No `CAPTION` lines (the writer places no subtitles), but decorations as `MARKED:`
-/// lines and the clip's rate in its header: §12 #30 overrides F5.6 S1 on that.
+/// S1: no `CAPTION` lines, but `MARKED:` lines and the clip's rate in its header (§12 #30 overrides F5.6 S1).
 pub fn brief(clips: &[BriefClip], lines: &[crate::narration::Entry], max_chars: usize) -> String {
-    // Fold over every clip at once rather than clipping the tail, where the last clips would vanish: FOLDED_LINES a
-    // clip, then fewer, down to the clip headings alone, until the brief is inside the bound. A fixed fold of 3 was
-    // still 80 000 characters for 11-scaling's 82 clips, over the budget beside its 45 000-character script
-    // (2026-11-20: "youtube: prompt is over the budget: 164270 chars against 120000").
-    // Measured on the brief as printed: an estimate of it fell under the printed length, and a brief over the bound
-    // went out unfolded.
+    // Fold every clip at once (fewer lines each, down to the heads alone) rather than clip the tail; measured on the
+    // brief as printed.
     let whole = render_brief(clips, lines, None);
     if whole.chars().count() <= max_chars {
         return whole;
@@ -77,7 +58,6 @@ pub fn brief(clips: &[BriefClip], lines: &[crate::narration::Entry], max_chars: 
         .unwrap_or_else(|| render_brief(clips, lines, Some(0)))
 }
 
-/// [`brief`] with each clip and the narration kept to `keep` lines of each kind (`None`: all of them).
 fn render_brief(
     clips: &[BriefClip],
     lines: &[crate::narration::Entry],
@@ -92,7 +72,6 @@ fn render_brief(
     let folded = keep.is_some();
     let keep = keep.unwrap_or(usize::MAX);
     for clip in clips {
-        // Its own line: the first SEEN line ran on from the header and lost its place in the clip's list.
         out.push_str(&clip_head(clip));
         out.push('\n');
         for line in block_lines(clip, keep) {
@@ -115,7 +94,6 @@ fn render_brief(
         return out;
     }
     for (index, line) in spoken.iter().enumerate() {
-        // Output seconds: the brief speaks one clock (01 §4).
         let at = crate::narration::output_seconds(line.at, 1.0);
         if !folded || index < keep {
             out.push_str(&format!("  {}: {}\n", crate::tools::mm_ss(at), line.text));
@@ -127,8 +105,6 @@ fn render_brief(
     out
 }
 
-/// One clip's lines as the brief prints them under its head, `keep` of each kind: SEEN (with the `+s` stamp a
-/// `frame: clip n +s` answer copies, where it has one), SAID, MARKED.
 fn block_lines(clip: &BriefClip, keep: usize) -> Vec<String> {
     let mut out: Vec<String> = clip
         .seen
@@ -155,14 +131,8 @@ fn block_lines(clip: &BriefClip, keep: usize) -> Vec<String> {
     out
 }
 
-/// S1's escape hatch: `get_lines(from, to)` answers with what the fold left out -- the WHOLE block of every clip
-/// whose stretch of the finished video overlaps `from`..`to` (video seconds, the clock of the clip heads' "at m:ss in
-/// the video"), printed exactly as the unfolded brief prints it, so a `SEEN +s` line read here is one a frame answer
-/// may copy. Read over the session's own rows instead, it answered on the session clock with no stamps to copy, and
-/// the 11-scaling model could not name its title slide (2026-11-20).
-///
-/// Whole clips, up to `narrate_pass::GET_LINES_MAX_ROWS` lines; the first clip always whole, so asking again from
-/// `next_from` always moves on. An empty window is said.
+/// S1's `get_lines(from, to)`: the whole block of every clip overlapping `from`..`to` in video seconds, printed as
+/// the unfolded brief prints it; up to `narrate_pass::GET_LINES_MAX_ROWS`, the first clip always whole.
 pub fn read_back(
     clips: &[BriefClip],
     narration: &[crate::narration::Entry],
@@ -221,8 +191,6 @@ pub fn read_back(
     crate::tools::ok(&answer)
 }
 
-/// The mark on a folded clip: the `get_lines` window that reads it whole, so the model asks for the clip it means
-/// rather than guessing a clock.
 pub fn fold_note(clip: &BriefClip) -> String {
     format!(
         "  (folded \u{2014} get_lines from {:.1} to {:.1} reads this clip whole)",
@@ -257,7 +225,6 @@ pub fn brief_rate(seg: &crate::cut::Seg) -> f64 {
     }
 }
 
-/// §12 #30: decorations on one clip, spelled by `crate::narrate_pass::effect_tag`; overlap as [`crate::cut::Fx::spans`].
 pub fn brief_marks(fx: &[crate::cut::Fx], seg: &crate::cut::Seg) -> Vec<String> {
     fx.iter()
         .filter(|effect| {
@@ -271,7 +238,6 @@ pub fn brief_marks(fx: &[crate::cut::Fx], seg: &crate::cut::Seg) -> Vec<String> 
         .collect()
 }
 
-/// S6: the band the title is printed across, from the title box's centre. Thirds of the frame, not of the box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Band {
     Upper,
@@ -312,7 +278,6 @@ Keep the {} part of the picture calm and uncluttered: a title will be printed ac
     )
 }
 
-/// S6: the video's aspect at long side `P.machine.thumbnailLongSide` (1280), both sides even.
 pub fn frame_size(aspect_w: u32, aspect_h: u32) -> (u32, u32) {
     crate::produce_screen::thumb_box(
         &format!("{aspect_w}:{aspect_h}"),
@@ -321,7 +286,6 @@ pub fn frame_size(aspect_w: u32, aspect_h: u32) -> (u32, u32) {
     )
 }
 
-/// S6: the sd.cpp request body via [`crate::bodies::img_gen_body`]: seed −1, references as data URLs, png out.
 pub fn request_body(
     instruction: &str,
     negative: Option<&str>,
@@ -350,7 +314,6 @@ pub fn poll_line(status: &str, ahead: usize) -> String {
     }
 }
 
-/// S6/S7: what the picture's stamp covers; hashed with [`crate::produce_stamp::hash_text`].
 pub fn thumbnail_stamp_text(
     images: &[String],
     instruction: &str,
@@ -412,14 +375,11 @@ pub type Poll = dyn Fn(&DrawnJob) -> Result<PollState, String>;
 pub type SavePicture = dyn Fn(&DrawnJob, &[u8]) -> Result<(), String>;
 pub type PrintWords = dyn Fn(&str, &[String]) -> Result<(), String>;
 
-/// The legs the walk drives; mirrors `produce_exec::Materials`.
 pub struct Materials<'a> {
     pub save_publish: &'a SavePublish,
     pub ask_model: &'a AskModel,
-    /// False when the CALLER already dialled this brief and hands the answers in (one LLM call per press).
     pub model_asked: bool,
     pub ask_draw: &'a AskDraw,
-    /// One `GET /sdcpp/v1/jobs/{id}`, once per second.
     pub poll: &'a Poll,
     /// Without this leg the picture's stamp is neither written nor read (§F5.6 S6, S7).
     pub save_picture: &'a SavePicture,
@@ -429,9 +389,7 @@ pub struct Materials<'a> {
     pub stored_stamp: Option<String>,
     pub write_stamp: &'a dyn Fn(&str) -> Result<(), String>,
     pub edited_by_hand: bool,
-    /// The row's entries as the pixels the image server takes: base cropped to the video's shape, references raw.
     pub request_images: &'a dyn Fn(&Publish) -> crate::produce_upload_media::Sent,
-    /// S3: put the chosen frame's cropped pixels where the print leg reads them.
     pub own_picture: &'a dyn Fn(&Publish) -> Result<(), String>,
     pub aspect: String,
 }
@@ -454,7 +412,6 @@ pub fn picked_row(at: f64, nearest: impl Fn(f64) -> Option<f64>) -> Result<Vec<S
     Ok(vec![format!("frame:{frame:.1}")])
 }
 
-/// §12 #32: the frame actually taken and its distance from what was asked; shared by `pick_frame` and the walk.
 pub fn picked_frame_answer(asked: f64, taken: f64, named: &str) -> String {
     let distance = (taken - asked).abs();
     format!(
@@ -511,7 +468,6 @@ pub fn walk(
 
     let mut next = apply_text(publish, answers);
 
-    // S8/§3.9: a missing title or description keeps the previous value; name it rather than abort.
     let missing = finish_needs(&next.title, &next.description);
     if !missing.is_empty() {
         log(&kept_previous_log(&missing));
@@ -556,7 +512,6 @@ pub fn walk(
         log(FIRST_IMAGE_AS_IS_LOG);
     }
 
-    // S5: the text lands BEFORE any drawing.
     if let Err(why) = (mats.save_publish)(&next) {
         out.error = Some(why);
         return out;
@@ -571,7 +526,6 @@ pub fn walk(
     let mut reprint =
         reprint_title_on_change(&publish.thumb_title, &printed_title, mats.edited_by_hand);
     if next.own {
-        // S3: the picked frame must land on disk; later steps read a file, not the row.
         match (mats.own_picture)(&next) {
             Ok(()) => {
                 if let Some(entry) = next.frames.first() {
@@ -606,7 +560,6 @@ pub fn walk(
             return out;
         }
         let (wide, high) = frame_size_from_aspect(aspect);
-        // S6: `ref_images` holds bytes read off disk, not the row's file names.
         let sent = (mats.request_images)(&next);
         let body = request_body(
             &draw_prompt(&next.prompt, Band::of_box(&title_box(&next))),
@@ -669,7 +622,6 @@ pub fn walk(
         reprint = true;
     }
 
-    // S7: passes come from `print_order`.
     let marked: Vec<String> = next
         .texts
         .iter()
@@ -734,7 +686,6 @@ fn body_refs(body: &serde_json::Value) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TitleAnswer {
     pub size: f64,
-    /// Whether the band forced a smaller size (§12 #35).
     pub shrunk: bool,
     pub words: usize,
     pub overflows: bool,
@@ -742,10 +693,8 @@ pub struct TitleAnswer {
     pub answer: String,
 }
 
-/// Words past which a title is said to overflow; advice only (decision 35).
 pub const OVERFLOW_WORDS: usize = 7;
 
-/// `set_title`: fit the words into the title band and answer with the size, or the warning.
 /// `edited_by_hand`: the picture is the user's own, so a changed title is not reprinted (S5).
 pub fn set_title(
     publish: &Publish,
@@ -755,10 +704,9 @@ pub fn set_title(
 ) -> TitleAnswer {
     let printed = crate::produce_runs::reprint(text, *box_);
     let words = text.split_whitespace().count();
-    // §12 #35: the word count (advice) and the band (pixels) fail separately, so the answer tells them apart.
-    // A title is never refused (decision 35).
+    // §12 #35: word count (advice) and band (pixels) fail separately; a title is never refused.
     let overflows = words > OVERFLOW_WORDS;
-    // "Fitted down": the band made the letters smaller than one line as tall as the band, as `fx_text::fit`'s first try.
+    // "Fitted down": smaller than one line as tall as the band, as `fx_text::fit`'s first try.
     let band_px = box_.hf * f64::from(crate::produce_runs::HEIGHT);
     let full_height =
         band_px > 0.0 && printed.size >= band_px / crate::fx_text::LINE_HEIGHT_EM - f64::EPSILON;
@@ -785,7 +733,6 @@ pub fn set_title(
     }
 }
 
-/// `set_description`: always replaced (S8); a blank reply does not keep last run's prose.
 pub fn set_description(text: &str) -> String {
     format!("description set ({} chars)", text.chars().count())
 }
@@ -793,15 +740,12 @@ pub fn set_description(text: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picked {
     pub asked: f64,
-    /// Nearest extracted frame, possibly far away (decision 32).
     pub taken: f64,
     pub distance: f64,
     pub own: bool,
     pub answer: String,
 }
 
-/// `pick_frame(clip, offset)`: resolve the moment, then take the nearest frame at any distance.
-/// `Err` when the cut has no such clip or no frames were extracted.
 pub fn pick_frame(
     clip: usize,
     offset: f64,
@@ -826,7 +770,6 @@ pub fn pick_frame(
     })
 }
 
-/// The nearest of `frames` to `at`; ties go to the earlier frame.
 pub fn nearest(frames: &[f64], at: f64) -> Option<f64> {
     frames
         .iter()
@@ -839,7 +782,6 @@ pub fn nearest(frames: &[f64], at: f64) -> Option<f64> {
         .copied()
 }
 
-/// `set_thumbnail_instruction`: an error if a frame was already picked (decision 33).
 pub fn set_thumbnail_instruction(
     own: bool,
     text: &str,
@@ -862,7 +804,6 @@ pub fn set_thumbnail_instruction(
     })
 }
 
-/// `finish`'s requirement: what is still missing of title and description. Missing values keep the previous one (S8).
 pub fn finish_needs(title: &str, description: &str) -> Vec<&'static str> {
     let mut need = Vec::new();
     if title.trim().is_empty() {
@@ -874,8 +815,7 @@ pub fn finish_needs(title: &str, description: &str) -> Vec<&'static str> {
     need
 }
 
-/// A title with no `TITLE:` label: one short line directly above `THUMBNAIL:`. A line ending in a colon is the
-/// model talking about what comes next.
+/// One short line above `THUMBNAIL:`; a line ending in a colon is talk about what comes next.
 fn bare_title(reply: &str) -> Option<String> {
     let text = details::strip_whole_fence(reply);
     let lines: Vec<&str> = text
@@ -897,8 +837,7 @@ fn bare_title(reply: &str) -> Option<String> {
         .then(|| first.to_string())
 }
 
-/// The prose fallback (§3.9): peel labelled lines off a reply with no tools, as `(title, thumbnail_line,
-/// description)`. The peeling rules live in `details`.
+/// §3.9's prose fallback: `(title, thumbnail_line, description)` peeled off a reply with no tools.
 pub fn peel(reply: &str) -> (Option<String>, Option<String>, Option<String>) {
     let (labels, rest) = details::peel_labels(reply);
     let bare = bare_title(reply);
@@ -939,8 +878,7 @@ pub fn peel(reply: &str) -> (Option<String>, Option<String>, Option<String>) {
     )
 }
 
-/// F5.6: the picture's title is printed again whenever its text changes, unless the picture was edited by hand (12 §5:
-/// the prototype printed it once, ever).
+/// F5.6: reprinted whenever the text changes, unless the picture was edited by hand (12 §5).
 pub fn reprint_title_on_change(previous: &str, now: &str, picture_edited_by_hand: bool) -> bool {
     !picture_edited_by_hand && previous != now
 }

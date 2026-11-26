@@ -1,14 +1,5 @@
-//! F5.5 S5 — the `<video>` tag page reached from the real ▶ (`spec/08-produce.md` §F5.1 S5, §F5.5).
-//!
-//! `tests/suite/produce_embed.rs` pins the RULES (the tag's text, which files count as tracks, the notes) over
-//! `produce_embed`. This file pins the WALK that makes them reachable: `produce_tag_page::build_and_write`
-//! gathers what is on disk, asks for the poster through an injected leg, and writes `final.html`; and the
-//! Produce page calls it at both doors of a run — after both halves, and on the up-to-date skip too, which
-//! is why this item came back once before ("a flow that cannot be reached from the UI").
-//!
-//! The poster leg is injected exactly as `narrate_tts::speak_line` injects its network legs: no test here
-//! needs ffmpeg (this container has none), and the argv the walk built is recorded so `-q:v 2` — the ladder
-//! rung for the JPEG 90 §F5.5 asks for — is checked rather than assumed.
+//! F5.5 S5 — the `<video>` tag page reached from the real ▶ (§F5.1 S5, §F5.5): the walk that writes
+//! `final.html`, and the Produce page calling it after both halves and on the up-to-date skip.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -28,8 +19,6 @@ use naivepost::project::{Codec, Container};
 use naivepost::roles::Language;
 use naivepost::shell::Page;
 use naivepost::ui;
-
-// ---- logic helpers -----------------------------------------------------------------
 
 fn tree_in(tag_name: &str) -> (PathBuf, Tree) {
     let dir = std::env::temp_dir().join(format!("np-f55w-{}-{tag_name}", std::process::id()));
@@ -55,7 +44,6 @@ fn langs() -> Vec<Language> {
     ]
 }
 
-/// Writes a WebVTT body into the produce folder so there is something to list.
 fn write_vtt(tree: &Tree, code: Option<&str>) {
     let path = tree.final_vtt(code);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -72,7 +60,7 @@ fn write_thumbnail(tree: &Tree) {
     std::fs::write(&path, b"a drawn thumbnail").unwrap();
 }
 
-/// A poster leg that records every argv it was handed and "writes" the file it names last.
+/// A poster leg that records every argv and "writes" the file it names last.
 #[derive(Clone, Default)]
 struct Legs {
     calls: Rc<RefCell<Vec<Vec<String>>>>,
@@ -107,7 +95,7 @@ impl Legs {
     }
 }
 
-/// Run the walk with mp4/h264 defaults and read the page back.
+/// Runs the walk with mp4/h264 defaults and reads the page back.
 fn run_walk(
     tree: &Tree,
     container: Container,
@@ -130,10 +118,7 @@ fn read_html(tree: &Tree) -> String {
     std::fs::read_to_string(tree.final_html()).expect("the page reads back")
 }
 
-// ---- the logic tests ----------------------------------------------------------------
-
-/// §F5.5: `<stem>.html` is the bare tag plus one `<track>` per `.vtt` on disk, the video's own language
-/// first and `default`, and nothing else on the track line.
+/// The video's own language comes first and `default`, and nothing else is on the track line.
 #[test]
 fn f5_5_s5_the_page_is_the_bare_tag_with_every_vtt_on_disk() {
     let (_root, tree) = tree_in("bare");
@@ -164,7 +149,6 @@ fn f5_5_s5_the_page_is_the_bare_tag_with_every_vtt_on_disk() {
     );
     assert!(!body.contains("kind="), "…and no kind=: {body}");
     assert!(body.ends_with("</video>\n"), "{body}");
-    // It equals what the rule module itself would have written for the same inputs.
     let expected = embed::tag(
         "final.mp4",
         Some("final.jpg"),
@@ -180,8 +164,7 @@ fn f5_5_s5_the_page_is_the_bare_tag_with_every_vtt_on_disk() {
     );
 }
 
-/// §F5.5's "JPEG 90": the poster is asked for as ffmpeg's `-q:v 2` off `publish/thumbnail.png`, into
-/// `produce/final.jpg`.
+/// §F5.5's "JPEG 90" is ffmpeg's `-q:v 2`.
 #[test]
 fn f5_5_s5_the_poster_is_asked_as_jpeg_90_from_the_thumbnail() {
     let (_root, tree) = tree_in("poster");
@@ -215,7 +198,6 @@ fn f5_5_s5_the_poster_is_asked_as_jpeg_90_from_the_thumbnail() {
     assert!(page.poster, "the poster is there to point at: {page:?}");
 }
 
-/// No thumbnail yet: said quietly with the reason, and the tag goes out with no `poster=` at all.
 #[test]
 fn f5_5_s5_no_thumbnail_is_said_and_the_tag_has_no_poster() {
     let (_root, tree) = tree_in("noposter");
@@ -243,7 +225,6 @@ fn f5_5_s5_no_thumbnail_is_said_and_the_tag_has_no_poster() {
     assert!(page.written, "the page is still written: {page:?}");
 }
 
-/// A caption-less video still gets a page, and the http note is withheld: there is nothing to refuse.
 #[test]
 fn f5_5_s5_a_video_with_no_captions_still_gets_a_page_and_no_http_note() {
     let (_root, tree) = tree_in("nocaptions");
@@ -263,7 +244,7 @@ fn f5_5_s5_a_video_with_no_captions_still_gets_a_page_and_no_http_note() {
     );
 }
 
-/// §F5.5's first note: mkv and h265 are not web-playable; mp4+h264 says nothing.
+/// mkv and h265 are not web-playable; mp4+h264 says nothing.
 #[test]
 fn f5_5_s5_the_web_notes_reach_the_log() {
     let (_root, tree) = tree_in("notes");
@@ -297,21 +278,19 @@ fn f5_5_s5_the_web_notes_reach_the_log() {
             .any(|l| l.contains("Matroska") || l.contains("h265")),
         "mp4/h264 is a page's own format and says nothing: {logged:?}"
     );
-    // And with a track present, the http-vs-file:// note is there in every case.
     assert!(
         logged.iter().any(|l| l.contains("file://")),
         "the http note rides along when there is a track: {logged:?}"
     );
 }
 
-/// An unwritable page is said and changes nothing else: the answers about poster and tracks still come back.
 #[test]
 fn f5_5_s5_an_unwritable_page_is_said_and_changes_nothing_else() {
     let (_root, tree) = tree_in("unwritable");
     write_vtt(&tree, None);
     write_vtt(&tree, Some("de"));
     write_thumbnail(&tree);
-    // A DIRECTORY where the page should be: the write cannot land.
+    // A directory where the page should be: the write cannot land.
     std::fs::create_dir_all(tree.final_html()).unwrap();
     let legs = Legs::default();
     let log = Rc::new(RefCell::new(Vec::new()));
@@ -331,7 +310,6 @@ fn f5_5_s5_an_unwritable_page_is_said_and_changes_nothing_else() {
     );
 }
 
-/// A poster job that fails costs the poster only: the tag is written, without a `poster=`.
 #[test]
 fn f5_5_s5_a_poster_job_that_fails_still_writes_the_tag_without_a_poster() {
     let (_root, tree) = tree_in("posterfail");
@@ -362,12 +340,10 @@ fn f5_5_s5_a_poster_job_that_fails_still_writes_the_tag_without_a_poster() {
     );
 }
 
-// ---- the widget wire ---------------------------------------------------------------
-
 static TAG_FAIL: Mutex<Option<String>> = Mutex::new(None);
 static SKIP_TAG_FAIL: Mutex<Option<String>> = Mutex::new(None);
 
-/// Run one check so a panic becomes a recorded message rather than an abort through the C trampoline.
+/// Records a panic as a message rather than aborting through the C trampoline.
 fn record(
     slot: &Mutex<Option<String>>,
     label: &str,
@@ -435,7 +411,7 @@ fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Seed the page's rows the way `tests/suite/produce_stamp_widgets.rs` does, so the press hashes real settings.
+/// Seeds the page's rows so the press hashes real settings.
 fn seed_page(_window: &adw::ApplicationWindow) {
     let row = naivepost::produce_screen::defaults();
     let mut page = ui::produce_page::read_state();
@@ -454,7 +430,7 @@ fn seed_page(_window: &adw::ApplicationWindow) {
     ui::produce_page::set_state(page);
 }
 
-/// The scripted spawner: no ffmpeg here, so each command's own output file is written here.
+/// Stands in for ffmpeg: writes each command's own output file.
 fn scripted_spawn() -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(|command: &naivepost::produce_exec::Command| {
         if let Some(out) = command.argv.last() {
@@ -484,8 +460,7 @@ fn press_play(window: &adw::ApplicationWindow) -> String {
         .to_string()
 }
 
-/// Check A: the real ▶ reaches S5 and `produce/final.html` comes back with the tracks the video carries; a sheet
-/// of a language no longer ticked is taken out.
+/// The real ▶ reaches S5; a sheet of a language no longer ticked is taken out.
 fn check_press_writes_the_tag_page(root: &Path) {
     let tree = session(root);
     write_cut(&tree);
@@ -513,9 +488,7 @@ fn check_press_writes_the_tag_page(root: &Path) {
     let own_at = body
         .find(r#"<track src="final.vtt" srclang="en" default>"#)
         .unwrap_or_else(|| panic!("the own-language default track is missing: {body}"));
-    // German is not ticked: the earlier render's German sheet goes with this full render, so the page lists no track
-    // the video was not made with (2026-11-22: it stood on and the page listed it). The order of several tracks is
-    // the pure check's (`f5_5_s5_the_page_is_the_bare_tag_with_every_vtt_on_disk`).
+    // German is not ticked: its earlier sheet goes with this full render, so the page lists no stale track.
     let _ = own_at;
     assert!(
         !tree.final_vtt(Some("de")).exists(),
@@ -538,13 +511,12 @@ fn check_press_writes_the_tag_page(root: &Path) {
     settle();
 }
 
-/// Check B: an encode skipped by the stamp still rewrites the page (§F5.5's own sentence).
 fn check_skipped_encode_still_rewrites_the_page(root: &Path) {
     let tree = session(root);
     write_cut(&tree);
     write_vtt(&tree, None);
     write_vtt(&tree, Some("de"));
-    // Up to date: the video stands there and the stamp answers the current hash.
+    // Up to date: the video exists and the stamp matches the current hash.
     let video = tree.final_video("mp4");
     std::fs::create_dir_all(video.parent().unwrap()).unwrap();
     std::fs::write(&video, b"a finished video of some length").unwrap();
@@ -563,7 +535,7 @@ fn check_skipped_encode_still_rewrites_the_page(root: &Path) {
         (1920, 1080),
     );
     naivepost::produce_stamp::write_stamp(&tree, &current).expect("stamp written");
-    // A sentinel page: if S5 does not run on the skip path, this survives.
+    // A sentinel page: it survives if S5 does not run on the skip path.
     std::fs::write(tree.final_html(), "<<<OLD>>>\n").unwrap();
     naivepost::produce_translate::set_spawn_for_test(scripted_spawn());
 

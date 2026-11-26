@@ -1,9 +1,5 @@
-//! F2.12 S6 (`double left-click a card → holds it, Insert becomes Edit`) — the press that picks a card UP
-//! instead of placing the line. A right-click takes an insert out (§06 §2), so it holds nothing.
-//!
-//! Kept apart from [`crate::ui::cut_line_press`]: its second left press runs F2.4 S1b's footage pick-up reach,
-//! which S6 must ignore. This rides its own left-button gesture and answers only when [`holds_card`] says the
-//! press means a hold, and only on a card's ink ([`card_drawn_at`]), read through the layout the band painted.
+//! F2.12 S6: a double left-click on a card holds it and Insert becomes Edit. Its own gesture, apart from
+//! [`crate::ui::cut_line_press`] whose second press runs F2.4 S1b's footage pick-up, which S6 must ignore.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -15,23 +11,16 @@ use crate::timeline;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::{self, cut_tracks, cut_view};
 
-/// What [`press_at`] answers when the press landed on no card: nothing is said and nothing changes, so the
-/// footage pick-up the same double click makes (F2.4 S1b) keeps its own sentence on the status line (first
-/// rewrite: every miss overwrote it with "no card there").
+/// A miss says nothing and changes nothing, so the footage pick-up the same double click makes keeps its sentence.
 pub const NOTHING: &str = "no card there";
 
-/// Which presses mean "hold that card": the second or later click of a multi-click, on the hold's gesture, which
-/// is the LEFT button's ([`wire`]). The right button takes an insert OUT (§06 §2,
-/// `cut_band_marks::right_press_at`); the first rewrite held the card on that same press too, so a right-click both
-/// removed it and put it in the hand.
+/// The second or later left click; the right button takes an insert out (§06 §2), so it holds nothing.
 pub fn holds_card(clicks: u32) -> bool {
     clicks >= 2
 }
 
-/// The card drawn under band pixel `(x, y)`: its marker (a spliced card) or frame (one laid over) over the
-/// picture rows, or its name plate, exactly what [`crate::ui::cut_tracks_draw::draw_insert_bands`] paints. One laid
-/// over answers the piece under the pointer. First rewrite: a press anywhere in a spliced card's seconds, at any
-/// height, held it, though those seconds are the footage's and the card is drawn as a mark at its start.
+/// Exactly the ink [`crate::ui::cut_tracks_draw::draw_insert_bands`] paints (marker, frame or name plate), not the
+/// card's seconds, which are the footage's. One laid over answers the piece under the pointer.
 pub fn card_drawn_at(scene: &cut_tracks::Scene, x: f64, y: f64) -> Option<Seg> {
     let rows = cut_tracks::rows_for_press(scene);
     let tape_x = x + scene.origin;
@@ -60,8 +49,7 @@ pub fn card_drawn_at(scene: &cut_tracks::Scene, x: f64, y: f64) -> Option<Seg> {
         })
 }
 
-/// The hold itself: a double click on a card's ink, and it comes into the hand with `insert-button` re-worded
-/// underneath. Returns the sentence it printed, or [`NOTHING`] (printed nowhere) when no card is drawn there.
+/// Returns the sentence it printed, or [`NOTHING`] (printed nowhere) when no card is drawn there.
 pub fn press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> String {
     let Some(card) = card_drawn_at(&cut_view::band_scene_for(), x, y) else {
         return NOTHING.to_string();
@@ -79,7 +67,6 @@ pub fn press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> String {
     said
 }
 
-/// The band's card-hold gesture. Test-only reader (as `ui::zoom_gesture`).
 pub fn card_hold_gesture_for_test() -> Option<gtk::GestureClick> {
     CUT_PAGE.with(
         |CutPage {
@@ -89,8 +76,7 @@ pub fn card_hold_gesture_for_test() -> Option<gtk::GestureClick> {
     )
 }
 
-/// Attach the hold to a painted band: the left button, on its own gesture beside the line-placing one, because
-/// [`holds_card`] decides which of its presses count.
+/// Its own left-button gesture beside the line-placing one, because [`holds_card`] decides which presses count.
 pub fn wire(window: &adw::ApplicationWindow, surface: &gtk::DrawingArea) {
     let gesture = gtk::GestureClick::new();
     gesture.set_button(1);
@@ -110,7 +96,6 @@ pub fn wire(window: &adw::ApplicationWindow, surface: &gtk::DrawingArea) {
     );
 }
 
-/// The span a scene draws its bars through. Test-only reader: a check presses at the x the ink was painted at.
 pub fn span_of_for_test() -> timeline::Span {
     cut_tracks::band_span(&cut_view::band_scene_for())
 }

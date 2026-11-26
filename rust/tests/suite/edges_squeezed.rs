@@ -1,16 +1,9 @@
 //! 04 F1.11: a word the aligner squeezed is found at a cut edge, and timed again by what the speech recognizer heard.
 
+use crate::common::word;
 use naivepost::edges::{self, AlignedWord};
 use naivepost::retime;
 use serde_json::json;
-
-fn word(text: &str, s: f64, e: f64) -> AlignedWord {
-    AlignedWord {
-        word: text.into(),
-        s,
-        e,
-    }
-}
 
 /// Ten words at 0.07 s a letter, then "vierhunderteins" stretched over the start of "heißt" (squeezed to 80 ms).
 fn session() -> Vec<AlignedWord> {
@@ -45,7 +38,6 @@ fn a_squeezed_word_counts_only_at_a_cut_edge() {
     kept[11] = false;
     kept[12] = false;
     assert_eq!(retime::at_edges(&words, &kept), vec![11]);
-    // Nothing removed: no edge, nothing to time again.
     assert!(retime::at_edges(&words, &vec![true; words.len()]).is_empty());
     // A short word at the aligner's step is not squeezed.
     let mut short = session();
@@ -129,4 +121,47 @@ fn the_timing_check_box_chooses_the_model() {
     assert!(retime::timing_verdict("", &served)
         .unwrap()
         .starts_with("parakeet-tdt is served"));
+}
+
+/// 12-admin 0:58: the take stops after "…in unterricht.ost.ch," (said "…punkt ost punkt ch"); the aligner gave the
+/// URL 0.72 s and put the removed "dort" 0.88 s early, inside the URL, so the cut kept only "unterricht".
+fn url_take() -> (Vec<(f64, f64)>, Vec<String>, Vec<bool>) {
+    let times = vec![
+        (56.38, 56.86), // in
+        (56.94, 57.66), // unterricht.ost.ch,
+        (58.14, 58.54), // dort (removed from here)
+        (58.54, 59.50), // stehen
+        (59.50, 59.82), // immer
+    ];
+    let sources = vec!["2026-11-26 15-10-34".to_string(); times.len()];
+    (times, sources, vec![true, true, false, false, false])
+}
+
+#[test]
+fn the_first_removed_word_after_kept_speech_is_asked_about_squeezed_or_not() {
+    let (_, sources, kept) = url_take();
+    assert_eq!(retime::after_kept(&kept, &sources), vec![2]);
+    // Where the next recording begins, the kept speech did not stop inside a word.
+    let mut two = sources.clone();
+    two[2] = "2026-11-26 15-11-40".to_string();
+    assert!(retime::after_kept(&kept, &two).is_empty());
+}
+
+#[test]
+fn a_removed_word_heard_much_later_than_aligned_moves_the_kept_word_s_end() {
+    let (mut times, sources, _) = url_take();
+    // Parakeet: "unterrichtost.ch," 56.94-59.02, "dort" from 59.02.
+    assert_eq!(retime::heard_later(&mut times, &sources, 2, 59.02), Some(3));
+    assert_eq!(
+        times,
+        vec![(56.38, 56.86), (56.94, 59.02), (59.02, 59.02), (59.02, 59.50), (59.50, 59.82)],
+        "the URL runs up to where \"dort\" is heard; the removed words start no earlier"
+    );
+
+    // Within the recognizers' own disagreement (up to 0.32 s at every other edge measured): nothing moves.
+    let (mut times, sources, _) = url_take();
+    let before = times.clone();
+    assert_eq!(retime::heard_later(&mut times, &sources, 2, 58.46), None);
+    assert_eq!(times, before);
+    assert_eq!(retime::LATE_SECONDS, 0.4);
 }

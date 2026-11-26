@@ -1,12 +1,5 @@
-//! §05-cut#1-screen — the two things the Cut shot had never shown: every control §1 numbers **5**-**22**
-//! PAINTED inside its own toolbar group (not merely inside the bar, which a group's scroller can still clip),
-//! and badge **31**, the scrollbar, with its geared thumb once the tape outgrows the view.
-//!
-//! `spec/05-cut.md` §1 lists both, and `spec/img/05-cut.png` draws both. The rules themselves live in
-//! `cut_view` (`fits`, `drag_gear`, `DRAG_PER_SCREENFUL_PX`) and were already right; what was wrong was
-//! how the shot got there. These checks drive the page's own doors (the toolbar's − / + buttons, which is
-//! what `snapshot.rs` presses too) rather than poking state, so a future change that forces a widget visible
-//! or hides one the geometry asks for fails here.
+//! §05-cut §1 Screen: every control §1 numbers 5-22 painted inside its own toolbar group, and badge 31's geared
+//! scrollbar once the tape outgrows the view, driven through the page's own − / + doors.
 
 use crate::common;
 use adw::prelude::*;
@@ -18,7 +11,7 @@ static RAN_PAINTS: AtomicBool = AtomicBool::new(false);
 static RAN_S31: AtomicBool = AtomicBool::new(false);
 static RAN_S15_S16: AtomicBool = AtomicBool::new(false);
 
-/// §1 items **5**-**22** (16, ⇲ Lane, is gone since 2026-11-22), by the names every flow's tests already use.
+/// §1 items 5-22 (16, ⇲ Lane, is gone), by the names every flow's tests use.
 const BAR_CONTROLS: [(&str, &str); 17] = [
     ("play-recording-button", "5 \u{25b6} the recording"),
     ("play-cut-button", "6 \u{25b6}\u{2702} the cut"),
@@ -42,9 +35,7 @@ const BAR_CONTROLS: [(&str, &str); 17] = [
     ("zoom-in-button", "22 zoom +"),
 ];
 
-/// A Cut page over a session with footage, at §1's own minimum size — the size at which the toolbar must
-/// show everything, and the size `just snapshot 05-cut` renders at. Shape of
-/// `sec_05_cut_1_screen_toolbar_fits.rs::cut_page`.
+/// A Cut page over a session with footage at §1's minimum size, which `just snapshot 05-cut` renders at.
 fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-paint-w-{}", std::process::id()));
@@ -86,8 +77,7 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// The scroller inside a control's `group-‹name›` box: its bounds are the hole the buttons show through, so
-/// a control past its right edge is PAINTED clipped even while it sits inside the bar.
+/// The scroller inside a control's `group-‹name›` box: a control past its right edge paints clipped.
 fn viewport_of(window: &adw::ApplicationWindow, widget: &gtk::Widget) -> (String, f64, f64) {
     let mut owner: Option<gtk::Widget> = Some(widget.clone().upcast());
     while let Some(node) = owner {
@@ -111,7 +101,6 @@ fn viewport_of(window: &adw::ApplicationWindow, widget: &gtk::Widget) -> (String
     panic!("no `group-*` ancestor above `{}`", widget.widget_name());
 }
 
-/// Badge check: every §1 control's right edge is inside its OWN group's viewport, not just inside the bar.
 fn check_every_control_paints_inside_its_group(app: &adw::Application) {
     let window = cut_page(app);
     let mut clipped: Vec<String> = Vec::new();
@@ -148,13 +137,9 @@ fn check_every_control_paints_inside_its_group(app: &adw::Application) {
     window.close();
 }
 
-/// Badge **31**, both branches of §A's rule, driven through the toolbar's own − / + buttons (the doors a
-/// click reaches), and the gearing §B asks for: one screenful is always `DRAG_PER_SCREENFUL_PX` of drag.
+/// Badge 31, both branches of §A's rule through the − / + buttons; one screenful is `DRAG_PER_SCREENFUL_PX`.
 fn check_the_scrollbar_paints_a_geared_thumb(app: &adw::Application) {
-    // `cut_view::PPS` and `ORIGIN` are process-wide: this file's sibling check never moves them, but other
-    // files in ONE test binary do (`cut_view_scroll.rs` leaves the zoom at 40 px/s and the view scrolled), so
-    // the ladder starts where §2 opens the page, at its start. Otherwise a session that already overflows at
-    // a leftover zoom makes "zooming in shows the bar" unfalsifiable -- the floor check below would start high.
+    // `PPS` and `ORIGIN` are process-wide and other files move them, so the ladder starts where §2 opens the page.
     naivepost::ui::cut_view::set_pps(naivepost::cut_screen::ZOOM_AT_OPEN);
     naivepost::ui::cut_view::set_origin(0.0, 1e9, 1.0);
     let window = cut_page(app);
@@ -168,7 +153,7 @@ fn check_the_scrollbar_paints_a_geared_thumb(app: &adw::Application) {
         .expect("\u{a7}1 item 22's twin is on the bar");
     let view = naivepost::ui::cut_view::surface_width(&window);
 
-    // Walk all the way down with the page's own − door: the ladder's floor is the film length fitting.
+    // Walk down with the page's own − door: the ladder's floor is the film length fitting.
     for _ in 0..20 {
         zoom_out.emit_by_name::<()>("clicked", &[]);
     }
@@ -184,7 +169,6 @@ fn check_the_scrollbar_paints_a_geared_thumb(app: &adw::Application) {
         "\u{a7}A: the bar is hidden when everything fits"
     );
 
-    // Zoom in through the button until the tape outgrows the view.
     for _ in 0..12 {
         zoom_in.emit_by_name::<()>("clicked", &[]);
         let (total, _) = naivepost::ui::cut_view::extents(view);
@@ -218,13 +202,8 @@ fn check_the_scrollbar_paints_a_geared_thumb(app: &adw::Application) {
         "\u{a7}B spells the gearing as 40 px of drag per screenful"
     );
 
-    // And back down: the same door that showed the bar hides it again, because the geometry says so.
-    // Measured against `surface_width` — §1's band, the tape a person actually looks at — because that is what
-    // decides whether badge 31 has to show. The − ladder's own floor is deliberately narrower (the strip's
-    // DECLARED fit, see `window_history_zoom::press_zoom`), and since §1's tracks became ONE stack the band is
-    // the wider of the two: at the ladder's floor the film still overflows the full-page band, so the bar
-    // stays up and only the wheel/scrollbar can go shallower. Asking "did − reach its floor" of the band is
-    // therefore a question about a surface the ladder never promised; asking the band's fit is §A's rule.
+    // And back down, measured against `surface_width` (the band a person sees): the − ladder's floor is
+    // narrower than the band's fit, so at that floor the bar may stay up.
     for _ in 0..20 {
         zoom_out.emit_by_name::<()>("clicked", &[]);
     }
@@ -240,10 +219,8 @@ fn check_the_scrollbar_paints_a_geared_thumb(app: &adw::Application) {
 }
 
 fn round() {
-    // ONE app round for the whole file: `common::one_app_round` may only be entered once per process, and a
-    // second window open beside the first makes the first measure wrong (measured: badge 31's scrollbar answers
-    // `is_visible()` false forever while another window is still up). So every check runs HERE, one after
-    // another on the app thread, each building its own page and closing it before the next.
+    // One app round for the file, each check closing its page before the next: a second open window keeps
+    // badge 31's scrollbar invisible forever.
     common::one_app_round(|app| {
         println!("CHECK 1 every \u{a7}1 control 5-22 paints inside its own group");
         check_every_control_paints_inside_its_group(app);
@@ -262,9 +239,7 @@ fn round() {
 
 static RAN_ROW_LIST: AtomicBool = AtomicBool::new(false);
 
-/// §1's badges **28** (row name plate) and **29** (the row's sound switch) are ON the band: the plate pinned at
-/// the row's left, the switch in the gutter at the row's wave strip, both inside the surface the pane gave the
-/// band — the deepest things the page draws, so the first a clamped divider starves.
+/// §1 badges 28 (row name plate) and 29 (row sound switch) are on the band, inside the surface the pane gave it.
 fn check_the_row_list_is_painted(app: &adw::Application) {
     let window = cut_page(app);
     naivepost::ui::refresh_camera_rows(&window);
@@ -300,12 +275,8 @@ fn check_the_row_list_is_painted(app: &adw::Application) {
     );
 }
 
-/// A Cut page in the state `just snapshot 05-cut` renders: the shot's own default size (1280×900, asked
-/// BEFORE `present()`), its staging (`snapshot_layout::stage_cut_transport`, so §1's badges 5-9 are inked and
-/// the transport button carries its word), the folded cut with its lane, and both page dividers re-asked at
-/// the final size. This is NOT this file's `cut_page`: at rest the transport asks ~110 px less, GTK hands
-/// `group-verbs` its full natural width and every verb keeps its group — which is exactly why check 1 could
-/// stay green while the SHOT pushed Insert and Lane out of the verbs group.
+/// A Cut page as `just snapshot 05-cut` renders it: 1280×900 before `present()`, the transport staged, the
+/// folded cut with its lane, both dividers re-asked. The staged transport asks more than `cut_page`'s.
 fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-shot-w-{}", std::process::id()));
@@ -322,8 +293,7 @@ fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
 
     let window = naivepost::ui::build_window(app, &seed, "Prepare");
     hold_last_window(window.clone());
-    // The shot's order: the size first (a Cut-page shot asks 1280 wide), then the tab, then the staging,
-    // then `present()` — a paned only lays out the page it lives on once that page is visible.
+    // The shot's order: size, tab, staging, then `present()`; a paned lays out only a visible page.
     window.set_default_size(1280, 900);
     naivepost::ui::tab_button(&window, naivepost::shell::Page::Cut)
         .expect("the shell has a Cut tab")
@@ -358,7 +328,7 @@ fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
     window.present();
     settle();
     naivepost::ui::set_playhead(&window, 24.0);
-    // …then the shot's own clamp + divider re-ask, so the toolbar is measured at the size the PNG takes.
+    // The shot's own clamp and divider re-ask, so the toolbar is measured at the PNG's size.
     window.set_size_request(1280, 900);
     window.set_default_size(1280, 900);
     settle();
@@ -367,16 +337,8 @@ fn cut_page_as_shot(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Badge **15**: `Insert` is on the page, visible, and stands in the verbs group rather than being pushed out of it
-/// (badge 16, ⇲ Lane, is gone since 2026-11-22), and the verbs row holds §1's six controls in §1's order —
-/// `＋ Add | Split － Remove ⧉ Copy ⧉ Paste Insert`. Identity and order, not pixels: how wide each one
-/// ends up inside its group is check 1's question (`check_every_control_paints_inside_its_group`).
-///
-/// The state is the one `just snapshot 05-cut` renders, which check 1 does not see: with the transport live the
-/// six groups ask for more than the bar has, and that is when a control can leave its group entirely.
-///
-/// Visibility is asked with `is_visible`, not `is_mapped`: headless GTK never maps the widgets below the
-/// window's own fold (`check_the_row_list_is_painted` records the same fact about `camera-rows`).
+/// Badge 15: Insert stays in the verbs group, which holds §1's six controls in order, in the shot's state.
+/// Visibility is `is_visible`, not `is_mapped`: headless GTK never maps widgets below the window's fold.
 fn check_the_verbs_fit_without_clipping(app: &adw::Application) {
     let window = cut_page_as_shot(app);
     println!("SHOT window {}x{}", window.width(), window.height());
@@ -398,7 +360,6 @@ fn check_the_verbs_fit_without_clipping(app: &adw::Application) {
             "{name} ({what}) stands in {group:?}, not in `group-verbs` where \u{a7}1 puts it"
         ));
     }
-    // §1's list, as identity and order read off the row the buttons were packed into.
     let row = common::find_named(&window, "group-verbs-row")
         .expect("the verbs group packs its buttons into `group-verbs-row`");
     let names: Vec<String> = row
@@ -427,7 +388,6 @@ fn check_the_verbs_fit_without_clipping(app: &adw::Application) {
     window.close();
 }
 
-/// The nearest ancestor named `group-‹name›` — the toolbar group a control was packed into.
 fn group_of(widget: &gtk::Widget) -> Option<String> {
     let mut owner = widget.parent();
     while let Some(node) = owner {

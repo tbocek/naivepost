@@ -1,9 +1,4 @@
-//! F1.1 ▶ Prepare — the step's start flow, as plain logic (spec/04-prepare.md §F1.1).
-//!
-//! One test per numbered step. Nothing here opens a window or a socket: the refusals, the save, the
-//! clear of a run that died inside Describe, the opening log lines, the preflight answer and the
-//! bar's phase boundaries are all functions over data, so each rule is checked on its own. The wire
-//! from the real ▶ button to these functions is `tests/suite/press_play_widgets.rs`.
+//! F1.1 ▶ Prepare (§04-prepare F1.1): the step's start flow as plain logic, one test per numbered step.
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,8 +11,7 @@ use naivepost::prepare_run::{self, Phase, Start};
 use naivepost::project::{Project, Source};
 use naivepost::sources;
 
-/// A scratch project folder. Same shape as `tests/suite/prepare_screen.rs`: temp dir + `Tree::new`, no
-/// `tempfile` crate in this project, pid keeps concurrent runs apart.
+/// A scratch project folder; the pid keeps concurrent runs apart.
 fn scratch(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-f11-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -48,9 +42,6 @@ fn with_sources(paths: &[&str]) -> Project {
     }
 }
 
-// ---- S1 -----------------------------------------------------------------------
-
-/// S1: an empty list refuses with §F1.1's exact words.
 #[test]
 fn f1_1_s1_no_sources_refuses() {
     let project = Project::default();
@@ -67,7 +58,6 @@ fn f1_1_s1_no_sources_refuses() {
     );
 }
 
-/// S1: two rows of one base name refuse the run, and the log names the folder they would share.
 #[test]
 fn f1_1_s1_a_name_clash_refuses_and_names_the_shared_folder() {
     // Two rows of one name from two folders: both would be `inputs/clip`.
@@ -88,9 +78,7 @@ fn f1_1_s1_a_name_clash_refuses_and_names_the_shared_folder() {
     );
 }
 
-/// Two rows that share a stem but differ in extension DO clash: every stage files a source under its name without
-/// the extension, so `clip.mkv` and `clip.wav` would both write into `inputs/clip` (review Prepare #5; the first
-/// rewrite compared whole names and let them through).
+/// Every stage files a source under its stem, so `clip.mkv` and `clip.wav` would share `inputs/clip`.
 #[test]
 fn f1_1_s1_different_extensions_of_one_name_clash() {
     let project = with_sources(&["project:sources/clip.mkv", "project:sources/clip.wav"]);
@@ -102,15 +90,13 @@ fn f1_1_s1_different_extensions_of_one_name_clash() {
     );
 }
 
-/// S1 beats everything else: a clean project is not refused at all.
 #[test]
 fn f1_1_s1_a_clean_project_is_not_refused() {
     let project = with_sources(&["project:sources/a.mkv", "project:sources/b.wav"]);
     assert_eq!(prepare_run::refuse(&project), None);
 }
 
-/// No sources beats a clash: with nothing listed there is no pair to clash about, so the person gets
-/// the actionable message rather than a nonsense one.
+/// With nothing listed there is no pair to clash about, so the person gets the actionable message.
 #[test]
 fn f1_1_s1_no_sources_beats_the_clash_message() {
     let empty = Project::default();
@@ -123,10 +109,7 @@ fn f1_1_s1_no_sources_beats_the_clash_message() {
     assert!(!log.contains("inputs/"));
 }
 
-// ---- S2 -----------------------------------------------------------------------
-
-/// S2: the project file is written before any stage runs, so a crash mid-run leaves a project that
-/// still knows what it was pointed at.
+/// A crash mid-run leaves a project that still knows what it was pointed at.
 #[test]
 fn f1_1_s2_the_project_is_saved_before_the_run_starts() {
     // `begin` takes the restart flag, which is process-wide: unturned, it could take another test's arming.
@@ -149,13 +132,11 @@ fn f1_1_s2_the_project_is_saved_before_the_run_starts() {
     assert_eq!(saved.sources.len(), 1, "and it is the same project");
 }
 
-/// S2 failing stops the start rather than carrying on with an unsaved project.
 #[test]
 fn f1_1_s2_a_failed_save_stops_the_start() {
     // `begin` takes the restart flag, which is process-wide: unturned, it could take another test's arming.
     let _turn = crate::common::describe_flags_turn();
-    // A FILE where the project folder should be makes the write fail: the tree resolves, but saving
-    // into a plain file cannot succeed.
+    // A file where the project folder should be makes the save fail for real.
     let root = std::env::temp_dir().join(format!("naivepost-f11-badsave-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
@@ -173,10 +154,6 @@ fn f1_1_s2_a_failed_save_stops_the_start() {
     }
 }
 
-// ---- S3 -----------------------------------------------------------------------
-
-/// S3: a run stopped inside Describe leaves `events.tsv` + `state.txt`; both go, the description
-/// starts again, and the scaled frames stay exactly where they are.
 #[test]
 fn f1_1_s3_a_stopped_describe_is_cleared_and_the_frames_are_kept() {
     let (_keep, tree) = scratch("clear");
@@ -217,7 +194,6 @@ fn f1_1_s3_a_stopped_describe_is_cleared_and_the_frames_are_kept() {
     );
 }
 
-/// S3: neither file present means the last run did not stop inside Describe, so nothing is said.
 #[test]
 fn f1_1_s3_a_run_that_did_not_stop_in_describe_says_nothing() {
     let (_keep, tree) = scratch("quiet");
@@ -229,7 +205,6 @@ fn f1_1_s3_a_run_that_did_not_stop_in_describe_says_nothing() {
     );
 }
 
-/// S3: only `state.txt` is enough to mean the same thing — the description was under way.
 #[test]
 fn f1_1_s3_state_alone_still_counts_as_stopped_inside_describe() {
     let (_keep, tree) = scratch("stateonly");
@@ -244,7 +219,6 @@ fn f1_1_s3_state_alone_still_counts_as_stopped_inside_describe() {
     );
 }
 
-/// S3: a file that will not unlink does NOT fail the run. It is reported and the run resumes off disk.
 #[test]
 fn f1_1_s3_a_failed_clear_is_logged_and_the_run_resumes() {
     let (_keep, tree) = scratch("failclear");
@@ -274,8 +248,7 @@ fn f1_1_s3_a_failed_clear_is_logged_and_the_run_resumes() {
     );
 }
 
-/// S3 through `begin`: the clear notices come BEFORE the opening lines, so the person reads "starting
-// over" before reading what is being sent.
+/// The person reads "starting over" before what is being sent.
 #[test]
 fn f1_1_s3_the_clear_notice_precedes_the_opening_log() {
     let _turn = crate::common::describe_flags_turn();
@@ -305,9 +278,6 @@ fn f1_1_s3_the_clear_notice_precedes_the_opening_log() {
     }
 }
 
-// ---- S4 -----------------------------------------------------------------------
-
-/// S4: the four opening lines, in order, with the count and the context's character count spelled out.
 #[test]
 fn f1_1_s4_the_opening_log_says_inputs_files_summary_and_context() {
     let mut project = with_sources(&["project:sources/lecture.mkv", "recordings/mic.wav"]);
@@ -336,7 +306,6 @@ fn f1_1_s4_the_opening_log_says_inputs_files_summary_and_context() {
     assert_eq!(lines.len(), 5);
 }
 
-/// S4: an empty context sends nothing, so the line is absent rather than "(0 characters)".
 #[test]
 fn f1_1_s4_an_empty_context_sends_no_line() {
     let project = with_sources(&["project:sources/lecture.mkv"]);
@@ -353,7 +322,6 @@ fn f1_1_s4_an_empty_context_sends_no_line() {
     );
 }
 
-/// S4: the count is characters, not bytes — a multi-byte context must not inflate it.
 #[test]
 fn f1_1_s4_the_context_count_is_characters_not_bytes() {
     let mut project = with_sources(&["project:sources/a.mkv"]);
@@ -366,9 +334,6 @@ fn f1_1_s4_the_context_count_is_characters_not_bytes() {
     );
 }
 
-// ---- S5 -----------------------------------------------------------------------
-
-/// S5: everything served means no error.
 #[test]
 fn f1_1_s5_a_healthy_server_set_passes() {
     assert_eq!(
@@ -382,7 +347,6 @@ fn f1_1_s5_a_healthy_server_set_passes() {
     );
 }
 
-/// S5: the dead server is named first, before any model question.
 #[test]
 fn f1_1_s5_a_dead_audio_server_is_named_first() {
     let err = prepare_run::preflight_error(false, false, false, true, false).expect("an error");
@@ -393,7 +357,6 @@ fn f1_1_s5_a_dead_audio_server_is_named_first() {
     );
 }
 
-/// S5: each missing model is named in turn once the server answers.
 #[test]
 fn f1_1_s5_each_missing_model_is_named_in_turn() {
     assert!(
@@ -411,7 +374,6 @@ fn f1_1_s5_each_missing_model_is_named_in_turn() {
         .contains("separation"));
 }
 
-/// S5: separation is only asked about when a row actually carries 🗣.
 #[test]
 fn f1_1_s5_separation_is_only_checked_when_asked() {
     assert_eq!(
@@ -421,7 +383,6 @@ fn f1_1_s5_separation_is_only_checked_when_asked() {
     );
     assert!(prepare_run::preflight_error(true, true, true, true, false).is_some());
 
-    // And `separation_asked` reads the rows themselves.
     let mut plain = with_sources(&["project:sources/mic.wav"]);
     assert!(!prepare_run::separation_asked(&plain));
     plain.sources[0].sepvoice = true;
@@ -438,9 +399,6 @@ fn f1_1_s5_separation_is_only_checked_when_asked() {
     );
 }
 
-// ---- S6 -----------------------------------------------------------------------
-
-/// S6: the three phases fill the bar in the shares §F1.1 gives them, end to end with no gap.
 #[test]
 fn f1_1_s6_the_phase_shares_tile_the_bar() {
     let (s_from, s_to) = prepare_run::share(Phase::Separate, true);
@@ -458,8 +416,6 @@ fn f1_1_s6_the_phase_shares_tile_the_bar() {
     assert_eq!(u_to, 1.0, "and the bar ends full");
 }
 
-/// S6: with no 🗣 anywhere, separation is zero-width rather than a tenth of the run spent waiting
-/// for something that will never arrive.
 #[test]
 fn f1_1_s6_separation_is_zero_width_when_not_asked() {
     let (from, to) = prepare_run::share(Phase::Separate, false);
@@ -470,9 +426,6 @@ fn f1_1_s6_separation_is_zero_width_when_not_asked() {
     assert_eq!(prepare_run::share(Phase::Understand, false), (0.30, 1.0));
 }
 
-// ---- S7 -----------------------------------------------------------------------
-
-/// S7 success: the three folders named, and the status counting what was written.
 #[test]
 fn f1_1_s7_success_names_the_three_folders_and_counts_the_files() {
     let log = prepare_run::finished_log();
@@ -495,7 +448,6 @@ fn f1_1_s7_success_names_the_three_folders_and_counts_the_files() {
     assert_eq!(prepare_run::finished_status(0), "prepared \u{2014} 0 files");
 }
 
-/// S7 stopped: ⏹ keeps the finished work and says so in those words.
 #[test]
 fn f1_1_s7_stopped_keeps_finished_work() {
     assert_eq!(
@@ -507,7 +459,6 @@ fn f1_1_s7_stopped_keeps_finished_work() {
     assert!(!prepare_run::STOPPED.contains("failed"));
 }
 
-/// S7 failed: the reason goes into the status, and a reasonless failure still says where to look.
 #[test]
 fn f1_1_s7_failure_carries_its_reason_or_points_at_the_log() {
     assert_eq!(
@@ -526,12 +477,7 @@ fn f1_1_s7_failure_carries_its_reason_or_points_at_the_log() {
     );
 }
 
-// ---- F0.3 S5 through this flow: the arming reaches the run that owns the restart ----
-
-/// F0.3 S5 end to end: a stop that landed inside Describe arms the NEXT `begin` to describe from the
-/// start, and only that one. The arming travels in `stop_legs`, not in the project file, so this is
-/// the check that the seam is joined — with nothing but a lane's `state.txt` on disk (the marker an
-/// unfinished description leaves), the armed run clears it.
+/// The arming travels in `stop_legs`, not the project file; only a lane's `state.txt` is on disk.
 #[test]
 fn f0_3_s5_a_stop_inside_describe_arms_the_next_prepare_run() {
     let _turn = crate::common::describe_flags_turn();
@@ -551,8 +497,7 @@ fn f0_3_s5_a_stop_inside_describe_arms_the_next_prepare_run() {
         }
         other => panic!("expected Started, got {other:?}"),
     }
-    // The arming was consumed by that run: with no marker left and nothing re-armed, the next begin is
-    // idle-safe and clears nothing.
+    // The arming was consumed: the next begin clears nothing.
     match prepare_run::begin(&project, &tree) {
         Start::Started { cleared, .. } => {
             assert!(
@@ -564,19 +509,14 @@ fn f0_3_s5_a_stop_inside_describe_arms_the_next_prepare_run() {
     }
 }
 
-// ---- S6 through the real button ----------------------------------------------
-
-/// §S6's slices are what a pressed ▶ puts the bar in. This goes through `play-button` rather than
-/// calling the driver: the queue the window owns is read back after the press, and its phase is the
-/// last slice the walk set — inside Prepare's numbers, not the whole bar a step with no phases gets.
+/// Through `play-button`: the window's queue is read after the press, its phase inside Prepare's slices.
 #[test]
 fn f1_1_s6_the_press_puts_the_bar_in_prepare_slices() {
     use adw::prelude::*;
     use naivepost::ui;
 
     static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    // The preflight is the real door (§S5), so the fake audio.cpp has to be up before the press and
-    // stay up while it runs: healthy on /health, ASR + diarization on /v1/models.
+    // The preflight is real (§S5): fake audio.cpp stays up through the press, healthy, with ASR + diarization.
     let mut audio = naivepost::settings::Conf::default();
     audio.audio_server = fake_audio_server();
     let config = std::env::temp_dir().join(format!("np-f11-s6-cfg-{}", std::process::id()));
@@ -609,9 +549,7 @@ fn f1_1_s6_the_press_puts_the_bar_in_prepare_slices() {
             .expect("the run bar has a play-button")
             .emit_clicked();
         let queue = ui::run_queue(&window).expect("the window owns a run queue");
-        // What the press left on the bar: the walk called `Queue::phase` with one of §S6's slices for
-        // each stage it reached, and a phase's base is the proof — an unscaled step leaves 0.0 there.
-        // Read through the same fraction the progress bar paints from.
+        // A phase's base is the proof: an unscaled step leaves 0.0 there.
         let shown = queue.borrow().fraction();
         let (ingest_base, _) = prepare_run::share(Phase::Ingest, false);
         let (understand_base, understand_top) = prepare_run::share(Phase::Understand, false);

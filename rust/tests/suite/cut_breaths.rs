@@ -1,10 +1,8 @@
-//! Suggestions — at most one breath at a join ([`naivepost::cut_breaths`]). The sounds are made here: "speech" is a
-//! 150 Hz voice with its harmonics, a "breath" is noise centred near 3 kHz, 25 dB under the speech, and an "s" is
-//! noise centred near 5.5 kHz. 08-dex 2648.63 is the case heard: "…getradet," inhale | inhale "kann…".
+//! At most one breath at a join ([`naivepost::cut_breaths`]), on made sounds: speech is a 150 Hz voice with
+//! harmonics, a breath noise near 3 kHz 25 dB under it, an "s" noise near 5.5 kHz.
 
 use naivepost::cut_breaths::{one_breath, Recording, SR};
 
-/// A tiny deterministic noise source.
 struct Noise(u64);
 impl Noise {
     fn next(&mut self) -> f32 {

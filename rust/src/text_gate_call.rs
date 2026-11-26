@@ -1,9 +1,5 @@
-//! F1.6 S6's live judge: two frames of one recording shown to the decision model (Settings →
-//! Decision), which answers through `tool:judge_text` whether the text on screen changed between
-//! them. Modelled on [`crate::policy_call`] (the other ask that belongs to no job): the shipped
-//! `textgate` prompt through the settings read path, thinking off, one dial through
-//! [`crate::llm_retry_leg`], and every answer filed in the LLM cache under the two pictures' own
-//! bytes, so a rerun of Prepare asks nothing again.
+//! F1.6 S6's live judge: two frames shown to the decision model, which answers through `tool:judge_text` whether
+//! the text on screen changed; cached under the two pictures' bytes, so a rerun asks nothing again.
 
 use crate::exchanges::{Message, Part};
 use crate::layout::Tree;
@@ -14,10 +10,8 @@ use crate::settings::{self, Conf, Paths};
 use crate::text_gate::STEP;
 use crate::tools::Tool;
 
-/// A model call as the probe makes it: the request text and an optional token budget in, the reply out.
 type Ask<'a> = &'a dyn Fn(&str, Option<u64>) -> Result<String, String>;
 
-/// Did the text change between the frames at `a` and `b` seconds into `lane`'s file?
 pub fn judge(
     tree: &Tree,
     paths: &Paths,
@@ -118,7 +112,6 @@ fn messages(system: &str, user: &str, urls: &[String; 2]) -> Vec<Message> {
     ]
 }
 
-/// The `judge_text` call's arguments out of a reply, or what the model wrote instead.
 fn judge_args(model: &str, content_type: &str, body: &str) -> Result<String, String> {
     let reply =
         llm_request::reply_from(content_type, body).map_err(|why| format!("{STEP}: {why}"))?;
@@ -135,8 +128,7 @@ fn judge_args(model: &str, content_type: &str, body: &str) -> Result<String, Str
         })
 }
 
-/// The Decision row's Test (§03-shell §5): the gate's own request, prompt, tool and all, with the
-/// probe's red square as both FIRST and SECOND.
+/// The Decision row's Test (§03-shell §5): the gate's own request, with the probe's red square as both frames.
 pub fn probe(conf: &Conf, paths: Option<&Paths>, ask: Ask<'_>) -> Result<String, String> {
     let model = conf.decider();
     if model.is_empty() {
@@ -160,8 +152,7 @@ pub fn probe(conf: &Conf, paths: Option<&Paths>, ask: Ask<'_>) -> Result<String,
         ),
         crate::prompts::mode_of(STEP),
         Some(&crate::tools::text_gate_tools()),
-        // Not streamed: the dialog's leg hands back the body without its content type, so the reply
-        // is asked for as one JSON envelope.
+        // Not streamed: the dialog's leg drops the content type, so the reply comes as one JSON envelope.
         false,
     )?
     .to_string();
@@ -178,7 +169,7 @@ pub fn probe(conf: &Conf, paths: Option<&Paths>, ask: Ask<'_>) -> Result<String,
     ))
 }
 
-/// `judge_text`'s arguments: `{"changed": true|false, "what": "…"}`; a `changed` that is not a boolean is refused.
+/// A `changed` that is not a boolean is refused.
 pub fn changed_of(args: &str) -> Result<bool, String> {
     let value: serde_json::Value = serde_json::from_str(args)
         .map_err(|why| format!("judge_text arguments are not JSON ({why}): {args}"))?;

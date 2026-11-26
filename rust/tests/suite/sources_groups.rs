@@ -1,6 +1,5 @@
-//! §03-shell.md §4 (new) **groups**: a name typed beside "Add source files…" tags the files added at that
-//! press; the list draws a group under one header whose controls set every file of it, and files without a
-//! group stay flat.
+//! §03-shell §4 groups: a name typed beside "Add source files…" tags the files added at that press; the list
+//! draws a group under one header whose controls set every file of it.
 
 use crate::common;
 use adw::prelude::*;
@@ -117,7 +116,6 @@ fn sec_03_shell_4_groups_an_added_file_takes_the_group_of_the_press() {
         &sources::group_name("  day 2 "),
     );
     assert_eq!(project.sources[0].group, "day 2");
-    // Written only when set, and read back.
     let json = serde_json::to_string(&project).unwrap();
     assert!(json.contains("\"group\":\"day 2\""));
     let plain = serde_json::to_string(&Project {
@@ -251,7 +249,6 @@ fn check_the_list(app: &adw::Application) {
     let member: gtk::ListBoxRow = widget(&window, "source-row-2").unwrap();
     assert!(member.is_visible());
 
-    // The fold is the session's, so the project file carries it.
     let fold: gtk::Button = widget(&window, "group-fold-cam B").unwrap();
     fold.emit_clicked();
     assert_eq!(session.borrow().folded_groups, ["cam B"]);
@@ -259,7 +256,6 @@ fn check_the_list(app: &adw::Application) {
     fold.emit_clicked();
     assert!(session.borrow().folded_groups.is_empty());
 
-    // One button on the row; files and folder are its two picks.
     let menu: gtk::MenuButton = widget(&window, "add-sources-menu").unwrap();
     assert_eq!(menu.label().as_deref(), Some("Add sources\u{2026}"));
     let picks = menu.popover().and_then(|p| p.child()).unwrap();

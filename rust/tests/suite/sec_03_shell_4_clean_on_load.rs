@@ -1,21 +1,5 @@
-//! §03-shell.md §4 Sources list — the LOAD side of the cleaning rule.
-//!
-//! The rules themselves live in [`naivepost::sources::clean_on_load`] and are pinned by
-//! `tests/suite/sources_list.rs`. What that file could not pin is that the PROGRAM calls it: §4 says
-//! "a loaded project with two rows in one slot or footage on an audio file has the offending flag
-//! cleared on load", and the strip is one of the four moments §4 names for auto-filling slot 1 ("after
-//! … a load that stripped a bad tag"). Both doors that take a project on — `open_project::apply` behind
-//! the Open button, and `ui::launch::load_for_launch` at start — go through it now, so these tests
-//! drive those doors rather than the rule.
-//!
-//! Which clause each test pins:
-//!
-//! * "…has the offending flag cleared on load" + "Slot 1 auto-filled whenever unheld … after … a load
-//!   that stripped a bad tag" — `…_a_load_clears_a_duplicated_slot_and_fills_slot_1`.
-//! * "A loaded project … keeps whatever the user left in slot 1" (no strip, no report) —
-//!   `…_a_clean_load_keeps_what_the_user_left_in_slot_1`.
-//! * The same through the shell's own door and the launch's —
-//!   `…_the_open_button_clears_what_the_file_could_not_mean`.
+//! §03-shell §4 Sources list, the load side: both doors that take a project on (Open, launch) clear the
+//! contradictory flags and auto-fill slot 1 after a strip.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,12 +11,10 @@ use gtk4 as gtk;
 use naivepost::project::Project;
 use naivepost::{open_project, ui};
 
-/// The item's id, interpolated into every assertion message so a failure names the item.
 const ITEM: &str =
     "sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it";
 
-/// A real `.naivepost` folder whose `naivepost.json` lists `rows`, with a file on disk for each so the
-/// drop rule keeps every row and only the FLAGS are wrong. Written under the caller's own temp dir.
+/// A real `.naivepost` folder listing `rows`, each with a file on disk, so only the flags are wrong.
 fn dirty_folder(dir: &Path, rows: &[naivepost::project::Source]) -> PathBuf {
     let folder = dir.join("dirty.naivepost");
     fs::create_dir_all(folder.join("sources")).expect("sources folder");
@@ -48,8 +30,7 @@ fn dirty_folder(dir: &Path, rows: &[naivepost::project::Source]) -> PathBuf {
     folder
 }
 
-/// Two rows on voice 1 (allowed: a voice number is shared), a voice past the last one, and footage on an
-/// audio file: the last two are what §4 says a load must clear, spelled in a project file.
+/// Two rows on voice 1 (allowed), a voice past the last one, and footage on an audio file.
 fn contradictory_rows() -> Vec<naivepost::project::Source> {
     vec![
         row("project:sources/cam.wav", false, 1),
@@ -59,8 +40,7 @@ fn contradictory_rows() -> Vec<naivepost::project::Source> {
     ]
 }
 
-/// The other half of §4's sentence: a project that loads clean is not talked to, and whatever the user
-/// left in slot 1 stays there -- the auto-fill answers a STRIP, not every load.
+/// A clean load is not talked to and keeps what the user left in slot 1: the auto-fill answers a strip only.
 #[test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_a_clean_load_keeps_what_the_user_left_in_slot_1(
 ) {
@@ -91,8 +71,7 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     fs::remove_dir_all(&root).ok();
 }
 
-/// A load that drops a missing recording seats nobody in its place: voices are not exclusive, so there is
-/// no slot left empty to fill, and every other row keeps the voice the person gave it.
+/// A load that drops a missing recording seats nobody in its place; every other row keeps its voice.
 #[test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_a_load_that_dropped_a_voice_moves_nobody(
 ) {
@@ -133,12 +112,8 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     fs::remove_dir_all(&root).ok();
 }
 
-// --- the wire: the Open button's own body -------------------------------------
-
 static RAN_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Round the window once: the checks run inside one `#[gtk::test]` because GTK drives its single
-/// thread, which is how every widget round in this suite works.
 #[gtk::test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_the_open_button_clears_what_the_file_could_not_mean(
 ) {
@@ -153,10 +128,8 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     );
 }
 
-/// Press Open for real (the header-bar button, fired the way the toolkit fires it) to prove the wire is
-/// live, then hand the SAME folder to the body the chooser's callback calls (`ui::open_folder`) -- the
-/// desktop's sheet cannot be typed into headlessly, and every other Open check here reaches it the same
-/// way. The assertions land on the window's own session, the state a run snapshots.
+/// Press the real Open button, then hand the same folder to the chooser's callback (`ui::open_folder`): the
+/// desktop's sheet cannot be typed into headlessly.
 fn open_through_the_open_button(app: &adw::Application) {
     let root = common::temp_dir_created("clean-open");
     let folder = dirty_folder(&root, &contradictory_rows());
@@ -164,7 +137,6 @@ fn open_through_the_open_button(app: &adw::Application) {
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
-    // The button exists and is wired: pressing it puts up the folder chooser the answer comes from.
     ui::open_button(&window)
         .expect("the header bar has an Open button")
         .emit_clicked();
@@ -182,10 +154,9 @@ fn open_through_the_open_button(app: &adw::Application) {
         opened,
         "{ITEM}: opening a hand-edited project still succeeds"
     );
-    // F0.9 S4 builds the window again on the opened folder: its session is the one the open filled.
+    // F0.9 S4 builds the window again on the opened folder, so its session is the one the open filled.
     let session = ui::session_handle();
 
-    // The live session -- what ▶ freezes as the run's snapshot -- holds the CLEANED rows.
     let held = session.borrow();
     assert_eq!(
         held.sources.len(),
@@ -205,8 +176,7 @@ fn open_through_the_open_button(app: &adw::Application) {
         "{ITEM}: footage survived on an audio file"
     );
     drop(held);
-    // And the shell said what it changed: the strip lines went to the log the open writes.
-    let log = ui::window::logs_for_test();
+    let log = ui::window_logs();
     assert!(
         log.iter()
             .any(|line| line.contains("voice 9 is past the last one -- voice 1")),

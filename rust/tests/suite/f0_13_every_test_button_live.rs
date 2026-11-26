@@ -1,84 +1,15 @@
-//! F0.13 (spec/03-shell.md §5), the Test buttons the inventory found never pressed through the LIVE provider:
-//! Decision, firefox, TTS, ASR, diarization, separation and the aligner, each clicked on its real button with
-//! [`naivepost::settings_probe::live_provider`] (the one a real session runs on) against loopback fakes; Test All
-//! with that same provider, every row answering; and each section's ⓘ opening its explanation.
+//! F0.13 (§03-shell §5): every Test button pressed through the live provider against loopback fakes, Test All
+//! with the same provider, and each section's ⓘ.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::common;
+use crate::common::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::{settings_probe, ui};
 
-/// A loopback server answering each path from a table (404 off it), on its own port.
-fn serve(routes: Vec<(&'static str, String)>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let routes = routes.clone();
-            std::thread::spawn(move || answer(stream, &routes));
-        }
-    });
-    format!("http://127.0.0.1:{port}")
-}
-
-fn answer(stream: TcpStream, routes: &[(&'static str, String)]) {
-    let Ok(peer) = stream.try_clone() else { return };
-    let mut reader = BufReader::new(peer);
-    let mut first = String::new();
-    if reader.read_line(&mut first).is_err() {
-        return;
-    }
-    let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-            break;
-        }
-        if let Some((name, value)) = line.trim_end().split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut body = vec![0u8; length];
-    let _ = reader.read_exact(&mut body);
-    let (status, reply) = routes
-        .iter()
-        .find(|(known, _)| *known == path)
-        .map(|(_, reply)| (200, reply.clone()))
-        .unwrap_or((404, r#"{"error":"no such route"}"#.to_string()));
-    let mut writer = stream;
-    let _ = writer.write_all(
-        format!(
-            "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
-            reply.len()
-        )
-        .as_bytes(),
-    );
-}
-
-/// The widget named `name` under `root`.
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
-
-/// Type into a row's box, press its Test, wait for the verdict; answer the badge's mark and tooltip.
 fn test_row(window: &adw::ApplicationWindow, key: &str, typed: &str) -> (String, String) {
     ui::entry(window, key)
         .unwrap_or_else(|| panic!("the {key} row has its box"))
@@ -102,20 +33,20 @@ fn test_row(window: &adw::ApplicationWindow, key: &str, typed: &str) -> (String,
 fn f0_13_every_test_button_answers_through_the_live_provider() {
     static RAN: AtomicBool = AtomicBool::new(false);
     common::pin_private_cwd();
-    // The two servers the rows dial: the LLM answers the text gate's question through judge_text; audio.cpp is
-    // healthy and serves one model per task, the aligner among them.
+    // The LLM answers the text gate's question; audio.cpp serves one model per task, the aligner among them.
     let judged = serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": [ {
         "id": "c1", "type": "function", "function": {
             "name": "judge_text", "arguments": "{\"changed\": false, \"what\": \"a red square\"}" } } ] } } ] })
     .to_string();
-    let llm = serve(vec![("/v1/chat/completions", judged)]);
-    let audio = serve(vec![
-        ("/health", r#"{"status":"ok"}"#.to_string()),
+    let llm = common::Fake::routes(&[("/v1/chat/completions", &judged)]).url();
+    let audio = common::Fake::routes(&[
+        ("/health", r#"{"status":"ok"}"#),
         (
             "/v1/models",
-            r#"{"data":[{"id":"index-tts2","family":"index_tts2","task":"clon"},{"id":"qwen3-asr","family":"nemotron","task":"asr"},{"id":"sortformer-diar","family":"sortformer","task":"diar"},{"id":"bs-roformer","family":"roformer","task":"sep"},{"id":"qwen3-aligner","family":"qwen3","task":"align"}]}"#.to_string(),
+            r#"{"data":[{"id":"index-tts2","family":"index_tts2","task":"clon"},{"id":"qwen3-asr","family":"nemotron","task":"asr"},{"id":"sortformer-diar","family":"sortformer","task":"diar"},{"id":"bs-roformer","family":"roformer","task":"sep"},{"id":"qwen3-aligner","family":"qwen3","task":"align"}]}"#,
         ),
-    ]);
+    ])
+    .url();
     let paths = naivepost::settings::from_environment().expect("a settings folder");
     let mut conf = naivepost::settings::Conf::default();
     conf.model = "probe-model".to_string();
@@ -130,7 +61,6 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
         ui::open_settings(&window, settings_probe::live_provider());
         assert!(ui::dialog_open(&window), "the dialog is open");
 
-        // Each row through its own button.
         let (mark, said) = test_row(&window, "decision", "clef");
         assert_eq!(mark, "\u{2713}", "Decision: {said}");
         assert!(
@@ -200,7 +130,6 @@ fn f0_13_every_test_button_answers_through_the_live_provider() {
             );
         }
 
-        // Each section's ⓘ opens its explanation.
         let dialog = gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|widget| widget.downcast::<gtk::Window>().ok())

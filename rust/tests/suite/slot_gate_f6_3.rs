@@ -1,16 +1,6 @@
-//! F6.3 §4's gate, seen through the doors the program actually dials.
-//!
-//! The item's rules are about a WAIT, so every check here holds a real request on a real socket until it
-//! chooses to let it go, and asks a SECOND one in the middle: the waiting line, the ⏹ that ends a wait, the
-//! wait's number in `requests.tsv`, and one request at a time per SERVER (02 §1). Nothing here drives
-//! `llm_liveness::Gate` directly — `tests/suite/llm_liveness_f6_3.rs` already pins those rules on the pure gate;
-//! these prove the wiring (`slot_gate::hold` from `llm_retry_leg`/`audio_task`, and the TTS and image doors).
-//!
-//! Process-wide on purpose, so each test has its own loopback port: the gate registry is one app's set of
-//! servers, and cargo runs these as threads of one binary.
+//! F6.3 §4's gate through the doors the program dials: a real request held on a real socket while a second is
+//! asked — the waiting line, ⏹ ending a wait, the wait in `requests.tsv`. Each test has its own loopback port.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,20 +14,15 @@ use naivepost::ui;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-/// A scenario: its own temp settings folder (pointing the audio and image boxes at one fake server) and its
-/// own session folder, so `requests.tsv` has one writer.
+/// Its own settings folder (audio and image boxes at one fake) and session folder, so `requests.tsv` has one writer.
 struct Scene {
     paths: Paths,
     project: PathBuf,
     root: PathBuf,
 }
 
-/// A scenario whose settings are the process's own. `cwd` and the two `XDG_*` variables are process-wide and
-/// every door re-reads them from there, so a scenario must be PINNED — merely holding one would have its conf
-/// ignored and its dials would resolve the built-in loopback defaults.
-///
-/// The pin lasts until the scenario is dropped, which every test does with `let _pin = ...pin();` at the top:
-/// a scenario's dials log after they return, and the wait must be observable while they run.
+/// `cwd` and `XDG_*` are process-wide and every door re-reads them, so a scenario must be pinned, until dropped:
+/// its dials log after they return.
 struct SceneGuard {
     scene: Scene,
     _pin: Pin,
@@ -52,9 +37,7 @@ impl std::ops::Deref for SceneGuard {
 
 static SCENARIO: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
 
-/// The process-wide scenario pin, held by name so its owner is visible at the `let` rather than as a guard
-/// whose only job is to exist until dropped (a pinned scenario's dials finish on their own threads, after the
-/// pin was taken, which is why the pin cannot simply be released at the end of `pin`).
+/// Held by name so its owner is visible at the `let`; a pinned scenario's dials finish on their own threads.
 struct Pin {
     _held: std::sync::MutexGuard<'static, ()>,
 }
@@ -64,7 +47,7 @@ impl Scene {
         Self::new_with_sd(label, url, url)
     }
 
-    /// The same scenario with the DRAW box pointed somewhere of its own (two models, one machine).
+    /// The draw box pointed somewhere of its own (two models, one machine).
     fn new_with_sd(label: &str, url: &str, sd_url: &str) -> Scene {
         let root = std::env::temp_dir().join(format!(
             "np-f63gate-{label}-{}-{}",
@@ -91,19 +74,15 @@ impl Scene {
         }
     }
 
-    /// Point the process at this scenario's settings, and keep the process-wide pin for as long as it lives.
     fn pin(self) -> SceneGuard {
         let guard = SCENARIO
             .get_or_init(|| Mutex::new(()))
             .lock()
-            // A scenario that failed mid-run is over; its lock is still ours to hand on. Panicking here would
-            // turn the first failure into five and hide which rule actually broke.
+            // A failed scenario's lock is still ours to hand on; panicking would turn one failure into five.
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::env::set_current_dir(&self.root).expect("cwd pinned to the scenario root");
         unsafe {
-            // `settings::from_environment()` appends `naivepost` to these, so the pin names the PARENT of
-            // `Scene::paths`' folders: pointing them at `cfg/naivepost` would make every door that resolves its
-            // own paths read `cfg/naivepost/naivepost/llm.conf`, miss, and fall back to the shipped defaults.
+            // `from_environment()` appends `naivepost`, so the pin names the parent of `Scene::paths`' folders.
             std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
             std::env::set_var("XDG_DATA_HOME", self.root.join("data"));
         }
@@ -118,25 +97,17 @@ impl Scene {
     }
 }
 
-/// Clear the server overrides once, so each scenario's own conf box is what every door resolves (an
-/// inherited `SD_SERVER` would outrank the conf and point a draw at a port nothing serves).
+/// An inherited `SD_SERVER` would outrank the conf and point a draw at a port nothing serves.
 fn pin_env() {
     std::env::remove_var("NAIVEPOST_TTS_URL");
-    // Cleared rather than removed: an exported value outranks the conf by §1's precedence, and `""` is what
-    // every other draw test writes so a stray dev value cannot answer instead of the fake (§1).
+    // Cleared rather than removed: an exported value outranks the conf by §1's precedence.
     std::env::set_var("AUDIOCPP_SERVER", "");
     std::env::set_var("SD_SERVER", "");
-    // The image door resolves its server from XDG_CONFIG_HOME, exactly like the audio doors; HOME is cleared
-    // of any inherited value too so nothing outside the scenario can outrank the conf it just wrote (§1).
+    // HOME too, so nothing outside the scenario outranks the conf it wrote (§1).
     std::env::set_var("HOME", std::env::temp_dir());
 }
 
-/// A fake server that reads each request and then says NOTHING until the test releases it — the state a
-/// busy model is in, and the only state a wait can be tested against.
-///
-/// Releases are PER REQUEST, not one global flag: a scenario holds one call, lets a second through while
-/// the first is still on the wire, and must be able to free them in any order — which is also the order the
-/// gate hands slots back in.
+/// Reads each request and answers nothing until released, one release per request, in any order.
 struct Held {
     permits: Arc<Mutex<usize>>,
     arrived: Arc<std::sync::atomic::AtomicBool>,
@@ -144,14 +115,11 @@ struct Held {
 }
 
 impl Held {
-    /// Let ONE held request answer. Each call to [`held_server`] admits one more, so a test releases as many
-    /// dials as it started.
     fn release(&self) {
         let mut permits = self.permits.lock().expect("the permit count");
         *permits += 1;
     }
-    /// Block until the NEXT request lands, marking the queue's depth on the way in so a waiter — which never
-    /// reaches the socket at all — is visible as "one dial queued, none arrived" rather than as a silence.
+    /// Marks the queue's depth on the way in, so a waiter (which never reaches the socket) is visible.
     fn wait_arrived(&self, arrived: &mut bool) {
         *arrived = false;
         self.queue.fetch_add(1, Ordering::SeqCst);
@@ -170,8 +138,7 @@ impl Drop for Held {
     }
 }
 
-/// How many requests the fake has been handed and not yet answered: the number a test compares with the slot
-/// count to tell "its second dial is parked in the gate" from "its second dial reached the wire".
+/// Requests handed and not yet answered: tells a dial parked in the gate from one on the wire.
 #[derive(Default, Clone)]
 struct Tally {
     live: Arc<std::sync::atomic::AtomicUsize>,
@@ -183,61 +150,39 @@ impl Tally {
     }
 }
 
-/// Start the held fake. `answer` is what each released request gets, chosen by path so one server can serve
-/// the ASR task, the speech POST and the draw submit at once.
+/// `answer` is chosen by path, so one server serves the ASR task, the speech POST and the draw submit.
 fn held_server(answer: fn(&str) -> (String, Vec<u8>)) -> (String, Held, Tally) {
     let tally = Tally::default();
     let live = tally.live.clone();
-    let done = tally.live.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let port = listener.local_addr().expect("a local address").port();
     let outstanding = Arc::new(Mutex::new(0usize));
     let permits = outstanding.clone();
     let arrived = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let noted = arrived.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let permits = permits.clone();
-            let noted = noted.clone();
-            let live = live.clone();
-            let done = done.clone();
-            std::thread::spawn(move || {
-                let path = drain(&stream);
-                noted.store(true, Ordering::SeqCst);
-                // This request is now ON THE WIRE and unanswered: the count a test reads to see how many of
-                // its dials the server actually got.
-                live.fetch_add(1, Ordering::SeqCst);
-                let deadline = Instant::now() + Duration::from_secs(30);
-                loop {
-                    let mut open = permits.lock().expect("the permit count");
-                    if *open > 0 {
-                        *open -= 1;
-                        drop(open);
-                        break;
-                    }
-                    drop(open);
-                    if Instant::now() > deadline {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                let (content_type, body) = answer(&path);
-                let framed = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let mut stream = stream;
-                let _ = stream.write_all(framed.as_bytes());
-                let _ = stream.write_all(&body);
-                let _ = stream.flush();
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-                done.fetch_sub(1, Ordering::SeqCst);
-            });
+    let fake = crate::common::Fake::raw(move |seen, stream| {
+        noted.store(true, Ordering::SeqCst);
+        live.fetch_add(1, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut open = permits.lock().expect("the permit count");
+            if *open > 0 {
+                *open -= 1;
+                break;
+            }
+            drop(open);
+            if Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
+        let (content_type, body) = answer(&seen.path);
+        crate::common::fake::write_reply(
+            stream,
+            &crate::common::Reply::ok(body).typed(&content_type),
+        );
+        live.fetch_sub(1, Ordering::SeqCst);
     });
     (
-        format!("http://127.0.0.1:{port}"),
+        fake.url(),
         Held {
             permits: outstanding,
             arrived,
@@ -247,7 +192,6 @@ fn held_server(answer: fn(&str) -> (String, Vec<u8>)) -> (String, Held, Tally) {
     )
 }
 
-/// The ASR-shaped answer, for the audio door.
 fn asr_answer(_path: &str) -> (String, Vec<u8>) {
     (
         "application/json".to_string(),
@@ -255,49 +199,13 @@ fn asr_answer(_path: &str) -> (String, Vec<u8>) {
     )
 }
 
-/// Read one request far enough that the client is not left waiting to finish writing, and hand back its path.
-fn drain(stream: &TcpStream) -> String {
-    let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-    let mut request_line = String::new();
-    let _ = reader.read_line(&mut request_line);
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("/")
-        .to_string();
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    path
-}
-
-/// Poll `check` until it holds, failing loudly rather than hanging the suite when it never does.
 fn wait_until(check: impl Fn() -> bool, why: &str) {
     assert!(wait_for(Duration::from_secs(15), check), "timed out: {why}");
 }
 
-/// How long a dial waits for its own turn in the gate before a test stops calling it "parked". Deliberately
-/// much shorter than [`wait_until`]'s budget: this number judges a waiter, that one judges a hand-off.
+/// Much shorter than [`wait_until`]'s budget: this judges a waiter, that one a hand-off.
 const PARKED_MS: u64 = 3000;
 
-/// Wait until `check` holds or `budget` runs out, reporting which happened instead of asserting.
 fn wait_for(budget: Duration, check: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + budget;
     while !check() {
@@ -309,28 +217,23 @@ fn wait_for(budget: Duration, check: impl Fn() -> bool) -> bool {
     true
 }
 
-/// A dial whose slot has not come round yet: still running after [`PARKED_MS`]. Every dial in this file
-/// answers within 100 ms of reaching the fake, so a thread alive that long is parked in the gate, not on the
-/// socket — the only honest meaning of "it is waiting", and something a plain sleep-then-`is_finished` cannot
-/// say (the OS thread may not even have been scheduled yet, and GTK's main loop runs no ticks here).
+/// Every dial here answers within 100 ms of reaching the fake, so a thread alive after [`PARKED_MS`] is parked in
+/// the gate; a plain sleep-then-`is_finished` cannot say that.
 fn parked(handle: &std::thread::JoinHandle<impl Send>) -> bool {
     wait_for(Duration::from_millis(PARKED_MS), || handle.is_finished())
 }
 
-/// A dial that got its slot and reached the fake: the only event that proves it is NOT parked in the gate.
 fn on_the_wire(held: &Held) -> bool {
     let mut landed = false;
     held.wait_arrived(&mut landed);
     landed
 }
 
-/// A dial that has had [`PARKED_MS`] and is still running: parked in the gate. `why` is the test's own words,
-/// echoed into the failure so a hung thread reads as the rule it broke.
+/// `why` is echoed into the failure, so a hung thread reads as the rule it broke.
 fn still_parked(handle: &std::thread::JoinHandle<impl Send>, why: &str) {
     assert!(!parked(handle), "{why}");
 }
 
-/// One dial of the real audio door (ASR task), against the conf's box.
 fn dial_asr(scene: &Scene, step: &str, model: &str) -> Result<String, String> {
     let audio = ServerPath::from_upload("/uploads/c00.wav").expect("absolute");
     audio_task::dial(
@@ -346,24 +249,17 @@ fn dial_asr(scene: &Scene, step: &str, model: &str) -> Result<String, String> {
     )
 }
 
-/// The log lines a worker thread wrote since `from`.
-///
-/// The sink is THREAD-LOCAL (`ui::window_logs` reads this thread's list), so a dial that ran on another
-/// thread logged into a list this one cannot see. Every check here therefore keeps the log by hand: the
-/// worker copies its own lines after its dial returns and hands them back with the result. Same state the
-/// program writes, read through the same door — the thread-local sink is the app's own, not a test's copy.
+/// The sink is thread-local, so a worker copies its own lines after its dial returns and hands them back.
 fn take_logs(from: usize) -> Vec<String> {
     ui::window_logs()[from..].to_vec()
 }
 
-/// A dial's outcome plus the log lines it wrote, as one hand-back across the thread boundary.
 struct Dial {
     ok: bool,
     err: Option<String>,
     logs: Vec<String>,
 }
 
-/// Start a dial on its own thread, reporting its outcome and its log lines when it returns.
 fn dial_thread(
     paths: Paths,
     project: PathBuf,
@@ -387,7 +283,6 @@ fn dial_thread(
     })
 }
 
-/// The audio door on a thread that can log on its own thread — the shape every check below uses.
 fn dial_async(
     scene: &Scene,
     step: &'static str,
@@ -402,7 +297,6 @@ fn dial_async(
     )
 }
 
-/// §4's waiting line, said ONCE for a queueing spell, and the second request goes through on the release.
 #[test]
 fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds() {
     pin_env();
@@ -418,10 +312,7 @@ fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds()
     let busy = holders[0].clone();
 
     let second = dial_async(scene, "Marking", model);
-    // The wait has to be VISIBLE: §4's sentence, in §4's words, naming the holder that has the slot. The
-    // line is this thread's own to read, so it is pulled from the dial's hand-back once it returns. The
-    // waiter never reaches the socket, so the only proof it is queued is that it is still alive after
-    // PARKED_MS while the fake saw nothing new.
+    // The waiter never reaches the socket: still alive after PARKED_MS with the fake seeing nothing new.
     still_parked(
         &second,
         "the second request waits rather than going out: the voice has ONE slot",
@@ -434,16 +325,14 @@ fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds()
     );
 
     held.release();
-    // One held request per release: the FIRST dial answers and gives its slot back, then the waiter's turn
-    // arrives and the server answers it from its own allowance. Releasing twice up front would answer both
-    // at once and prove nothing about the hand-off.
+    // One release per request: releasing twice up front would answer both and prove nothing about the hand-off.
     let first_done = first.join().expect("first ends");
     assert!(
         first_done.ok,
         "the first dial succeeded: {:?}",
         first_done.err
     );
-    // The waiter is admitted only now, so its request reaches the fake only now: it needs its own release.
+    // The waiter is admitted only now, so it needs its own release.
     held.release();
     wait_until(
         || second.is_finished(),
@@ -463,8 +352,7 @@ fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds()
         1,
         "the line is said ONCE per queueing spell, not per poll: {said:?}"
     );
-    // §4's line names the STEP, the server it waits for and the holder, each as the step calls itself: the per-ask
-    // `#N` `slot_gate::hold` keys the queue with is the queue's, not the person's (2026-11-21).
+    // The per-ask `#N` `slot_gate::hold` keys the queue with is the queue's, not the person's.
     let busy = busy.split('#').next().unwrap_or(&busy).to_string();
     assert!(
         said[0].starts_with(">>> Marking:")
@@ -479,7 +367,6 @@ fn f6_3_s2_a_waiting_step_says_the_line_once_and_first_come_first_served_holds()
     );
 }
 
-/// ⏹ ends a wait, and a step that quits leaves no place in the queue behind.
 #[test]
 fn f6_3_s2_the_wait_is_cancellable_by_stop() {
     pin_env();
@@ -494,8 +381,7 @@ fn f6_3_s2_the_wait_is_cancellable_by_stop() {
         "the first dial is on the wire with the only slot"
     );
     let queued = dial_async(scene, "Marking", model);
-    // Let the second ask join the queue before pulling the stop, so this is a cancelled WAIT and not a
-    // dial that never asked: `parked` spends PARKED_MS proving the thread is alive and the wire is quiet.
+    // Queued before the stop, so this is a cancelled wait and not a dial that never asked.
     still_parked(&queued, "the second ask was queued before the stop came");
     naivepost::cancel_leg::cancel_now();
     wait_until(|| queued.is_finished(), "⏹ ended the wait");
@@ -518,8 +404,7 @@ fn f6_3_s2_the_wait_is_cancellable_by_stop() {
     );
 }
 
-/// §4's queue sentence for a step that waited behind ANOTHER step's call, and the prototype's silence when
-/// a step waits behind its own earlier one.
+/// The holder is another step: the sentence names it.
 #[test]
 fn f6_3_s4_a_queued_step_names_the_step_it_waited_behind() {
     pin_env();
@@ -527,12 +412,10 @@ fn f6_3_s4_a_queued_step_names_the_step_it_waited_behind() {
     let _pin = Scene::new("names", &url).pin();
     let scene = &_pin;
 
-    // (a) behind ANOTHER step: the sentence, naming that step.
     let model_a = "f63-names-other";
     let first = dial_async(scene, "Prepare", model_a);
     assert!(on_the_wire(&held), "the first dial holds the slot");
     let second = dial_async(scene, "Marking", model_a);
-    // Only ONE request has reached the wire so far: the waiter is parked in the gate, not on the socket.
     still_parked(&second, "the waiter never reached the server");
     assert_eq!(
         tally.here(),
@@ -551,16 +434,14 @@ fn f6_3_s4_a_queued_step_names_the_step_it_waited_behind() {
         second_done
             .logs
             .iter()
-            // §4's line names the step it queued behind; the holder carries the gate's ask `#N`.
+            // The holder carries the gate's ask `#N`.
             .any(|line| line.contains(">>> Marking") && line.contains("busy with Prepare")),
         "§4's prototype line names the step it queued behind: {:?}",
         second_done.logs
     );
 }
 
-/// The other half of §4's queue sentence: a step that waits behind its OWN earlier call says nothing.
-/// Its own `#[test]` because a scenario pins the process-wide cwd and `XDG_*` for as long as it lives — two
-/// scenarios cannot be pinned at once, so each gets its own test rather than a second pin mid-body.
+/// Its own test: two scenarios cannot be pinned at once.
 #[test]
 fn f6_3_s4_a_step_behind_its_own_earlier_call_waits_silently() {
     pin_env();
@@ -578,10 +459,7 @@ fn f6_3_s4_a_step_behind_its_own_earlier_call_waits_silently() {
     wait_until(|| two.is_finished(), "the second of the pair went in");
     let two_done = two.join().expect("two done");
     assert!(two_done.ok);
-    // A step queued behind its OWN earlier call waits silently: §4's line names ANOTHER step's slot, and
-    // "publish waited for publish" says nothing the two requests in flight do not already say. The holder
-    // named in brackets is therefore this step's own ask — proof of what it queued behind — while the
-    // sentence around it stays unwritten.
+    // §4's line names another step's slot; the holder in brackets is this step's own ask.
     assert!(
         two_done
             .logs
@@ -592,7 +470,7 @@ fn f6_3_s4_a_step_behind_its_own_earlier_call_waits_silently() {
     );
 }
 
-/// The wait is a number, in the column §10 gives it.
+/// The column §10 gives it.
 #[test]
 fn f6_3_s2_a_slot_wait_lands_in_the_requests_row() {
     pin_env();

@@ -1,9 +1,6 @@
-// F3.13 Audio shift by hand — the wire: ⇆ Audio shift in the ✚ Effect menu takes its camera from the chosen scene,
-// the stepper's − and + and a typed value land at once, on ONE effect carrying that scene's camera (no Apply: the
-// first step creates it, every later answer rewrites it, 2026-11-19). With no
-// scene to take a camera from the press is refused and no form opens.
-//
-// One application, one `connect_activate`, exactly one `#[test]`: these checks mutate process-shared GTK state.
+//! F3.13 Audio shift by hand through the widgets: ⇆ takes its camera from the chosen scene, and every stepper answer
+//! lands at once on one effect. One `#[test]`: the checks share process-wide GTK state.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
@@ -55,7 +52,7 @@ fn shifts() -> Vec<naivepost::cut::Fx> {
 }
 
 fn round(app: &adw::Application) {
-    // --- the scene under the line gives the camera; every step of the stepper lands ----------------------------
+    // The scene under the line gives the camera; every step of the stepper lands.
     {
         let window = cut_page(app, &two_cameras());
         ui::note_place(true);
@@ -72,7 +69,7 @@ fn round(app: &adw::Application) {
             Some(shift::form_title(1).as_str())
         );
         assert!(shifts().is_empty(), "a press records nothing");
-        // §A: the form INSTEAD of the readings, under the pinned heading, as every effect form opens.
+        // §A: the form instead of the readings, under the pinned heading.
         assert!(
             !widget(&window, "cut-form").is_visible(),
             "the readings make room for the form"
@@ -81,7 +78,6 @@ fn round(app: &adw::Application) {
             widget(&window, "cut-form-heading").is_visible(),
             "the heading is pinned"
         );
-        // One choice of three in ONE linked row, From here on by default, the start on the scene under the line.
         let row = widget(&window, "audioshift-reach")
             .downcast::<gtk::Box>()
             .expect("the reach is one row");
@@ -122,7 +118,6 @@ fn round(app: &adw::Application) {
             ]
         );
         assert_eq!(entry(&window, "audioshift-field-start").text(), "00:15.0");
-        // In the top-right form column, where every other effect's form opens, not under the tracks.
         let holder = widget(
             &window,
             &format!("audioshift-form-{}", naivepost::shell::Page::Cut.label()),
@@ -156,7 +151,6 @@ fn round(app: &adw::Application) {
             "0.1s",
             "90 ms up is 100 ms"
         );
-        // That scene only.
         widget(&window, "audioshift-reach-scene")
             .downcast::<gtk::ToggleButton>()
             .expect("a toggle")
@@ -169,8 +163,7 @@ fn round(app: &adw::Application) {
         assert_eq!(placed[0].reach, shift::REACH_SCENE);
         assert_eq!(placed[0].t, 15.0, "the marker at the line");
         assert_eq!(status_text(&window), shift::placed_status(&placed[0]));
-        // The form's one refusal: This scene with a start that no scene of camera 2 lies at or after. Refused inside the
-        // form, nothing written, the form open; a good start takes it away.
+        // The form's one refusal: This scene with a start no scene of camera 2 lies at or after.
         let start = entry(&window, "audioshift-field-start");
         start.set_text("00:25.0");
         common::wait_until("the refused start shows in the form", || {
@@ -183,7 +176,7 @@ fn round(app: &adw::Application) {
             ui::cut_form_live::refusal_shown(&window, "audioshift").is_none()
         });
         assert_eq!(shifts(), placed, "and lands the same shift");
-        // What moves (2026-11-20): the picture, lit from the start; the sound is the other choice, and back again.
+        // What moves: the picture by default; the sound is the other choice.
         let toggle = |name: &str| {
             widget(&window, name)
                 .downcast::<gtk::ToggleButton>()
@@ -225,8 +218,7 @@ fn round(app: &adw::Application) {
             widget(&window, "cut-form").is_visible(),
             "and the readings come back"
         );
-        // On the band's effects lane the shift is a round badge at its point, like the lens and speaker badges: the
-        // pointer turns to the hand over it, and a real click on the band there opens its form.
+        // On the band the shift is a round badge; a real click there opens its form.
         naivepost::ui::cut_view::repaint_page(&window);
         settle();
         let badge = naivepost::ui::cut_band_marks::placed_on()
@@ -250,7 +242,7 @@ fn round(app: &adw::Application) {
             "under its pinned heading"
         );
 
-        // §2 Badges: real motion over the badge rings it and names it in a tooltip; motion off it and leaving clear both.
+        // §2 Badges: motion over the badge rings it and names it in a tooltip; motion off it clears both.
         use naivepost::ui::cut_band_marks::{self as marks, Mark};
         let motion = ui::band_motion_for_test().expect("the band follows the pointer");
         let band = widget(&window, "track-band");
@@ -326,7 +318,6 @@ fn round(app: &adw::Application) {
         ui::press_undo(&window);
         settle();
         assert_eq!(shifts(), placed, "↶ restores it");
-        // A right-click off any badge removes nothing.
         right.emit_by_name::<()>("pressed", &[&1i32, &(badge.x + 200.0), &badge.y]);
         settle();
         assert_eq!(shifts(), placed, "a right-click elsewhere takes nothing");
@@ -334,7 +325,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- a marked stretch beats the line ---------------------------------------------------------------------------
+    // A marked stretch beats the line.
     {
         let window = cut_page(app, &two_cameras());
         ui::note_place(true);
@@ -359,9 +350,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- 0 ends the shift before it (2026-11-20) -------------------------------------------------------------------
-    // The person: "I want to set a new time, and cancel the other one, so 0 is valid here." A +1 s shift on camera 2
-    // from 10 s; a new one at 15 s, its 0 answered with Enter: placed, and camera 2 plays as filmed from 15 s on.
+    // 0 ends the shift before it: a +1 s shift on camera 2 from 10 s, then a 0 at 15 s answered with Enter.
     {
         let mut cut = two_cameras();
         cut.fx.push(naivepost::cut::Fx {
@@ -408,10 +397,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- one camera each, shown on its own row (2026-11-20) -------------------------------------------------------
-    // The person: "I want also to be able to apply the audio shift to the lower lane, it only goes to the first lane.
-    // Or is it applied to both?" Every shift was drawn on the effects lane over both cameras, so one on the lower
-    // camera looked like the upper one's, and the camera was only ever the shown scene's.
+    // One camera each, shown on its own row.
     {
         let mut cut = two_cameras();
         for (t, cam) in [(2.0, 0), (12.0, 1)] {
@@ -426,7 +412,6 @@ fn round(app: &adw::Application) {
             });
         }
         let window = cut_page(app, &cut);
-        // Two cameras filming the same seconds: two rows on the band.
         ui::set_session_recordings(&[
             naivepost::timeline::Recording {
                 base: "cam-a".into(),
@@ -510,7 +495,7 @@ fn round(app: &adw::Application) {
         window.close();
     }
 
-    // --- no scene to take a camera from: refused, no form ---------------------------------------------------------
+    // No scene to take a camera from: refused, no form.
     {
         let window = cut_page(app, &two_cameras());
         ui::note_place(true);

@@ -1,6 +1,5 @@
-//! spec/03-shell.md F0.3 S3 inside spec/04-prepare.md F1.14: ⏹ is felt inside the sound matching, which on
-//! an hour of recording is seconds of arithmetic with no subprocess for the press to kill. A file of its own:
-//! the stop switch is process-wide, and the measuring tests beside it must not see it pressed.
+//! F0.3 S3 inside F1.14: ⏹ is felt inside the sound matching, which has no subprocess for the press to kill.
+//! A file of its own: the stop switch is process-wide, and the measuring tests must not see it pressed.
 
 use naivepost::cancel_leg;
 use naivepost::sync_sound::{self, RATE};

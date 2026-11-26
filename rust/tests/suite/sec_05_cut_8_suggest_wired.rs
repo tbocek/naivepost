@@ -1,12 +1,5 @@
-//! §05-cut#8 bullet 3 — the Suggest call's own lines, through the WIRE.
-//!
-//! [`crate::cut_suggest`] words every one of these rules and [`crate::ui::cut_suggest_model_run`] now runs
-//! them, but codehalter's check was that no §8 line could actually be produced: the thinking retry, the
-//! withdrawn web tools, the drop count, the worst-first answer with its past-the-end conversion, and the
-//! progress a streamed reply allows were all rules with no caller. This file drives `run_model` with scripted
-//! answers (no socket, the `tests/suite/f2_14_model_mode.rs` arrangement); the sibling
-//! `tests/suite/sec_05_cut_8_suggest_press_wired.rs` drives the real ▶ over a loopback fake server, because the
-//! logic test proves the rule and only the click proves the wire.
+//! §05-cut §8 bullet 3, the Suggest call's own lines: `run_model` driven with scripted answers (no socket); the
+//! sibling `_press_wired` file drives the real ▶ over a loopback fake server.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -46,11 +39,8 @@ impl Scenario {
             std::fs::create_dir_all(paths.prompts_dir()).expect("prompts folder");
             std::fs::write(paths.prompt_file(key), shipped).expect("write the wording");
         }
-        // Words for cam0 and cam1, each written in the seconds of ITS OWN TAPE (§04 F1.9: a recording's
-        // `words.json` holds file-local times), INSIDE the span that camera films — 0-20 and 30-50. `runs_of`
-        // moves them onto the session clock and trims the run to them, and `suggest::apply` then cuts any scene
-        // back to what was spoken, so words outside their own recording would silently shrink every landed
-        // scene to nothing.
+        // Words in each tape's own seconds (§04 F1.9), inside the span that camera films; `runs_of` moves them onto
+        // the session clock, and words outside their recording would shrink every landed scene to nothing.
         for source in ["cam0", "cam1"] {
             let words: Vec<naivepost::requests::Word> = [2.0_f64, 9.0, 16.0]
                 .iter()
@@ -88,7 +78,6 @@ impl Drop for Scenario {
     }
 }
 
-/// One tool call as the loop sees it.
 fn add(start: f64, end: f64) -> naivepost::exchanges::ToolCall {
     common::call(
         "add_segment",
@@ -96,8 +85,7 @@ fn add(start: f64, end: f64) -> naivepost::exchanges::ToolCall {
     )
 }
 
-/// The camera rows a two-camera cut shows, spelled the way every passing brief spells them (§A's 1-based
-/// camera number). The cut pass reads them the same way at its own door.
+/// The camera rows a two-camera cut shows, with §A's 1-based camera number as every brief spells them.
 fn camera_rows(cut: &Cut) -> Vec<String> {
     let mut rows: Vec<String> = cut
         .segs
@@ -110,9 +98,8 @@ fn camera_rows(cut: &Cut) -> Vec<String> {
     rows
 }
 
-/// §9's last paragraph, on the WIRE: a cut with two camera rows puts the naming line in front of the material
-/// the model reads, and a single-row cut sends the message it always sent. Asserted on the turn the scripted
-/// ask actually received, because a brief the program never sends names nothing.
+/// §9's last paragraph on the wire: two camera rows put the naming line before the material, one row sends the
+/// plain message. Asserted on the turn the scripted ask received.
 #[test]
 fn sec_06_effects_9_where_recordings_overlap_s15_the_cut_pass_puts_the_naming_line_on_the_wire() {
     let s = Scenario::fresh("naming");
@@ -136,7 +123,6 @@ fn sec_06_effects_9_where_recordings_overlap_s15_the_cut_pass_puts_the_naming_li
         turn.find("SHOWN FROM").expect("naming") < turn.find("SESSION TIMELINE").expect("timeline"),
         "the naming line leads the material: {turn}"
     );
-    // One camera: no naming line, and the message is the plain one.
     let one = Cut {
         segs: vec![Seg {
             s: 0.0,
@@ -155,7 +141,7 @@ fn sec_06_effects_9_where_recordings_overlap_s15_the_cut_pass_puts_the_naming_li
     assert!(!turn.contains("SHOWN FROM"), "{turn}");
 }
 
-/// A turn that only thinks: no content, no calls — the reply §8 says gets asked again without reasoning.
+/// A turn that only thinks: no content, no calls.
 fn empty_turn() -> Turn {
     Turn {
         content: String::new(),
@@ -164,9 +150,7 @@ fn empty_turn() -> Turn {
     }
 }
 
-/// A turn that answered with a segment the tool refuses (a third of a second, under
-/// `cutpass::MIN_SCENE_SECONDS`) and then called `finish_cut`, so the ROUND ends while the CUT does not: §8's
-/// rejection is an answer that did not become a cut, which is different from a reply that wrote nothing.
+/// A refused segment (under `cutpass::MIN_SCENE_SECONDS`), then `finish_cut`: the round ends, the cut does not.
 fn refused_turn() -> Turn {
     Turn {
         content: String::new(),
@@ -175,10 +159,7 @@ fn refused_turn() -> Turn {
     }
 }
 
-/// The reply §8 means by "the model spent the whole call thinking and wrote nothing": no content AND no calls.
-/// A tool call IS an answer to `cut_suggest_watch::reply_text`, so a turn that calls `finish_cut` answered even
-/// when its content is empty; this blank turn is what gets thinking switched off, and the name keeps §8's
-/// wording attached to the case.
+/// No content and no calls: §8's "spent the whole call thinking and wrote nothing" (a tool call is an answer).
 fn all_reasoning_turn() -> Turn {
     Turn {
         content: String::new(),
@@ -186,9 +167,7 @@ fn all_reasoning_turn() -> Turn {
         finish: false,
     }
 }
-/// A turn that placed footage and then stopped calling: the round goes on, the loop asks again INSIDE the same
-/// attempt, and the attempt ends with no verdict. The attempt DID answer (a segment was placed), so this is a
-/// rejection without an all-reasoning reply — the web tools come off and thinking stays on.
+/// Footage placed, then no more calls: an answer with no verdict, so the web tools go and thinking stays.
 fn unfinished_turn() -> Turn {
     Turn {
         content: String::new(),
@@ -197,9 +176,7 @@ fn unfinished_turn() -> Turn {
     }
 }
 
-/// A finished turn placing a cut that fits the scenario's footage AND its words: both scenes sit inside what
-/// their camera filmed and inside the words it speaks, so the walk-back has nothing to change and `finish_cut`
-/// accepts 28 s against a 30 s target (`footage_window`'s floor is 18 s).
+/// A finished cut inside the footage and its words: the walk-back changes nothing and `finish_cut` accepts 28 s.
 fn good_turn(content: &str) -> Turn {
     Turn {
         content: content.to_string(),
@@ -212,14 +189,12 @@ fn good_turn(content: &str) -> Turn {
     }
 }
 
-/// The scripted answers, in order. Past the end it answers with a turn that PLACES NOTHING and does not call
-/// `finish_cut`: an unexpected extra ask then costs the attempt its answer instead of silently producing a cut,
-/// so a script that is one turn short fails here as "no valid cut" rather than passing by accident.
+/// The scripted answers in order; past the end a turn that places nothing, so a script one turn short fails.
 struct Scripted {
     turns: Rc<RefCell<std::collections::VecDeque<Turn>>>,
-    /// What each ask was OFFERED — the proof the web tools actually came off the request, not just logged.
+    /// What each ask was offered: the proof the web tools came off the request.
     offered: Rc<RefCell<Vec<Vec<String>>>>,
-    /// The USER turn of each ask, verbatim: the proof a naming line reached the wire, not just a door.
+    /// The user turn of each ask, verbatim.
     asked: Rc<RefCell<Vec<String>>>,
 }
 
@@ -260,8 +235,7 @@ impl Scripted {
     }
 }
 
-/// A scenario whose footage has a GAP: two camera recordings with nothing filmed between them, which is what
-/// §8's "no recording at either end" is about.
+/// Two camera recordings with nothing filmed between them: §8's "no recording at either end".
 fn two_cam_cut() -> Cut {
     Cut {
         segs: vec![
@@ -282,23 +256,17 @@ fn two_cam_cut() -> Cut {
     }
 }
 
-/// The reply that was all thinking: the log says asking again without reasoning, and the NEXT ask is the one
-/// that gets the change — which is why the second answer is the one that lands.
+/// An all-thinking reply: the log says it asks again without reasoning, and the next ask's answer lands.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_reasoning_reply_switches_thinking_off(
 ) {
     let s = Scenario::fresh("thinking");
-    // TWO blank asks make the rejection — the round, and the finish nudge the loop spends asking it to end.
-    // Both belong to attempt 1, so §8's switch is logged once at the end of it and attempt 2 is asked with
-    // thinking off; its answer places its segments AND calls `finish_cut` in one turn (§S2b), which is what
-    // lands. A tool call counts as an answer (`cut_suggest_watch::reply_text`), so "wrote nothing" means no
-    // content and no calls.
+    // Two blank asks reject attempt 1, so §8's switch is logged once and attempt 2, with thinking off, lands.
     let mut scripted = Scripted::new(vec![
         all_reasoning_turn(),
         all_reasoning_turn(),
         good_turn(""),
     ]);
-    // What each ask is told to do about thinking: the dial builds its request from it.
     let mut thinking = Vec::new();
     let made = model::run_model(
         &s.tree,
@@ -323,8 +291,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_r
         "the retry says why the next call asks differently: {:?}",
         made.log
     );
-    // The line goes out BEFORE the next ask is built, so the log reads in the order the flowchart prints: the
-    // round that thought, then the switch, then the round that answered.
+    // The line goes out before the next ask is built: the round that thought, the switch, the round that answered.
     let lines = &made.log;
     let switched = lines
         .iter()
@@ -343,8 +310,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_r
         "the answer after it still landed: {:?}",
         made.said
     );
-    // The rule behind the line, asked the same way the loop asks it: on for attempt 1, off for attempt 2 once
-    // a reply came back all reasoning and no answer.
     assert!(
         cut_suggest::thinking_after_empty_reply(false, 1),
         "the first attempt thinks"
@@ -359,7 +324,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_an_all_r
     );
 }
 
-/// The web tools that were offered, by name, on one ask.
 fn web_named(names: &[String]) -> Vec<&str> {
     names
         .iter()
@@ -368,8 +332,7 @@ fn web_named(names: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// Every ask's tool list, with the asks that merely repeated an earlier attempt's offer collapsed — a refusal
-/// round inside one attempt is asked with THAT ATTEMPT'S tools, so it repeats them.
+/// Every ask's tool list, one per attempt: a refusal round repeats its attempt's offer.
 fn offers_by_attempt(offers: &[Vec<String>]) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     for offer in offers {
@@ -387,10 +350,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_reject
     let s = Scenario::fresh("web");
     assert!(cut_suggest::offers_web(0), "the first call gets them");
     assert!(!cut_suggest::offers_web(1), "a rejection takes them away");
-    // Attempt 1 places segments and then keeps asking without finishing, so it ends with no verdict; attempt 2
-    // answers with a segment the tool refuses and calls `finish_cut`, which is the REJECTION §8 counts the web
-    // tools against; attempt 3 finishes. Every ask inside one attempt is made with THAT attempt's tool list, so
-    // the offers collapse to one entry per attempt below.
+    // Attempt 1 ends with no verdict, attempt 2 is the rejection §8 counts (refused, then `finish_cut`), 3 finishes.
     let mut scripted = Scripted::new(vec![unfinished_turn(), refused_turn(), good_turn("")]);
     let made = model::run_model(
         &s.tree,
@@ -420,7 +380,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_reject
         "the next attempt was offered neither: {:?}",
         offers[1]
     );
-    // The cut tools survive the withdrawal — the model still has to be able to build a cut.
     for name in [
         "add_segment",
         "remove_segment",
@@ -449,7 +408,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_a_reject
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_void_segments_are_dropped_first(
 ) {
-    // A gap: footage 0–20 and 30–50, so a segment straddling 20–30 has nothing at either end.
     let runs = vec![(0.0_f64, 20.0_f64), (30.0, 50.0)];
     let (kept, dropped) =
         cut_suggest::drop_unfilmed(vec![(2.0, 18.0), (21.0, 29.0), (32.0, 46.0)], &runs);
@@ -464,7 +422,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_void_seg
         ">>> suggest attempt 2: 1 segment(s) dropped for having no footage"
     );
 
-    // And the loop says it: a refused attempt whose placed list straddled the gap, on a session with a real gap.
     let s = Scenario::fresh("dropped");
     let straddling = Turn {
         content: String::new(),
@@ -480,9 +437,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_void_seg
         Some(&s.paths),
         |c, t| scripted.ask(c, t),
     );
-    // The walk-back moved the landed edges off what the model typed (`f2_14_model_mode`'s own case), so the
-    // claim here is the one §8's drop is about: nothing that came back sits in a gap the session has no
-    // recording for. The walk-back may widen a kept edge into real footage; it cannot invent footage.
+    // The walk-back may widen a kept edge into real footage but never lands one in the session's gap.
     let gaps: Vec<(f64, f64)> = vec![(20.0, 30.0)];
     for span in &made.segs {
         for (from, to) in &gaps {
@@ -492,24 +447,20 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_void_seg
             );
         }
     }
-    // And the sentence itself is the program's, in §8's shape: attempt number, count, reason.
     assert_eq!(
         cut_suggest::dropped_log(2, 1),
         ">>> suggest attempt 2: 1 segment(s) dropped for having no footage"
     );
 }
 
-/// The checks answer with every fault at once, worst first, joined by `"; "`, and the past-the-end fault shows
-/// the conversion on the model's own number.
+/// Every fault at once, worst first, joined by `"; "`; the past-the-end fault converts the model's own number.
 #[test]
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fault_at_once_worst_first(
 ) {
-    // §8's example verbatim: a stamp written without its colon.
     assert_eq!(
         cut_suggest::past_end_fault(2804),
         "2804 is not a second: a stamp [28:04] is mm*60+ss, 1684"
     );
-    // A mixed answer: the out-of-range number leads, the check's own fault follows, one `"; "` between them.
     let said = model::correction_from(
         &["10:00 kept is under the 18:00 this cut accepts -- add footage".to_string()],
         Some(2804),
@@ -522,13 +473,11 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
         "worst first, joined by \"; \": {said}"
     );
     assert!(said.ends_with("Add, drop or move segments and call finish_cut again."));
-    // With no model-authored number the wording is the check's own, unchanged for every earlier case.
     let plain = model::correction_from(&["one fault".to_string()], None);
     assert_eq!(
         plain,
         "That is not a valid cut: one fault. Add, drop or move segments and call finish_cut again."
     );
-    // And the digits are recovered from the refusal the model was actually given, when they are there.
     let refusal = "28:04 is past the end of the footage, which runs to 00:50 -- keep your segment inside 0 to 00:50".to_string();
     assert_eq!(model::past_end_claim(&[refusal], 50.0), Some(2804));
     assert_eq!(
@@ -543,7 +492,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_every_fa
 fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_progress_rules_hold() {
     use naivepost::ui::cut_suggest_watch::Live;
     let mut call = Live::new(60.0);
-    // Nothing closed yet: no position, so the bar pulses under the thinking sentence rather than claiming 0%.
+    // Nothing closed yet: the bar pulses under the thinking sentence rather than claiming 0%.
     let first = call.report("{ \"segments\": [");
     assert_eq!(first.line, cut_suggest::THINKING_STATUS);
     assert!(first.pulsing, "nothing has closed, so it pulses");
@@ -551,7 +500,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         first.fraction >= cut_suggest::PROGRESS_FLOOR_SECONDS,
         "never below the floor"
     );
-    // Two segments closed, the second ending at 24 s: the line names both the count and the place.
     let second = call.report(
         "{ \"segments\": [ {\"start\": 2.0, \"end\": 10.0}, {\"start\": 12.0, \"end\": 24.0} ]",
     );
@@ -564,7 +512,6 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         !second.pulsing,
         "a closed segment is a position, not a pulse"
     );
-    // An answer that then arrives with nothing in it cannot pull the line back: never below 0.02, never back.
     let third = call.report("{ \"segments\": [");
     assert!(
         third.fraction >= second.fraction,
@@ -579,13 +526,12 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         cut_suggest::place_progress(0.0, 0.0),
         cut_suggest::PROGRESS_FLOOR_SECONDS
     );
-    // The scanner ignores braces inside strings — a caption that contains `}` is not a closed segment.
+    // Braces inside strings are ignored: a caption containing `}` is not a closed segment.
     let text = "{ \"segments\": [ {\"caption\": \"a } brace\", \"end\": 7.0} ]";
     assert_eq!(
         cut_suggest::streamed(text, "segments"),
         Some((1, Some(7.0)))
     );
-    // A model writing compact JSON is counted as well.
     assert_eq!(
         cut_suggest::streamed(
             "{\"segments\":[{\"start\":1,\"end\":9},{\"start\":12,\"end\":20",
@@ -593,7 +539,7 @@ fn sec_05_cut_8_details_confirmed_against_the_code_verification_pass_s3_the_prog
         ),
         Some((1, Some(9.0)))
     );
-    // A list asked for in chunks (S2b) counts what the earlier chunks kept, then the new chunk's own segments.
+    // A list asked for in chunks (S2b) counts the earlier chunks' kept segments first.
     call.after(2);
     let chunk = call.report("{\"segments\": [{\"start\": 30.0, \"end\": 36.0}");
     assert_eq!(chunk.line, cut_suggest::progress(3, 36.0, 60.0));

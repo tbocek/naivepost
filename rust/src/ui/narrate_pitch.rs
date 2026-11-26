@@ -5,11 +5,10 @@ use gtk4::prelude::*;
 
 use crate::narrate_screen;
 
-/// The slider's floor in px: −6..+6 semitones over at least this, about 12 px a semitone, so a hand can set it.
+/// About 12 px a semitone over −6..+6, so a hand can set it.
 pub const PITCH_SLIDER_MIN_PX: i32 = 140;
 
-/// The labelled row: `pitch:` · the slider · the current shift. `value` is the page's stored shift, so the
-/// control and `narrate/pitch.txt` agree from the first paint rather than after the first move.
+/// `pitch:` · the slider · the current shift; `value` is the page's stored shift.
 pub fn build_row(value: f64) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     row.set_widget_name("pitch-row");
@@ -39,8 +38,7 @@ pub fn build_row(value: f64) -> gtk::Box {
     row
 }
 
-/// Print `semitones` beside the slider. Tolerates no window and no row yet: [`crate::ui::narrate_page::apply_pitch`]
-/// answers before a page exists in a headless run, and a status sentence must not depend on the readout landing.
+/// Tolerates no window and no row yet: `apply_pitch` answers before a page exists in a headless run.
 pub fn show_value(window: &adw::ApplicationWindow, semitones: f64) {
     let Some(found) = crate::ui::narrate_page::widget_in(window, "pitch-value") else {
         return;

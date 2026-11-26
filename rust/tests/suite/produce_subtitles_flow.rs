@@ -1,15 +1,4 @@
-//! F5.4 Subtitles S1/S2 — the WIRE: the render's cue sheet is built by `produce_subtitles::cues`
-//! through `produce_exec::plan`, so §F5.4's first diamond (narration lines, else the clip's own speech,
-//! and that only where the clip is footage) is reached by the flow rather than living unused in its module.
-//!
-//! `tests/suite/produce_subtitles.rs` pins the rules themselves over hand-built words, entries and cues. This
-//! file pins the other half: that `produce_exec` asks **that** question of each clip it planned, with the
-//! words the caller hands over, and that the sheet it writes (`clips/final.srt`) is what those rules
-//! produced on the produced clock. Same door as `tests/suite/produce_render_exec.rs`: one `exec::Materials`,
-//! plan-only — no subprocess is spawned here, because S1/S2 are decided before the first encode.
-//!
-//! Ids used, each asserted against its §10 row in `params::produce()`: P.policy.subtitleBreakSeconds
-//! (0.6), P.policy.subtitleRowChars (42), P.policy.subtitleMaxSeconds (6).
+//! F5.4 Subtitles S1/S2, the wire: `produce_exec::plan` builds the cue sheet through `produce_subtitles::cues`.
 
 use std::path::{Path, PathBuf};
 
@@ -21,8 +10,6 @@ use naivepost::produce_flow as flow;
 use naivepost::produce_render as render;
 use naivepost::produce_subtitles as subs;
 use naivepost::project::{Produce, Publish, Source};
-
-const ITEM: &str = "f5_4";
 
 /// An insert segment: `ins` names an asset, which is what makes the clip not-footage downstream.
 fn insert_seg(s: f64, e: f64, asset: &str) -> Seg {
@@ -59,8 +46,6 @@ fn words(texts: &[&str], start: f64) -> Vec<subs::Word> {
         .collect()
 }
 
-// --- the lookups every Materials is built from ---------------------------------------------------
-
 fn exists_everything(_: &str) -> bool {
     true
 }
@@ -81,9 +66,7 @@ fn project_sources() -> Vec<Source> {
     project().sources
 }
 
-/// THE Materials constructor for this file. `words` is the seam under test: whatever the caller answers
-/// here is what S1 captions a line-less footage clip from, so a test sees its own words come back in the
-/// sheet or sees them refused because the clip was not footage.
+/// `words` is the seam under test: what S1 captions a line-less footage clip from.
 fn mats<'a>(words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>) -> exec::Materials<'a> {
     exec::Materials {
         exists: &exists_everything,
@@ -98,8 +81,7 @@ fn mats<'a>(words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>) -> exec::Materi
         wav_seconds: &|_entry| None,
         cues: common::produce_cues_for_test(Vec::new()),
         words,
-        // This file is about S1/S2; the S3 leg answers every number so the walk is never the thing that
-        // fails here. `tests/suite/produce_translate_flow.rs` owns the refusals.
+        // The S3 leg answers every number, so translation never fails here.
         translate: &|_message: &str,
                      numbers: &[usize]|
          -> Result<std::collections::BTreeMap<usize, String>, String> {
@@ -109,12 +91,10 @@ fn mats<'a>(words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>) -> exec::Materi
                 .collect::<std::collections::BTreeMap<usize, String>>())
         },
         sources: &project_sources,
-        // No ffprobe claim: this file is about the cue sheet, not the join's size check.
         probe: &|_file| None,
     }
 }
 
-/// Plan only — S1/S2 are settled before any subprocess, and this file has no spawner to distract it.
 fn planned(
     tag: &str,
     segs: Vec<Seg>,
@@ -136,18 +116,13 @@ fn planned(
     (tree, plan)
 }
 
-/// Read the sheet the walk would write, straight out of the plan.
 fn sheet(plan: &exec::Plan) -> Vec<subs::Cue> {
     plan.cues.all.clone()
 }
 
-// ---- S1: what the render asks of each clip ---------------------------------------
-
 #[test]
 fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
-    assert_eq!(ITEM, "f5_4");
-    // No narration line anywhere: the clip's own speech is what lands on the sheet, which is the branch
-    // that had no caller at all before this round.
+    // No narration line anywhere: the clip's own speech lands on the sheet.
     let (_, plan) = planned(
         "s1-own-speech",
         vec![seg(0.0, 10.0)],
@@ -166,8 +141,7 @@ fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
         .join(" ");
     assert!(joined.contains("the lecture begins"), "{joined:?}");
 
-    // And it is EXACTLY what `subs::cues` answers for a footage clip with these words — the plan does
-    // not re-decide the grouping, it calls the rule.
+    // Exactly what `subs::cues` answers: the plan calls the rule rather than re-deciding the grouping.
     let expected = subs::tidy(
         &subs::cues(
             subs::Source::Footage,
@@ -185,12 +159,7 @@ fn f5_4_s1_a_footage_clip_with_no_narration_is_captioned_from_its_words() {
     );
 }
 
-/// S1 through the page's own word door (`produce_clip_cues::words_for`, what the press hands the render): the
-/// session's words are timed on the SESSION clock and a clip's cue on the VIDEO's, so a word is counted from its
-/// clip's start, then placed where that clip sits in the video. The second clip below was filmed at 100 s and
-/// plays from 10 s in the video: its word at 102 s is captioned at 12 s, and no cue runs past the video's 20 s.
-/// The first rewrite handed the session seconds on unshifted, so a 9-minute video carried captions to 20:06
-/// and its file reported that length.
+/// A word is counted from its clip's start, then placed where that clip sits in the video (`words_for`).
 #[test]
 fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
     let word = |text: &str, start: f64| naivepost::word_list::Word {
@@ -240,9 +209,7 @@ fn f5_4_s1_a_clips_own_words_are_timed_from_the_clip_on_the_videos_clock() {
 
 #[test]
 fn f5_4_s1_an_insert_contributes_no_cues() {
-    assert_eq!(ITEM, "f5_4");
-    // An inserted sound or picture says nothing the words of the session said: even with words offered,
-    // the clip contributes nothing.
+    // An insert contributes nothing, even with words offered.
     let (_, plan) = planned(
         "s1-insert",
         vec![insert_seg(0.0, 10.0, "assets/thing.wav")],
@@ -254,8 +221,7 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
         "an insert gives no cues: {:?}",
         sheet(&plan)
     );
-    // The clip never reaches the sheet, and the plan carries no cue for it either way: what is asserted is
-    // that the classification came from the clip's own `source` field.
+    // The classification comes from the clip's own `source` field.
     let clip = plan
         .clips
         .first()
@@ -273,9 +239,7 @@ fn f5_4_s1_an_insert_contributes_no_cues() {
 
 #[test]
 fn f5_4_s1_narration_lines_beat_the_clips_own_speech_through_the_plan() {
-    assert_eq!(ITEM, "f5_4");
-    // Both are offered: the line wins, because §F5.4's first question is about lines, not about the clip.
-    // A wiring bug that asked the other order would put the raw words on screen over the spoken narration.
+    // The line wins: §F5.4's first question is about lines, not the clip.
     let (_, plan) = planned(
         "s1-lines-win",
         vec![seg(0.0, 10.0)],
@@ -301,9 +265,7 @@ fn f5_4_s1_narration_lines_beat_the_clips_own_speech_through_the_plan() {
 
 #[test]
 fn f5_4_s1_a_pasted_copy_stretch_is_not_footage_either() {
-    assert_eq!(ITEM, "f5_4");
-    // `copy:<s>` is footage moved elsewhere; it was captioned where it was recorded, so pasting it does
-    // not caption it twice.
+    // `copy:<s>` footage was captioned where it was recorded, so pasting it does not caption it twice.
     let (_, plan) = planned(
         "s1-copy",
         vec![insert_seg(0.0, 10.0, "copy:5.0")],
@@ -324,12 +286,10 @@ fn f5_4_s1_a_pasted_copy_stretch_is_not_footage_either() {
 
 #[test]
 fn f5_4_s1_subtitlebreakseconds_row_is_what_splits_a_cue() {
-    assert_eq!(ITEM, "f5_4");
-    // The cited row, read from the catalogue this build writes rather than from a second copy of the number.
     assert_eq!(row("P.policy.subtitleBreakSeconds"), "0.6");
     assert_eq!(subs::SUBBREAK_SECONDS, 0.6);
 
-    // A gap of exactly 0.6 s between two words closes the cue — `>=`, so the boundary itself breaks.
+    // `>=`: a gap of exactly 0.6 s closes the cue.
     let tight = vec![
         subs::Word {
             text: "one".into(),
@@ -365,8 +325,6 @@ fn f5_4_s1_subtitlebreakseconds_row_is_what_splits_a_cue() {
         "0.6 s of quiet is a new cue"
     );
 
-    // And the same break reaches the sheet through the plan: two clips' worth of breath shows up as two
-    // cues, not one long one.
     let (_, plan) = planned(
         "s1-break-in-plan",
         vec![seg(0.0, 10.0)],
@@ -392,14 +350,9 @@ fn f5_4_s1_subtitlebreakseconds_row_is_what_splits_a_cue() {
     );
 }
 
-// ---- S2: the produced clock, across the whole track ------------------------------
-
 #[test]
 fn f5_4_s2_the_plan_tidies_across_clips() {
-    assert_eq!(ITEM, "f5_4");
-    // Two clips whose word cues land ON TOP of each other once both are moved onto the video clock: the
-    // first clip's tail overlaps the second clip's head. `tidy` runs once over the joined track (it
-    // compares cues with each other), so the overlap is resolved between clips and not inside one.
+    // Two clips whose cues overlap on the video clock: `tidy` runs once over the joined track.
     let first = vec![
         subs::Word {
             text: "alpha".into(),
@@ -424,8 +377,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
             e: 15.0,
         },
     ];
-    // One list carrying both clips' words, since `planned` hands the same list to every clip: what is being
-    // asserted is the joined-and-tidied result, which is what the sheet holds.
+    // `planned` hands the same list to every clip.
     let mut both = first.clone();
     both.extend(second.clone());
     let (_root, tree) = common::tree_in("s2-across");
@@ -449,8 +401,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
             pair[1]
         );
     }
-    // The sheet equals `tidy` over the same joined cues — the plan did not tidy per clip, which would have
-    // left the cross-clip overlap standing.
+    // Tidied over the joined cues, not per clip, which would leave the cross-clip overlap.
     let unsorted = {
         let mut raw = Vec::new();
         for (clip, (start, _len)) in plan
@@ -484,9 +435,7 @@ fn f5_4_s2_the_plan_tidies_across_clips() {
 
 #[test]
 fn f5_4_s2_the_sheet_written_to_disk_is_the_tidied_track() {
-    assert_eq!(ITEM, "f5_4");
-    // S4's file, not just the in-memory answer: `clips/final.srt` holds exactly the sheet, so the
-    // subtitles the encoder is pointed at are the ones §F5.4 produced.
+    // S4's file: `clips/final.srt` holds exactly the sheet.
     let (tree, plan) = planned(
         "s2-sheet",
         vec![seg(0.0, 10.0)],
@@ -505,8 +454,7 @@ fn f5_4_s2_the_sheet_written_to_disk_is_the_tidied_track() {
     );
 }
 
-/// The smallest driver that gets S4's file written: the walk's own steps are `produce_render_exec`'s
-/// subject, so this only needs the sheet on disk and no subprocess to fail on.
+/// Just enough to get S4's file written, with no subprocess to fail on.
 struct StubRun;
 
 impl StubRun {
@@ -515,20 +463,14 @@ impl StubRun {
     }
 
     fn run(&self, plan: &exec::Plan, tree: &Tree) {
-        // Write the sheet the way S4 does, through the same function, so the assertion below is about
-        // content and not about who called `std::fs::write`.
+        // Written the way S4 does, through the same function.
         let sheet_path = tree.clips_dir().join(render::final_srt_name());
         std::fs::write(&sheet_path, subs::srt_text(&plan.cues.all)).unwrap();
         assert!(Path::new(&sheet_path).is_file());
     }
 }
 
-// ---- S4/S5/S7: the walk WRITES the sheet, refuses when there is nothing, burns only when asked ----
-
-/// The walk's spawner: a render of this shape is three clips, a join and a mux, and what a test asks is
-/// what those subprocesses WROTE — so each one "writes" the file its own command names. A scripted spawner
-/// is the program's own seam: `run_render` takes the spawn leg as an argument because that is how the page
-/// reaches these steps in a container with no ffmpeg, never because a test needs a stand-in.
+/// The walk's spawner: each subprocess "writes" the file its own command names.
 struct WriteSpy {
     logs: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
 }
@@ -540,7 +482,6 @@ impl WriteSpy {
         }
     }
 
-    /// Run the whole walk over a plan with this file's `Materials`, answering every checkpoint yes.
     fn run(
         &self,
         run: &flow::Run,
@@ -559,7 +500,6 @@ impl WriteSpy {
             |_line| Ok(()),
             |_at, _what| true,
             |command| {
-                // `-o` names the output; every one of this run's commands carries it.
                 if let Some(pos) = command.argv.iter().position(|a| a == "-o") {
                     if let Some(out) = command.argv.get(pos + 1) {
                         let path = std::path::Path::new(out);
@@ -575,11 +515,7 @@ impl WriteSpy {
     }
 }
 
-/// `mats` with a chosen settings row: the walk needs the same `Materials` twice (once to plan, once to
-/// walk), so the shape lives in one place.
-/// `mats` with a chosen settings row. The settings decide CLIPS and CUES only through the run that carries
-/// them, so the row itself is not repeated here; `translate` is, because the sheet's language list — and so
-/// the set of sidecar names this run owns — comes in through `Materials::cues`, exactly as the page hands it.
+/// `mats` with a chosen `translate`: the sheet's language list, and so the sidecar names, comes through it.
 fn mats_with<'a>(
     words: &'a dyn Fn(&render::Clip) -> Vec<subs::Word>,
     settings: Produce,
@@ -604,9 +540,7 @@ fn held_run(tree: &Tree, segs: Vec<Seg>, lines: Vec<Entry>, settings: Produce) -
 
 #[test]
 fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
-    assert_eq!(ITEM, "f5_4");
-    // The point of the round: the live render hands its cue sheet to the file, not an empty list to nothing.
-    // Two footage clips with their own speech and no narration line at all.
+    // Two footage clips with their own speech and no narration line.
     let (root, tree) = common::tree_in("s4-walk-sheet");
     let settings = Produce::default();
     let run = held_run(
@@ -638,14 +572,12 @@ fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
     );
     assert!(written.contains("the lecture"), "{written}");
 
-    // §S4's own sentence, with the counts of THIS sheet: both clips answered with their own speech.
     let logs = spy.logs.borrow();
     let said = logs
         .iter()
         .find(|line| line.starts_with(">>> subtitles:"))
         .expect("the run says what its sheet holds");
-    // The counts name the CLIPS, not the spans: tidy folds the pair that `tidy` holds across a short gap,
-    // so the cue count is one while both clips still own a caption each.
+    // The counts name clips, not spans: tidy folds the pair into one cue while both clips own a caption.
     assert_eq!(
         *said,
         format!(
@@ -673,9 +605,7 @@ fn f5_4_s4_the_walk_writes_the_sheet_and_says_what_it_holds() {
 
 #[test]
 fn f5_4_s4_a_run_with_nothing_to_caption_says_so_and_writes_no_sheet() {
-    assert_eq!(ITEM, "f5_4");
-    // §5: "no narration and no speech → none", with the sentence naming both sources. An insert clip is the
-    // smallest cut that has neither, and the video itself still finishes.
+    // §5's "no narration and no speech → none": an insert clip has neither, and the video still finishes.
     let (root, tree) = common::tree_in("s4-walk-empty");
     let settings = Produce::default();
     let run = held_run(
@@ -705,9 +635,7 @@ fn f5_4_s4_a_run_with_nothing_to_caption_says_so_and_writes_no_sheet() {
 
 #[test]
 fn f5_4_s2_the_captions_only_warning_is_said_by_the_walk() {
-    assert_eq!(ITEM, "f5_4");
-    // F5.2 S2's sentence: voice "captions only" plus Subtitles "none in the video" leaves the words in the
-    // file beside it ONLY, and the run says that out loud rather than letting the reader find it.
+    // F5.2 S2: "captions only" with Subtitles "none in the video" leaves the words beside it only, said aloud.
     let (root, tree) = common::tree_in("s2-captions-warn");
     let settings = Produce {
         subtitles: naivepost::project::Subtitles::None,
@@ -737,10 +665,7 @@ fn f5_4_s2_the_captions_only_warning_is_said_by_the_walk() {
 
 #[test]
 fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
-    assert_eq!(ITEM, "f5_4");
-    // "burned in" is the only answer that letters the picture, and what it letters is the CLIP's own cues
-    // on the CLIP's own seconds — the encode cuts that span out of the recording and never sees the video
-    // clock. A cue moved onto the video's timeline would be seconds away from every caption on it.
+    // Burned in letters the clip's own cues on the clip's own seconds: the encode never sees the video clock.
     let (root, tree) = common::tree_in("s5-burned");
     let settings = Produce {
         subtitles: naivepost::project::Subtitles::BurnedIn,
@@ -774,8 +699,7 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "c001.srt",
         "§B's per-clip name, beside the encode"
     );
-    // Queued with the run's scratch files, written by the walk after S1 clears the folder (written here at planning,
-    // S1 deleted it before the first encode).
+    // Queued with the run's scratch files and written by the walk after S1 clears the folder.
     let text = plan
         .scratch_files
         .iter()
@@ -783,8 +707,7 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         .map(|(_, text)| text.clone())
         .expect("the burn sheet is queued for the walk");
     assert!(text.contains("second clip"), "{text}");
-    // On the CLIP's seconds: the same words on the video's clock would start 10 s later, where the second
-    // clip begins in the finished file.
+    // On the video's clock the same words would start 10 s later.
     assert!(
         text.contains("00:00:00,000 --> 00:00:00,500"),
         "clip-relative times, not the video's: {text}"
@@ -794,8 +717,7 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
         "nothing is shifted onto the video clock: {text}"
     );
     let encode = plan.encodes.get(1).expect("the second encode");
-    // The graph names the sheet by its whole path, escaped for the filter: ffmpeg runs in no folder of the project, and
-    // a bare name was looked for wherever it was started.
+    // The graph names the sheet by its whole escaped path: ffmpeg runs in no folder of the project.
     let named = naivepost::produce_subtitles_run::filter_path(&second);
     assert!(
         encode.command.log.contains(&format!("subtitles={named}")),
@@ -812,8 +734,7 @@ fn f5_4_s5_burned_in_lets_each_clip_down_with_its_own_cues() {
 
 #[test]
 fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
-    assert_eq!(ITEM, "f5_4");
-    // The other two answers carry the words elsewhere; a burned copy would say them twice on the picture.
+    // The other answers carry the words elsewhere; burning too would say them twice.
     let (root, tree) = common::tree_in("s5-not-burned");
     let words = words(&["spoken", "here"], 0.0);
     for subtitles in [
@@ -835,7 +756,6 @@ fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
             "{}",
             plan.encodes[0].command.log
         );
-        // …and it still captions: the sheet exists, which is what §1's row promises for every mode.
         assert!(
             !plan.cues.all.is_empty(),
             "{subtitles:?} still has a cue sheet"
@@ -846,23 +766,15 @@ fn f5_4_s5_a_track_or_sidecar_run_burns_nothing() {
 
 #[test]
 fn f5_4_s4_stale_sidecars_go_by_exact_name_even_with_no_cues() {
-    assert_eq!(ITEM, "f5_4");
-    // A run that has nothing to caption must still clear the last render's files: subtitles describing words
-    // that are no longer in the video are worse than none. And the name list is §3's, never a glob.
+    // A run with nothing to caption still clears the last render's sidecars, by §3's name list, never a glob.
     let (root, tree) = common::tree_in("s4-stale");
-    // The tick is a language CODE: §C lists en/de/fr, and a tick spelled any other way is not a track this
-    // run writes, so its files are nobody's to delete.
+    // The tick is a language code (§C); a sidecar of an unticked code is nobody's to delete.
     let settings = Produce {
         translate: vec!["de".to_string()],
         ..Default::default()
     };
     let produce_dir = tree.final_video("mp4").parent().unwrap().to_path_buf();
     std::fs::create_dir_all(&produce_dir).unwrap();
-    // `plan` clears `produce/clips/` first and the walk writes its sheet there, so the scratch folder has
-    // to exist before the sidecar files beside the video are seeded — a stray file in a folder that does
-    // not exist yet is not a stale sidecar, it is a test that set its stage in the wrong order.
-    // §3 spells a translated sidecar with a TWO-letter code (`final.<code>.srt`), which is what a ticked
-    // language writes; a three-letter name belongs to nothing and would survive on purpose.
     let stale = produce_dir.join("final.de.srt");
     let other = produce_dir.join("final.zz.srt");
     std::fs::write(&stale, "old german").unwrap();
@@ -895,11 +807,7 @@ fn f5_4_s4_stale_sidecars_go_by_exact_name_even_with_no_cues() {
 
 #[test]
 fn f5_4_s7_a_ticked_language_gets_its_sidecar_written_by_the_walk() {
-    assert_eq!(ITEM, "f5_4");
-    // §F5.2 S7 runs AFTER the encodes ("so the encoder never idles behind the LLM gate") and S9 writes the
-    // translated files beside the video. The translation leg is the program's own seam — `Materials::translate`
-    // is a function the page hands in, pointed at the LLM server in the app and at a scripted answer here —
-    // so what this pins is that the walk asks it and writes what comes back.
+    // §F5.2 S7 asks the translation leg after the encodes, and S9 writes what comes back beside the video.
     let (root, tree) = common::tree_in("s7-sidecar");
     let settings = Produce {
         translate: vec!["de".to_string()],

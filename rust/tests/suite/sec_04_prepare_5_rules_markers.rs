@@ -1,18 +1,5 @@
-//! §04-prepare.md §5, bullets 1 and 2 — the two rules about FILES rather than about models:
-//!
-//! * *"Every stage skips when its output exists; resume markers written last and whole"* — a marker is a
-//!   promise that the work behind it finished, so two things have to hold: it must be written after the
-//!   work (`.frames` last, `frames::run` S5), and it must never exist in halves. A truncated marker is
-//!   worse than none: the next ▶ reads it, believes it, and skips the stage whose output was never
-//!   written. So every file Prepare writes goes out as `<name>.part` beside its destination and is
-//!   renamed onto the name (§1 already spells `.part` for a source copy in flight); these tests are what
-//!   pins that, because nothing else can see an interrupted write.
-//! * *"Server's own documents never rewritten; derived files live beside them"* — `inputs/<src>/transcript.tsv`
-//!   is what the ASR answered and stays byte-for-byte; the fixer's answer goes to `transcript.fixed.tsv`,
-//!   which sits in the same tree beside it.
-//!
-//! No window here: both bullets are about bytes on disk, so each check builds a project folder of its own
-//! and reads back what the program wrote through the program's own accessors.
+//! §04-prepare §5 bullets 1-2, the rules about files: resume markers land last and whole (a `.part`, then a
+//! rename), and the server's own documents are never rewritten, derived files sit beside them. No window.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -26,7 +13,7 @@ use naivepost::layout::Tree;
 use naivepost::requests;
 use naivepost::textfmt::{self, Line};
 
-/// The lane every scene here uses. A microphone's base name, so the fixed file is the commentary one.
+/// A microphone's base name, so the fixed file is the commentary one.
 const SOURCE: &str = "mic.wav";
 const BASE: &str = "mic";
 
@@ -39,8 +26,7 @@ fn project(tag: &str) -> (PathBuf, Tree) {
     (root, tree)
 }
 
-/// Every `*.part` left under a folder, recursively — an interrupted writer's only visible trace, and the
-/// thing that must never survive a call that returned Ok.
+/// Every `*.part` left under `dir`: none may survive a call that returned Ok.
 fn parts_under(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
@@ -60,8 +46,7 @@ fn parts_under(dir: &Path) -> Vec<String> {
     found
 }
 
-/// §5 bullet 1: the `.frames` marker lands whole — exact bytes, readable by the reader that decides the
-/// skip — and leaves no `.part` behind anywhere.
+/// §5 bullet 1: the `.frames` marker lands whole, readable by the skip's reader, with no `.part` left.
 #[test]
 fn sec_04_prepare_5_rules_b1_a_marker_lands_whole_and_leaves_no_part() {
     let (root, tree) = project("b1-whole");
@@ -84,7 +69,6 @@ fn sec_04_prepare_5_rules_b1_a_marker_lands_whole_and_leaves_no_part() {
         parts_under(&root)
     );
 
-    // And the whole file is what makes the stage skip: the reader parses it, and the match is the skip.
     let found = requests::read_frames_marker(&tree, SOURCE).expect("parses");
     assert_eq!(
         found,
@@ -97,8 +81,7 @@ fn sec_04_prepare_5_rules_b1_a_marker_lands_whole_and_leaves_no_part() {
     );
 }
 
-/// §5 bullet 1, the half a plain `fs::write` cannot give: when a write fails, the file that WAS there is
-/// still there, unchanged, and the failure leaves no `.part` to be mistaken for work.
+/// §5 bullet 1: a failed write leaves the old file unchanged and no `.part` behind.
 #[test]
 fn sec_04_prepare_5_rules_b1_a_failed_write_leaves_the_real_file_alone() {
     let (root, tree) = project("b1-failed");
@@ -108,12 +91,11 @@ fn sec_04_prepare_5_rules_b1_a_failed_write_leaves_the_real_file_alone() {
     let before = fs::read_to_string(&meta).expect("readable");
     assert_eq!(before, "INTERVAL=0.25\n", "the good bytes are on disk");
 
-    // Make the destination's directory refuse a new file, then ask for the same write again. The rename
-    // target's parent is unwritable, so the part cannot even be created.
+    // The destination's parent is unwritable, so the part cannot even be created.
     let inputs = meta.parent().expect("a parent");
     fs::set_permissions(inputs, PermissionsExt::from_mode(0o500)).expect("closed to writes");
     let outcome = requests::write_meta(&tree, &[("INTERVAL".to_string(), "9.99".to_string())]);
-    // Open it again whatever happened: a folder nobody can write is not a folder a later cleanup sees.
+    // Open it again whatever happened, so the cleanup can remove the folder.
     fs::set_permissions(inputs, PermissionsExt::from_mode(0o755)).expect("open again");
 
     assert!(
@@ -138,14 +120,12 @@ fn sec_04_prepare_5_rules_b1_a_failed_write_leaves_the_real_file_alone() {
     );
 }
 
-/// §5 bullet 1's other half: the marker comes LAST. A frames pass that dies partway has pictures on disk
-/// and no marker, so the next run extracts instead of skipping over a half-done job.
+/// §5 bullet 1: the marker comes last, so a frames pass that dies partway leaves no marker.
 #[test]
 fn sec_04_prepare_5_rules_b1_marker_written_last_after_the_frames() {
     let (root, tree) = project("b1-last");
     let log = scene_log();
 
-    // First chunk fails: some of the grid was asked for, none of it is vouched for.
     let mut halfway = Extract::default();
     let first = frames::run(
         &tree,
@@ -176,7 +156,6 @@ fn sec_04_prepare_5_rules_b1_marker_written_last_after_the_frames() {
         "no half marker either"
     );
 
-    // Now the same pass to success: the marker appears, and the second call answers skipped off it.
     let mut done = Extract::default();
     let out = frames::run(
         &tree,
@@ -218,8 +197,7 @@ fn sec_04_prepare_5_rules_b1_marker_written_last_after_the_frames() {
     );
 }
 
-/// Counts the chunks it was handed, the way `tests/suite/frames.rs`'s helper does; `fail_first` makes
-/// the very first chunk answer ffmpeg's exit-1 so the pass stops mid-way.
+/// Counts the chunks it was handed; `fail_first` makes the first chunk answer ffmpeg's exit 1.
 #[derive(Default)]
 struct Extract {
     calls: std::sync::Mutex<Vec<Vec<f64>>>,
@@ -239,8 +217,7 @@ impl Extract {
     }
 }
 
-/// ffmpeg's `metadata=print` report for a short clip, as in `tests/suite/frames.rs`: a change around
-/// 1.0 s and another at 5.0 s, quiet elsewhere.
+/// ffmpeg's `metadata=print` report for a short clip: changes around 1.0 s and 5.0 s.
 fn scene_log() -> String {
     [
         "frame:0    pts:0       pts_time:0",
@@ -255,12 +232,10 @@ fn scene_log() -> String {
     .join("\n")
 }
 
-/// §5 bullet 2: the derived files sit in the same tree as the server's own documents — beside them, not
-/// somewhere else — and writing a derived one leaves the server's bytes alone.
+/// §5 bullet 2: derived files sit in the same tree beside the server's documents, which stay untouched.
 #[test]
 fn sec_04_prepare_5_rules_b2_a_derived_file_lives_beside_the_servers_own_one() {
     let (_root, tree) = project("b2-beside");
-    // The ASR's own documents, as the server answered them.
     let doc = requests::WordsDoc {
         text: "the words as heard".into(),
         words: vec![requests::Word {
@@ -291,7 +266,6 @@ fn sec_04_prepare_5_rules_b2_a_derived_file_lives_beside_the_servers_own_one() {
     let words_before = fs::read(tree.words_json(SOURCE)).expect("bytes");
     let tsv_before = fs::read(tree.transcript_tsv(SOURCE)).expect("bytes");
 
-    // The fixer's answer for the same recording: a microphone, so commentary, and no subtitles.
     let fixed = vec![Line {
         start: 0.0,
         end: 1.0,
@@ -308,7 +282,7 @@ fn sec_04_prepare_5_rules_b2_a_derived_file_lives_beside_the_servers_own_one() {
 
     let derived = tree.commentary_fixed_tsv(SOURCE);
     assert!(derived.is_file(), "the derived file exists");
-    // "Beside": inside the same prepare/ tree, one directory level per kind, sharing the session root.
+    // "Beside": the same prepare/ tree, one directory level per kind.
     let prepare = tree.prepare_dir();
     assert!(
         derived.starts_with(&prepare),
@@ -332,7 +306,6 @@ fn sec_04_prepare_5_rules_b2_a_derived_file_lives_beside_the_servers_own_one() {
         "the derived file is filed under the SAME source name as the document it derives from"
     );
 
-    // Writing the derived file rewrote nothing of the server's.
     assert_eq!(
         fs::read(tree.words_json(SOURCE)).expect("bytes"),
         words_before,
@@ -349,8 +322,7 @@ fn sec_04_prepare_5_rules_b2_a_derived_file_lives_beside_the_servers_own_one() {
     );
 }
 
-/// §5 bullet 2 with the fix pass actually running: the ASR's file is byte-identical afterwards while the
-/// fixer's file differs from it — the pass changed TEXT, into a different file.
+/// §5 bullet 2 with the fix pass running: the ASR's file stays byte-identical, the fixer's differs.
 #[test]
 fn sec_04_prepare_5_rules_b2_the_servers_own_document_is_never_rewritten_by_a_fix() {
     let (_root, tree) = project("b2-never");

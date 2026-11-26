@@ -1,7 +1,5 @@
-//! F2.8 S1 (2026-11-22) through the real pointer: with the preview paused, the picture follows a dragged clip edge.
-//! The person: "When paused, it stays where it was. -> it follows the drag". The red line goes with the edge and the
-//! still shows that second's frame, as a frame step does: a start edge its first frame, an end edge its last kept
-//! one (the line inside the scene, so the scene's own camera is shown). Before, only a playing preview followed.
+//! F2.8 S1 through the real pointer: with the preview paused, the red line goes with a dragged clip edge and the still
+//! shows that second's frame: a start edge its first frame, an end edge its last kept one.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -1,8 +1,5 @@
-//! §06-effects#4-render: the render's ASSEMBLY step. [`crate::render_fx`] says each effect in filter text; this puts them in §4's order for one clip, asks for the inputs they read (a still, a generated title sheet, the user's drawing) and writes the files ffmpeg opens. It decides nothing about filters, so a test can read back which builders ran via [`for_clip`] without an encoder.
-//! # What §4 leaves to be decided here
-//! - **Where the pieces go in the graph.** `render_fx::picture_order()` and `render_fx::audio_order()` fix the order; [`for_clip`] answers the effect halves and [`crate::produce_render`] splices them at those seams.
-//! - **A generated title must exist as a file.** §4 says "each from a looped input", so the SVG from `render_fx::title_svg` is WRITTEN to scratch first ([`Built::title_files`]) for `-loop 1`.
-//! - **Box fractions become pixels** by [`box_px`]: text defaults to a lower third and svg to the middle; size falls back to each kind's shipped band.
+//! §06-effects#4-render: the render's assembly step — one clip's effects in §4's order, the inputs they read and
+//! the files ffmpeg opens (a generated title sheet is written to scratch for `-loop 1`).
 
 use std::path::{Path, PathBuf};
 
@@ -12,18 +9,16 @@ use crate::render_fx;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Built {
-    /// Picture filters in §4's order: camera, frozen spans, then whatever is printed on top; the caller puts them around the burned-subtitle filter.
+    /// Picture filters in §4's order; the caller puts them around the burned-subtitle filter.
     pub video: Vec<String>,
     pub audio: Vec<String>,
     pub overlays: Vec<render_fx::Overlay>,
-    /// Extra inputs the filters read, as `(kind, path)` in the order after `-i` #0 ([`crate::produce_render::encode_command_with`]).
     pub inputs: Vec<(String, Option<String>)>,
     pub logs: Vec<String>,
-    /// Files the encode reads but the program must create first: `(path, contents)`; today only §4's generated title sheets.
     pub title_files: Vec<(PathBuf, String)>,
 }
 
-/// One clip's effects as render filters, extra inputs and written files. `fx` is read through `fx_for` as `plan_clips` does; `src` is the footage shape a camera rectangle is measured against; `scratch` is `produce/clips/` (§3, cleared every run).
+/// `src` is the footage shape a camera rectangle is measured against; `scratch` is `produce/clips/`.
 pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Built {
     let mut built = Built::default();
     let drawn: Vec<Fx> = fx
@@ -33,15 +28,13 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
         .collect();
     let footage = footage_length(clip);
 
-    // The camera: §4's `> 10× capped and logged` runs BEFORE the chain is built, so the chain carries what was actually rendered.
+    // §4's `> 10× capped and logged` runs before the chain is built, so the chain carries what was rendered.
     let samples = render_fx::camera_samples(&drawn, clip.seg_s, footage);
     let (samples, capped) = render_fx::cap_zoom(&samples, src, clip.frame, clip.no);
     if let Some(line) = capped {
         built.logs.push(line);
     }
-    // §06 §4 A: a zoom looks at the picture in the output's shape, never into the bars around it.
     let samples = render_fx::onto_picture(&samples, src, clip.frame);
-    // A parked camera that looks at the full frame needs no crop+scale (§4's static branch is a CROP).
     if !samples.is_empty() && (!render_fx::is_static(&samples) || !fills_frame(&samples[0])) {
         let rate = if clip.rate > 0.0 { clip.rate } else { 1.0 };
         let on_clip_clock: Vec<render_fx::Sample> = samples
@@ -108,9 +101,7 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
             }
             _ => {}
         }
-        // A caption's sheet is made the box's size; an image keeps its own shape inside the box (preview = render).
         built.overlays.push(match effect.effect_kind() {
-            // A still that fills the frame: black around it inside its box (05-cut.md F2.12 S5).
             Some(EffectKind::Svg) if effect.fill => {
                 render_fx::overlay_filled(window, fades, box_px)
             }
@@ -119,7 +110,7 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
         });
     }
 
-    // `snd` is stored on the speed effect; a stop carries rate 0 and its own sound, so the first sped effect with a spelling wins.
+    // A stop carries rate 0 and its own sound, so the first sped effect with a spelling wins.
     if let Some(speed) = drawn.iter().find(|e| {
         e.effect_kind() == Some(EffectKind::Speed)
             && !crate::fx_record::is_stop(e)
@@ -128,17 +119,16 @@ pub fn for_clip(clip: &Clip, fx: &[Fx], src: (i32, i32), scratch: &Path) -> Buil
         built.audio.extend(sound_of(clip, speed));
     }
 
-    // Volume: §4's `before the narration` is the CALLER's seam (`produce_render::audio_chain`). Cues come in seconds
-    // already divided by the clip's rate.
+    // Volume: §4's "before the narration" seam is the caller's; cues come already divided by the clip's rate.
     let cues = render_fx::all_gain_cues(&drawn, clip.seg_s, clip.rate, clip.on_screen);
     built.audio.extend(render_fx::gain_filters(&cues));
     built
 }
 
-/// §4 (`a planned 1× read head with 0.15 s dips at run ends for own/scene`): sound held at 1× while the picture runs ahead is read on its own clock; only the fades at the run ends reach the graph, [`crate::fx_lane::SOUND_DIP_SECONDS`] each, via [`render_fx::read_head`]. Pitch and mute use their own filters and replace the seam dip.
+/// §4: sound held at 1× while the picture runs ahead; only the run-end dips reach the graph; pitch/mute replace them.
 fn sound_of(clip: &Clip, speed: &Fx) -> Vec<String> {
     match speed.snd.as_str() {
-        // §8 bullet 4: the head opens where the planner said (`clip.read_head`), and the 0.15 s dip is split half to each side of the join.
+        // §8 bullet 4: the head opens at `clip.read_head`; the dip is split half to each side of the join.
         "own" | "scene" => match clip.read_head {
             None => render_fx::sound_filters(clip.rate, ""),
             Some(_) => {
@@ -156,7 +146,7 @@ fn sound_of(clip: &Clip, speed: &Fx) -> Vec<String> {
     }
 }
 
-/// §1 box fractions as pixels: `(x, y, w, h)` of the OUTPUT frame, positioned by centre. Defaults via [`Fx::centre`]; an undrawn size falls back to the kind's shipped band (0.8×0.16 caption, 0.6×0.6 drawing). Even sides for 4:2:0.
+/// §1 box fractions as output-frame pixels `(x, y, w, h)`, positioned by centre; even sides for 4:2:0.
 pub fn box_px(effect: &Fx, frame: (i32, i32)) -> (i32, i32, i32, i32) {
     let (cx, cy) = effect.centre();
     let fallback = match effect.effect_kind() {
@@ -181,7 +171,7 @@ pub fn box_px(effect: &Fx, frame: (i32, i32)) -> (i32, i32, i32, i32) {
     (x.min(frame.0 - w).max(0), y.min(frame.1 - h).max(0), w, h)
 }
 
-/// Where an effect shows inside one clip on the clip's own clock (window and fades), or `None` when it does not reach this clip. A fade belongs only to the clip holding that end of the band.
+/// (window, fades) on the clip's own clock, or `None` off this clip; a fade belongs to the clip holding that end.
 fn on_clip(effect: &Fx, clip: &Clip) -> Option<((f64, f64), (f64, f64))> {
     let rate = if clip.rate > 0.0 { clip.rate } else { 1.0 };
     let start = (effect.t - clip.seg_s) / rate;
@@ -190,8 +180,6 @@ fn on_clip(effect: &Fx, clip: &Clip) -> Option<((f64, f64), (f64, f64))> {
     if to <= from {
         return None;
     }
-    // On the clip's clock, as the window is and as a volume's fades are (first rewrite: the session's seconds, so on
-    // a clip at ×2 a caption faded for twice as long as the record said).
     let fade_in = if start >= 0.0 {
         (effect.trans.max(0.0) / rate).min(to - from)
     } else {
@@ -219,12 +207,10 @@ fn fills_frame(sample: &render_fx::Sample) -> bool {
     sample.hf >= 1.0 - 1e-9
 }
 
-/// Round up to a whole even pixel: 4:2:0 refuses a chroma sample on an odd edge (as [`crate::render_fx::frame_box`]).
 pub(crate) fn even(v: i32) -> i32 {
     v + v % 2
 }
 
-/// Scratch name of a clip's title sheet, numbered by position so two captions in one clip do not overwrite each other.
 fn title_name(no: usize, index: usize) -> String {
     format!("c{no:03}_t{index}.svg")
 }

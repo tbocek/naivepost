@@ -1,7 +1,5 @@
-// §06 §4, answer A (2026-11-21): when the output's shape is not the recording's (a 9:16 short cut from 16:9 footage), a
-// zoom looks at a part of the PICTURE in the output's shape and that part fills the frame; it never zooms into the bars
-// a letterboxed frame carries, and the preview frames it the same way. First rewrite: the render measured the zoom on
-// the letterboxed frame, bars included, while the preview drew a box in the recording's shape, so the two disagreed.
+//! §06 §4: in a 9:16 short cut from 16:9 footage a zoom looks at a short-shaped part of the picture that fills the
+//! frame, never the letterbox bars, and the preview frames it where the render does.
 
 use naivepost::fx_zoom::Camera;
 use naivepost::render_fx::{self, Sample};

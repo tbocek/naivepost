@@ -1,14 +1,7 @@
-//! Probing a file for the facts its header does not carry
-//! (§03-shell#8-details-confirmed-against-the-code-verification-pass).
-//!
-//! A recorder killed mid-write leaves a container with no duration in its header. The only way to get one is
-//! to decode the file, so it happens once and is remembered per path + size + mtime (as `wave`'s header does);
-//! a changed file is a different file.
+//! Probing a file for the duration its header lacks (§03-shell#8), decoded once per path + size + mtime.
 
 use std::collections::HashMap;
 
-/// What identifies one measurement. `mtime` and `size` come from the file's metadata, so a re-recorded or
-/// truncated file misses rather than answering with stale seconds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     pub path: String,
@@ -16,7 +9,6 @@ pub struct Key {
     pub mtime: i64,
 }
 
-/// A probe key. Named so a caller cannot pass the three fields in the wrong order.
 pub fn key(path: &str, size: i64, mtime: i64) -> Key {
     Key {
         path: path.to_string(),
@@ -25,15 +17,14 @@ pub fn key(path: &str, size: i64, mtime: i64) -> Key {
     }
 }
 
-/// How a duration was arrived at: the two costs are not comparable and a 40-minute decode should say so.
+/// How a duration was arrived at: a 40-minute decode should say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Header,
     Decoded,
 }
 
-/// The header's answer wins; only a header without one pays for a decode. Neither present is an error
-/// naming the file.
+/// The header's answer wins; only a header without one pays for a decode.
 pub fn duration(
     path: &str,
     header: Option<f64>,
@@ -50,8 +41,7 @@ pub fn duration(
     ))
 }
 
-/// Durations measured this launch, keyed by [`Key`]. In memory: re-measuring is cheap next to a transcript,
-/// and a cache file would outlive the recording it describes.
+/// In memory: re-measuring is cheap, and a cache file would outlive the recording it describes.
 #[derive(Debug, Default)]
 pub struct Cache {
     durations: HashMap<Key, f64>,
@@ -62,7 +52,6 @@ impl Cache {
         Self::default()
     }
 
-    /// The measurement for this exact file as it stands now; a different size or mtime is a miss.
     pub fn lookup(&self, key: &Key) -> Option<f64> {
         self.durations.get(key).copied()
     }

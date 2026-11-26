@@ -1,23 +1,11 @@
-//! §04-prepare.md §5 bullet 3, its second half: *"'prefer the later saying' is the direction of the
-//! match, not a request to the model"*.
-//!
-//! The clause has two halves. The DIRECTION is the app's rule, stated in what it sends ("BEFORE gives way
-//! first ... what was said last is what the speaker meant to keep"), and an answer names its side outright:
-//! the quote it gives is `drop_before` or `drop_after` (§3.5), so the app never guesses which copy of a doubled
-//! saying was meant (the first rewrite matched a joined text backwards and had to). The NOT-A-REQUEST half is
-//! about the prompt: nothing the app sends may hand the choice to the model as a question, because a model
-//! asked which copy it prefers answers differently every run.
-//!
-//! So one test drives an answer whose doubled pair could go either way and checks the side it names is the
-//! side that loses the words, and one reads both texts the app sends for the absence of a question.
+//! §04-prepare §5 bullet 3, second half: "'prefer the later saying' is the direction of the match, not a request
+//! to the model": the answer names its side, and nothing the app sends asks the model to choose.
 
 use naivepost::joins;
 use naivepost::prompts;
 use naivepost::tools::textedit::{self, Side};
 
-/// Phrases that would put the choice in the model's hands. None of them appears in any text the app sends:
-/// the rule is stated as the app's own doing ("BEFORE gives way first", "what was said last is what the
-/// speaker meant to keep"), which is the spec's wording and states a decision rather than asking for one.
+/// Phrases that would put the choice in the model's hands; none appears in any text the app sends.
 const ASKS_THE_MODEL: [&str; 4] = [
     "prefer the later",
     "which copy",
@@ -29,9 +17,7 @@ fn words(text: &str) -> Vec<String> {
     text.split(' ').map(str::to_string).collect()
 }
 
-/// The direction, through the door a real answer arrives at. BEFORE ends "...i say it" and AFTER starts
-/// "say it again": two words were said twice. Whichever side the answer names, they come off BEFORE and the later
-/// saying stays ("BEFORE gives way first", held in code since 2026-11-15: `joins::later_take_keeps_repeat`).
+/// BEFORE ends "...i say it", AFTER starts "say it again": whichever side the answer names, BEFORE loses them.
 #[test]
 fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying() {
     let before = words("so then i say it");
@@ -74,8 +60,7 @@ fn sec_04_prepare_5_rules_b3_the_direction_of_the_match_keeps_the_later_saying()
     );
 }
 
-/// The NOT-A-REQUEST half, on both texts the model can ever see: the shipped prompt file and this flow's own
-/// request. Neither may ask the model which copy to keep.
+/// Neither the shipped prompt file nor this flow's request asks which copy to keep.
 #[test]
 fn sec_04_prepare_5_rules_b3_the_direction_is_not_asked_of_the_model() {
     let shipped = prompts::shipped_text("textedit").expect("textedit ships wording");
@@ -85,8 +70,6 @@ fn sec_04_prepare_5_rules_b3_the_direction_is_not_asked_of_the_model() {
             "the shipped textedit prompt asks the model ({phrase:?}); §5 says the direction is the app's"
         );
     }
-    // What IS there is the spec's own statement of the rule, as the app's doing. Pinned so a rewrite that
-    // quietly turns it into a question gets caught by the pair.
     assert!(
         shipped.contains("BEFORE gives way first"),
         "the shipped wording states the direction itself"
@@ -96,8 +79,6 @@ fn sec_04_prepare_5_rules_b3_the_direction_is_not_asked_of_the_model() {
         "and names why: the later saying is the one meant"
     );
 
-    // The per-join request the flow builds: the join's number, the two sides labelled, the answer shape —
-    // and no request to choose between copies.
     let request = joins::request(
         "",
         3,
@@ -126,17 +107,15 @@ fn sec_04_prepare_5_rules_b3_the_direction_is_not_asked_of_the_model() {
             "the join request asks the model ({phrase:?}): {request}"
         );
     }
-    // Asking whether thinking is on is a different question and stays the flow's own (§F1.10).
+    // Asking whether thinking is on is a different question (§F1.10).
     assert!(
         joins::thinking_on(),
         "P.machine.textEditThinking: this job thinks"
     );
 }
 
-/// A quote that starts (BEFORE) or ends (AFTER) inside a word-list entry holding several words takes that entry
-/// whole: it is timed as one and cannot be cut in two. 09-news join 13: BEFORE ended "with that. The last article
-/// is the following here." with "that. The" one entry; the answer quoted from "The" and was refused twice, so the
-/// sentence stayed in twice. A quote that matches no ending at all is still refused.
+/// A quote starting or ending inside a several-word entry takes that entry whole; a quote matching no ending
+/// is still refused.
 #[test]
 fn sec_04_prepare_5_rules_b3_a_quote_inside_an_entry_of_several_words_takes_it_whole() {
     let before: Vec<String> = [

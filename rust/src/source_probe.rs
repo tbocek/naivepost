@@ -5,9 +5,7 @@ use std::path::Path;
 use crate::sources::TrackInfo;
 use crate::subprocess;
 
-/// The ffprobe arguments: audio streams only, and just the three fields a row needs. `-v error` keeps
-/// ffprobe's own chatter out of what gets parsed; `-select_streams a` is why the answer counts audio
-/// and not the video stream too.
+/// `-v error` keeps ffprobe's chatter out of the parse; `-select_streams a` counts audio only.
 fn args(path: &Path) -> Vec<String> {
     vec![
         "-v".to_string(),
@@ -22,17 +20,13 @@ fn args(path: &Path) -> Vec<String> {
     ]
 }
 
-/// The leg that starts the tool: same shape every caller of [`subprocess::run`] uses, named so the
-/// signature below reads as one thing.
 pub type Tool = dyn Fn(&str, &[&str]) -> Result<String, String>;
 
-/// The program's own leg: run ffprobe through [`subprocess::run`] so the command reaches the log like
-/// every other tool call. A page passes this; a test passes its stub.
+/// Through [`subprocess::run`], so the command reaches the log like every other tool call.
 pub fn run_ffprobe(ffprobe: &str, args: &[&str]) -> Result<String, String> {
     subprocess::run(ffprobe, args, |_| {})
 }
 
-/// The file's audio streams, as the tool reported them.
 pub fn audio_streams(ffprobe: &str, path: &Path, run: &Tool) -> Result<Vec<TrackInfo>, String> {
     let asked = args(path);
     let flags: Vec<&str> = asked.iter().map(String::as_str).collect();
@@ -40,7 +34,6 @@ pub fn audio_streams(ffprobe: &str, path: &Path, run: &Tool) -> Result<Vec<Track
     streams_of(&answer, path)
 }
 
-/// The same question asked of an answer already in hand, instead of a tool that is started.
 pub fn streams_of(answer: &str, path: &Path) -> Result<Vec<TrackInfo>, String> {
     let value: serde_json::Value = serde_json::from_str(answer)
         .map_err(|err| format!("{}: ffprobe answered no JSON ({err})", path.display()))?;

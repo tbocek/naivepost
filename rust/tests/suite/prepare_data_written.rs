@@ -1,20 +1,6 @@
-//! `spec/04-prepare.md` §3 (Data written), the `describe/<source>/events.tsv` row of
-//! `spec/01-project-and-files.md` §1: `one row per frame; state.txt`.
-//!
-//! "One row per frame" is the whole point of this file, and the case that used to break it is a batch
-//! with no history: its FIRST frame has nothing behind it for the word `same` to point at, so
-//! §6's Describe bullet force-writes `Calm; same view.` there (`spec/inventory/prepare.md`: "the
-//! first frame of a batch with no history is forced to \"Calm; same view.\""; `spec/12-decisions.md`
-//! item 8 says the same). `Batch::finish` naming that frame back to the model
-//! (`spec/02-services.md` §3.2) is a DIFFERENT door and stays as it was — the model is still told the
-//! opening second says nothing, and the app writes the line regardless.
-//!
-//! s1–s3 exercise the writer's rule through `describe::events_rows` / `describe::write_chunk`; s4
-//! drives the live door the Prepare walk opens (`describe_call::stage_chunk`) against a loopback LLM,
-//! so the literal is proven to reach the FILE on the real path, not only through the helper.
+//! §04-prepare §3 Data written, the `describe/<source>/events.tsv` row (§01 §1): one row per frame, also for a
+//! batch with no history, whose first frame gets §6's forced `Calm; same view.`; s4 runs the live door.
 
-use std::io::{BufRead, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -27,25 +13,18 @@ use naivepost::settings::{self, Conf, Paths};
 use naivepost::textfmt::FrameEvent;
 use naivepost::tools::describe::{Batch, Event};
 
-/// The lane every scene here uses: the stem of the one footage row's name, which names `events.tsv`
-/// and `state.txt`.
+/// The footage row's stem, which names `events.tsv` and `state.txt`.
 const LANE: &str = "lecture";
-/// The step the scenes space their frames on: describe's heartbeat, the spacing `describe::pick_frames`
-/// walks and `is_every_frame` accepts (as in `tests/suite/p_machine_describe_frame_width.rs`).
+/// Describe's heartbeat: the spacing `describe::pick_frames` walks and `is_every_frame` accepts.
 const INTERVAL: f64 = naivepost::text_gate::HEARTBEAT_S;
-/// §6's forced opening line, spelled once in the program. Named through the constant AND pinned as
-/// bytes here, so a reword fails somewhere rather than moving silently.
+/// §6's forced opening line, pinned as bytes so a reword fails rather than moving silently.
 const CALM: &str = "Calm; same view.";
 
-/// The env and the working folder belong to the PROCESS and cargo runs these as threads of one
-/// process, so whoever moves them takes them one at a time.
+/// Env and cwd belong to the process and tests run as its threads, so they are taken one at a time.
 static ENV: Mutex<()> = Mutex::new(());
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-// ---- the writer's rule ------------------------------------------------------
-
-/// s1: one row per frame, even when the batch has no history — and the opening row is §6's forced
-/// line, not an omitted frame and not a bare `same`.
+/// The opening row is §6's forced line, not an omitted frame and not a bare `same`.
 #[test]
 fn sec_04_prepare_3_data_written_s1_a_cold_batch_writes_the_calm_line_for_its_first_frame() {
     let frames = [0.0, 1.0, 2.0];
@@ -65,7 +44,7 @@ fn sec_04_prepare_3_data_written_s1_a_cold_batch_writes_the_calm_line_for_its_fi
         );
     }
 
-    // And they reach the file the stage appends to, in order, three lines.
+    // They reach the file the stage appends to, in order.
     let (_root, tree) = scratch("s1");
     describe::write_chunk(&tree, LANE, &rows, Some("nothing yet")).expect("the chunk lands");
     let body = std::fs::read_to_string(tree.events_tsv(LANE)).expect("events.tsv");
@@ -82,9 +61,7 @@ fn sec_04_prepare_3_data_written_s1_a_cold_batch_writes_the_calm_line_for_its_fi
     );
 }
 
-/// s2: the visible half of the bug — read back, that opening line is a REAL event. A `same` row with
-/// nothing before it folds into nothing, so a cold file that opened on `same` said nothing to any
-/// reader (`fix_transcripts::load_events`, the upload brief, the resume).
+/// A `same` row with nothing before it folds into nothing, so a cold file opening on `same` said nothing.
 #[test]
 fn sec_04_prepare_3_data_written_s2_the_written_line_is_a_real_event_when_read_back() {
     let (_root, tree) = scratch("s2");
@@ -123,8 +100,7 @@ fn sec_04_prepare_3_data_written_s2_the_written_line_is_a_real_event_when_read_b
     );
 }
 
-/// s3: the sibling case `Batch::finish` already reports — the model DID stamp `same` on a cold batch's
-/// first frame. That row is force-written too; with history behind it the same input stays `same`.
+/// With history behind it the same input stays `same`.
 #[test]
 fn sec_04_prepare_3_data_written_s3_a_cold_frame_answered_same_is_force_written() {
     let frames = [0.0, 1.0];
@@ -145,9 +121,7 @@ fn sec_04_prepare_3_data_written_s3_a_cold_frame_answered_same_is_force_written(
         "with history the same answer is true: {warm:?}"
     );
 
-    // The two doors agree on WHICH frame this is, so the report and the file cannot drift. Frame 2 is
-    // also unanswered here; the point is that frame 1 is reported for the no-history reason, not as an
-    // ordinary gap.
+    // Frame 1 is reported for the no-history reason, not as an ordinary gap (frame 2 is unanswered too).
     let mut batch = Batch::new(0.0, 1.0, 2);
     batch.record_event(1, "same", false);
     let first = batch
@@ -162,11 +136,7 @@ fn sec_04_prepare_3_data_written_s3_a_cold_frame_answered_same_is_force_written(
     );
 }
 
-// ---- the live door ---------------------------------------------------------
-
-/// The §3.2 answer for a batch of ANY size, deliberately leaving frame 1 unmentioned: `record_event`
-/// for frames 2..=n, a `set_state`, then `finish`. Frame 1 is the frame §6 lets the app fill in, so a
-/// reply that skips it must still write a complete log.
+/// Leaves frame 1 unmentioned (the frame §6 lets the app fill), so the log must still come out complete.
 fn answer_skipping_first(frames: usize) -> String {
     let mut calls = String::new();
     for frame in 2..=frames {
@@ -177,94 +147,6 @@ fn answer_skipping_first(frames: usize) -> String {
     calls.push_str("{\"function\":{\"name\":\"set_state\",\"arguments\":\"{\\\"text\\\":\\\"board mid-write\\\"}\"}},");
     calls.push_str("{\"function\":{\"name\":\"finish\",\"arguments\":\"{}\"}}");
     format!("{{\"choices\":[{{\"message\":{{\"content\":\"\",\"tool_calls\":[{calls}]}}}}]}}")
-}
-
-struct Fake {
-    url: String,
-    asks: std::sync::Arc<Mutex<usize>>,
-}
-
-impl Fake {
-    fn start(answer: String) -> Fake {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let asks = std::sync::Arc::new(Mutex::new(0usize));
-        let recorder = asks.clone();
-        let held = std::sync::Arc::new(Mutex::new(answer));
-        let replies = held.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let recorder = recorder.clone();
-                let replies = replies.clone();
-                std::thread::spawn(move || {
-                    let answer = replies.lock().expect("the reply lock").clone();
-                    if serve(stream, &answer) {
-                        if let Ok(mut count) = recorder.lock() {
-                            *count += 1;
-                        }
-                    }
-                });
-            }
-        });
-        Fake {
-            url: format!("http://127.0.0.1:{port}"),
-            asks,
-        }
-    }
-
-    /// Requests recorded so far. Recording happens on the connection's own thread, so a reply can
-    /// return before its entry lands: wait on the COUNT with a wall-clock deadline, never a sleep.
-    fn waited(&self, count: usize) -> usize {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let seen = *self.asks.lock().expect("the record lock");
-            if seen >= count || std::time::Instant::now() > deadline {
-                return seen;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-}
-
-fn serve(mut stream: TcpStream, answer: &str) -> bool {
-    let Ok(mut reader) = stream.try_clone().map(std::io::BufReader::new) else {
-        return false;
-    };
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line);
-    let mut length = 0usize;
-    loop {
-        let mut header = String::new();
-        let Ok(read) = reader.read_line(&mut header) else {
-            break;
-        };
-        if read == 0 || header.trim().is_empty() {
-            break;
-        }
-        if header.to_ascii_lowercase().starts_with("content-length:") {
-            length = header
-                .split(':')
-                .nth(1)
-                .unwrap_or("0")
-                .trim()
-                .parse()
-                .unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; length];
-    if length > 0 {
-        let _ = reader.read_exact(&mut body);
-    }
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        answer.len(),
-        answer
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    true
 }
 
 fn conf_at(url: &str) -> Conf {
@@ -281,8 +163,7 @@ fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     }
 }
 
-/// A real JPEG, so `describe_scale::ensure` has something for ffmpeg to scale (the stage refuses to
-/// send a frame whose copy is missing).
+/// A real JPEG for ffmpeg to scale: the stage refuses to send a frame whose copy is missing.
 fn write_real_frame(dir: &Path, name: &str) {
     std::fs::create_dir_all(dir).expect("the frames folder");
     let out = dir.join(name);
@@ -365,9 +246,8 @@ impl Scene {
         Tree::new(self.session()).expect("the session is a project")
     }
 
-    /// Move the process into this scene: settings through `XDG_CONFIG_HOME`, the session by cwd — how
-    /// `describe_call::run_task` resolves both. The conf is written AGAIN because a sibling test binary
-    /// moves the same process-wide variable and `ask` re-reads the settings folder at send time.
+    /// Settings via `XDG_CONFIG_HOME`, session via cwd. The conf is written again because a concurrent test
+    /// binary moves the same variable and `ask` re-reads the settings folder at send time.
     fn enter(&self) {
         std::env::set_var("XDG_CONFIG_HOME", self.root.join("cfg"));
         std::env::set_var("XDG_DATA_HOME", self.root.join("data"));
@@ -394,14 +274,12 @@ impl Scene {
     }
 }
 
-/// s4: the live door. A cold chunk whose answer never mentions frame 1 must still SUCCEED and still
-/// write one row per frame, opening on the forced line — the app fills the frame §6 lets it fill
-/// instead of spending its attempts and failing over a line it owns.
+/// A cold chunk whose answer never mentions frame 1 still succeeds: the app fills the line it owns.
 #[test]
 fn sec_04_prepare_3_data_written_s4_the_live_describe_run_lands_every_row() {
     let frames = FRAMES_PER_REQ;
-    let fake = Fake::start(answer_skipping_first(frames));
-    let scene = Scene::new("s4-live", frames, &fake.url);
+    let fake = crate::common::Fake::start(vec![answer_skipping_first(frames)]);
+    let scene = Scene::new("s4-live", frames, &fake.url());
     let tree = scene.tree();
     assert!(
         !tree.events_tsv(LANE).exists(),
@@ -427,7 +305,7 @@ fn sec_04_prepare_3_data_written_s4_the_live_describe_run_lands_every_row() {
         ran.expect("a cold chunk missing only its first frame is described, not refused"),
         1
     );
-    assert_eq!(fake.waited(1), 1, "the chunk was asked about once");
+    assert_eq!(fake.wait_for(1).len(), 1, "the chunk was asked about once");
 
     let body = std::fs::read_to_string(tree.events_tsv(LANE)).expect("events.tsv was written");
     let lines: Vec<&str> = body.lines().collect();

@@ -1,6 +1,4 @@
-// §04 F1.13: the session word list is kept on a re-press only while what it was built from is unchanged: a recording
-// transcribed again (or added, or fixed again) makes it again. First rewrite: a list on disk was kept whatever changed,
-// so joins and retakes read words the session no longer had.
+// §04 F1.13: the session word list is kept on a re-press only while what it was built from is unchanged.
 
 use naivepost::project::{MarkingPass, Project, Source};
 use naivepost::requests::{Word, WordsDoc};

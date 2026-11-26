@@ -4,35 +4,26 @@ use crate::cut_cards::{self as cards};
 use crate::cut_insert;
 use crate::produce_details;
 
-/// One card, as far as the render is concerned: what to draw, how it came about, how long it runs, and which files
-/// have to exist before ffmpeg is asked for it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Card {
-    /// The file the cut names, with the query stripped — the name every log line quotes.
     pub file: String,
-    /// The document after its arguments were applied: holes filled, or the card redrawn. Frame 0 of a still.
+    /// The document with its arguments applied (holes filled, or redrawn); frame 0 of a still.
     pub drawn: String,
     /// §8's note: "drawn by the built-in <name> card", "filled in", or the no-placeholders sentence.
     pub arrived: String,
-    /// Some = the card's own last moving moment; None = it has none, so the insert takes the default and LOOPS.
+    /// The card's own last moving moment; `None`: the insert takes the default length and loops.
     pub length: Option<f64>,
-    /// The baked frames, `(f%05d.svg name, that frame's document)`. Empty for a card that does not animate.
     pub frames: Vec<(String, String)>,
-    /// The static file to write when there is nothing to bake — a still, or a card refused mid-way.
     pub still: Option<String>,
-    /// Lines the run prints about this card: the §8 note and any refusal. Naming them here keeps the reason beside
-    /// the decision rather than in the caller's head.
     pub logs: Vec<String>,
 }
 
 impl Card {
-    /// Does this card need a folder of frames rather than one file?
     pub fn baked(&self) -> bool {
         !self.frames.is_empty()
     }
 
-    /// The scratch folder a baked card's frames belong in, named the way §3 lists it — the card's own stem plus
-    /// `.frames`, without the folders the source path lives in, because the frames sit under this clip's scratch.
+    /// The card's own stem plus `.frames` (§3), without the source's folders: the frames sit under the clip's scratch.
     pub fn frame_dir(&self) -> String {
         produce_details::animation_frames(&self.file)
             .trim_end_matches('/')
@@ -42,37 +33,30 @@ impl Card {
             .to_string()
     }
 
-    /// The scratch name of the single static file, when there is one.
     pub fn still_name(&self) -> String {
         produce_details::card_copy(&self.file)
     }
 }
 
-/// §5 + §8: turn one insert path (which may carry `?key=value&…`) and the file's bytes into a finished card.
 pub fn arrive(raw_path: &str, doc: &str) -> Card {
     let mut card = draw(raw_path, doc);
     bake(&mut card);
     card
 }
 
-/// The first half on its own: the path's arguments applied to the document and §8's note chosen, with no timing and
-/// no frames. Split out because the Cut page needs exactly this much — what the card says and how it was arrived at —
-/// while the render goes on to the bake.
+/// The first half alone — arguments applied and §8's note chosen, no timing or frames — as the Cut page needs it.
 pub fn draw(raw_path: &str, doc: &str) -> Card {
     let path = cards::split_path(raw_path);
     draw_split(&path, doc)
 }
 
-/// [`draw`] with the path already split, for a caller that read the query for its own reasons (the insert form does).
 fn draw_split(path: &cards::Path, doc: &str) -> Card {
     let mut card = Card {
         file: path.file.clone(),
         ..Default::default()
     };
 
-    // §8's self-contained contract, asked BEFORE anything is drawn: the frames are written to a temporary folder
-    // and read back from there, so an `href` naming a file points somewhere that reader cannot reach. A `data:` URL
-    // is the only href that travels, because it carries its own bytes inside the document.
+    // §8: asked before drawing; frames are read back from a temporary folder, so only a `data:` href travels.
     if let Some(href) = cards::absolute_href(doc) {
         card.logs.push(refusal(&path.file, &href));
         card.drawn = doc.to_string();
@@ -84,7 +68,6 @@ fn draw_split(path: &cards::Path, doc: &str) -> Card {
         card.logs.push(font_log(&path.file));
     }
 
-    // The self-contained contract refused nothing, so the picture can be drawn.
     let (drawn, arrived) = match cards::stamped(doc) {
         Some((kind, defaults)) => {
             let args = merge_args(defaults, &path.args);
@@ -103,40 +86,30 @@ fn draw_split(path: &cards::Path, doc: &str) -> Card {
     card
 }
 
-/// The card's own length as the Cut page should offer it: Some(last moving moment), or None when nothing moves (or
-/// it never stops), which is where the caller falls back to P.policy.insertDefaultSeconds. Reading the file is the
-/// point of this door — the alternative was a form that always opened at 4 s and never once at the card's own time.
+/// The card's own length for the Cut page, read off the file; `None` when nothing moves or it never stops.
 pub fn offer_seconds(path: &str) -> Option<f64> {
     let raw = std::fs::read_to_string(cards::split_path(path).file.as_str()).ok()?;
     let card = arrive(path, &raw);
     card.length.filter(|seconds| *seconds > 0.0)
 }
 
-/// One animation plus the tag it animates and the byte range of the animation tag itself — what [`frame`] writes a
-/// value against, and what it cuts out of every frame.
 struct Bound {
     anim: cards::Anim,
-    /// The element tag whose attribute is being animated, as it stands in the document.
     target: String,
-    /// Byte range of the ANIMATION tag itself, removed from every frame.
     at: (usize, usize),
 }
 
-/// §5's `to frames at the render fps (default 25)`: one static SVG per frame, named as §8 spells it (`f%05d.svg`).
-/// Public because the caller writes these and hands ffmpeg the pattern, so both sides need one spelling.
+/// §5's baked frame name, `f%05d.svg`; the caller hands ffmpeg the matching pattern.
 pub fn frame_name(index: usize) -> String {
     format!("f{index:05}.svg")
 }
 
-/// §5's `to frames at the render fps (default 25)` as ffmpeg wants it: the bake fps as a whole number, since the
-/// image2 demuxer takes an integer rate and no card is timed for a fractional one.
+/// The bake fps as a whole number: image2 takes an integer rate.
 pub fn bake_fps_arg() -> String {
     format!("{}", cards::BAKE_FPS as i64)
 }
 
-/// Read every animation out of a document: each `<animate>`/`<set>`/`<animateTransform>` joined with the element it
-/// sits inside. SMIL puts a child animation inside its target, which is what makes the pairing possible without a
-/// real XML tree.
+/// Each `<animate>`/`<set>`/`<animateTransform>` paired with the element it sits inside (SMIL nests it there).
 fn bindings(doc: &str) -> Vec<Bound> {
     let mut out = Vec::new();
     let mut from = 0usize;
@@ -150,8 +123,6 @@ fn bindings(doc: &str) -> Vec<Bound> {
         let Some(anim) = cards::parse_anim(&doc[start..end]) else {
             continue;
         };
-        // The element this animation belongs to: the nearest open tag before it, found by walking backwards for a
-        // `<x …>` that has no matching `</x>` between it and here.
         let Some(target) = enclosing_tag(doc, start) else {
             continue;
         };
@@ -164,8 +135,7 @@ fn bindings(doc: &str) -> Vec<Bound> {
     out
 }
 
-/// The tag a child animation animates: walk the tags before `at` and keep the last unclosed one. Self-closing tags
-/// close themselves, and a closing tag pops the one it names.
+/// The last unclosed tag before `at`; self-closing tags close themselves, a closing tag pops the one it names.
 fn enclosing_tag(doc: &str, at: usize) -> Option<String> {
     let mut stack: Vec<String> = Vec::new();
     let head = &doc[..at];
@@ -197,26 +167,19 @@ fn enclosing_tag(doc: &str, at: usize) -> Option<String> {
     stack.pop()
 }
 
-/// §7's "static card files are finished pictures" applied to the bake: every frame is a plain SVG with the
-/// animations already resolved into it, so nothing downstream has to understand SMIL at all.
 fn bake(card: &mut Card) {
     let bounds = bindings(&card.drawn);
     let css = css_rules(&card.drawn);
-    // A CSS animation naming a set of @keyframes that is not in the file: there is nothing to interpolate, so the
-    // card is drawn as a still and the reason is said (§8's sentence, verbatim).
+    // A CSS animation whose @keyframes are missing: drawn as a still, and §8's sentence says why.
     let lost_css = css.iter().any(|rule| rule.property.is_empty());
     if lost_css {
         card.logs.push(no_keyframes(&card.file));
     }
 
     let timed: Vec<cards::Anim> = bounds.iter().map(|bound| bound.anim.clone()).collect();
-    // Does anything here never stop? Read off the rules themselves, because [`cards::card_length`]'s `None` cannot
-    // tell "never ends" apart from "nothing moves".
     let endless = endless_animation(&timed, &css);
     if endless {
-        // §8 (`An indefinitely repeating document has no own length: takes the default insert length, loops for its
-        // slot`): there is no last frame to bake to, so the card is drawn as ONE static picture and the encode loops
-        // that picture — `-stream_loop -1` with `-t` trimming it, which is what makes looping safe.
+        // §8: an endlessly repeating card has no last frame, so it is one static picture the encode loops (`-t` trims).
         card.length = None;
         card.still = Some(card.still_name());
         return;
@@ -228,12 +191,10 @@ fn bake(card: &mut Card) {
         return;
     }
     if own.filter(|t| *t > 0.0).is_none() {
-        // Nothing moves: no length of its own, and one static file is enough.
         card.length = None;
         card.still = Some(card.still_name());
         return;
     }
-    // A card that stops carries its own last moving moment as its length; the strip runs over exactly that.
     card.length = own;
     let span = own.unwrap_or(0.0);
     let times = cards::bake_times(span);
@@ -241,13 +202,9 @@ fn bake(card: &mut Card) {
         card.still = Some(card.still_name());
         return;
     }
-    // The last frame is the finished picture, not the last instant strictly inside the run: `bake_times(2.0)` stops
-    // at 1.96 s of a 2 s animation, so a card that ends on its own gets one more frame at its own end — otherwise the
-    // frozen value never reaches the screen.
     let mut moments = times;
     if let Some(end) = own.filter(|t| *t > 0.0) {
-        // The grid stops one frame short of the run's end (`bake_times(2.0)` ends at 1.96 s), so the card's own
-        // second of arrival is added: that frame shows the settled picture rather than a value still mid-ramp.
+        // `bake_times` stops one frame short of the end, so add the end itself: the settled picture, not mid-ramp.
         if moments.last().copied().unwrap_or(0.0) < end - 1e-9 {
             moments.push(end);
         }
@@ -258,8 +215,7 @@ fn bake(card: &mut Card) {
     }
 }
 
-/// Does any animation here never stop? Read off the rules themselves rather than off [`cards::card_length`]'s `None`,
-/// which cannot tell "never ends" apart from "nothing moves".
+/// Read off the rules: [`cards::card_length`]'s `None` cannot tell "never ends" from "nothing moves".
 fn endless_animation(animations: &[cards::Anim], css: &[CssRule]) -> bool {
     animations.iter().any(|anim| anim.repeat == f64::INFINITY)
         || css
@@ -267,13 +223,11 @@ fn endless_animation(animations: &[cards::Anim], css: &[CssRule]) -> bool {
             .any(|rule| rule.keyframes.is_some() && rule.repeat == f64::INFINITY)
 }
 
-/// One frame: every animation's value at `t` written into the attribute it animates, the animation tags taken out,
-/// and the CSS rules' interpolated declarations laid on their selectors as inline styles.
+/// One frame: each animation's value at `t` in its attribute, animation tags removed, CSS laid on as inline styles.
 fn frame(card: &Card, bounds: &[Bound], css: &[CssRule], t: f64) -> String {
     // Rewrite back-to-front so the byte ranges collected earlier stay valid.
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
-    // The stylesheet goes first if any rule was baked: a frame carries its values inline or not at all, and leaving
-    // `animation:` in place would have ffmpeg's own renderer animate the same picture a second time over ours.
+    // Drop the stylesheet when a rule was baked, or ffmpeg's renderer would animate the picture again over ours.
     if !css.is_empty() {
         if let Some(at) = style_block(&card.drawn) {
             edits.push((at.0, at.1, String::new()));
@@ -281,8 +235,7 @@ fn frame(card: &Card, bounds: &[Bound], css: &[CssRule], t: f64) -> String {
     }
     for bound in bounds {
         let Some(value) = cards::value_at(&bound.anim, t) else {
-            // Let go: past the end with no freeze the attribute returns to the file's own value, which is what the
-            // frame must show — so the tag simply goes and the element stays as written.
+            // Past the end with no freeze: the tag goes and the element shows the file's own value.
             edits.push((bound.at.0, bound.at.1, String::new()));
             continue;
         };
@@ -315,9 +268,7 @@ fn frame(card: &Card, bounds: &[Bound], css: &[CssRule], t: f64) -> String {
     out
 }
 
-/// `additive="sum"` means "on top of the attribute's own value", and [`cut_cards::number`] deliberately leaves the
-/// base to the caller so it is not added twice. Numbers add arithmetically; a transform list adds term by term,
-/// which is how SMIL composes two transforms on one axis at a time.
+/// `additive="sum"`: [`cut_cards::number`] leaves the base to the caller; numbers add, transforms add per term.
 fn add_base(value: &str, base: &str) -> String {
     let number = |text: &str| text.trim().parse::<f64>();
     if let (Ok(one), Ok(two)) = (number(value), number(base)) {
@@ -341,9 +292,7 @@ fn add_base(value: &str, base: &str) -> String {
         .join(" ")
 }
 
-/// Write `key="value"` into a tag, replacing the attribute if it is already there. When the element spells the same
-/// name twice (an outer tag and a nested one, as a `<g>` around a `<text>` both carry `transform` in a badge), only
-/// the FIRST is written: that is the element the child animation belongs to.
+/// Set `key="value"` in a tag; when the name appears twice (a `<g>` around a `<text>`), only the first is written.
 fn put_attribute(tag: &str, key: &str, value: &str) -> String {
     let quoted = format!("{key}=\"");
     if let Some(start) = tag.find(&quoted) {
@@ -385,16 +334,13 @@ fn add_style(tag: &str, style: &str) -> String {
     out
 }
 
-/// The byte range of the document's `<style …>…</style>` block, braces and all — what a baked frame drops.
 fn style_block(doc: &str) -> Option<(usize, usize)> {
     let open = doc.find("<style")?;
     let end = doc[open..].find("</style>")? + open + "</style>".len();
     Some((open, end))
 }
 
-/// Where a simple selector's elements are: `.class` matches a `class` attribute holding that word, `#id` an `id`,
-/// a bare name the tag's own name. §5 grants only these, and they are exactly the three that can be matched without
-/// a document tree.
+/// `.class`, `#id` or a bare tag name: §5's simple selectors, matchable without a document tree.
 fn find_selector(doc: &str, selector: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for part in selector.split(',').map(str::trim) {
@@ -431,14 +377,12 @@ fn find_selector(doc: &str, selector: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// One `@keyframes` step: the fraction it lands at and the declarations written there.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Step {
     pub at: f64,
     pub decls: Vec<(String, String)>,
 }
 
-/// One animated rule: what it selects, the properties it ramps, the curve, and when it runs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CssRule {
     pub selector: String,
@@ -454,8 +398,7 @@ pub struct CssRule {
 }
 
 impl CssRule {
-    /// The declaration this rule writes at `t`, already interpolated — or `None` before it begins, and after the end
-    /// unless `forwards` holds it.
+    /// The declaration at `t`, interpolated; `None` before the start, and after the end unless `forwards`.
     pub fn style_at(&self, t: f64) -> Option<String> {
         if self.steps.is_empty() || t < self.begin {
             return None;
@@ -513,7 +456,6 @@ fn decl_value(rule: &CssRule, decls: &[(String, String)]) -> Option<String> {
         .map(|(_, value)| value.clone())
 }
 
-/// Two values of one property and a fraction between them, through the bake's own three kinds.
 fn mix(from: String, to: String, at: f64) -> String {
     match (cards::parse_value(&from), cards::parse_value(&to)) {
         (Some(cards::Value::Colour(a)), Some(cards::Value::Colour(b))) => {
@@ -568,13 +510,11 @@ fn ease(curve: (f64, f64, f64, f64), x: f64) -> f64 {
     poly((lo + hi) / 2.0, y1, y2)
 }
 
-/// Every animated rule in the document's `<style>` blocks, with its `@keyframes` looked up in the same file.
 pub fn css_rules(doc: &str) -> Vec<CssRule> {
     let mut out = Vec::new();
     let mut rest = doc;
     while let Some(open) = rest.find("<style") {
-        // Start the body AFTER the `<style …>` tag's own `>`: slicing from `<style`'s end would leave the `>` at the
-        // head of the first selector, and `>.fade` is not a simple selector.
+        // After the tag's own `>`, else `>.fade` would head the first selector.
         let Some(tag_end) = rest[open..].find('>') else {
             break;
         };
@@ -589,9 +529,7 @@ pub fn css_rules(doc: &str) -> Vec<CssRule> {
         while let Some(rel) = body[from..].find('{') {
             let sel_start = from + rel;
             let selector = body[from..sel_start].trim();
-            // The block's own closing brace, found by counting: a `@keyframes` rule opens another brace per step, so
-            // the first `}` is a step's, not the rule's. Without this a rule written after its keyframes would be
-            // read as `{ from { opacity: 0`, which is no rule at all.
+            // The rule's own closing brace, by counting: a `@keyframes` rule opens one per step.
             let bytes = body.as_bytes();
             let mut depth = 1usize;
             let mut at = sel_start + 1;
@@ -611,7 +549,6 @@ pub fn css_rules(doc: &str) -> Vec<CssRule> {
             if selector.is_empty() || selector.starts_with('@') {
                 continue;
             }
-            // A comma-listed selector is simple only if every part is; `selector_simple` says so for the whole list.
             if !cards::selector_simple(selector) {
                 continue;
             }
@@ -627,8 +564,7 @@ pub fn css_rules(doc: &str) -> Vec<CssRule> {
     out
 }
 
-/// The `@keyframes` blocks of one sheet, by name. `from`/`to` and percentages both appear in real cards, so both
-/// are read; a name listed twice keeps the later block, which is what a cascade does.
+/// `@keyframes` blocks by name, `from`/`to` and percentages both; a name listed twice keeps the later block.
 fn keyframes_in(body: &str) -> Vec<(String, Vec<Step>)> {
     let mut out: Vec<(String, Vec<Step>)> = Vec::new();
     let mut rest = body;
@@ -636,7 +572,6 @@ fn keyframes_in(body: &str) -> Vec<(String, Vec<Step>)> {
         let after = &rest[rel + "@keyframes".len()..];
         let Some(brace) = after.find('{') else { break };
         let name = after[..brace].trim().trim_matches('"').to_string();
-        // Find the block's own closing brace by counting, since a keyframe step opens another.
         let mut depth = 1usize;
         let mut i = brace + 1;
         let bytes = after.as_bytes();
@@ -657,7 +592,6 @@ fn keyframes_in(body: &str) -> Vec<(String, Vec<Step>)> {
     out
 }
 
-/// The steps of one `@keyframes` block, in ascending order of the fraction they land at.
 fn steps_in(body: &str) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::new();
     let mut rest = body;
@@ -690,8 +624,7 @@ fn steps_in(body: &str) -> Vec<Step> {
     out
 }
 
-/// The one property a rule animates, its timing and its keyframes. A rule that declares an animation but names no
-/// known @keyframes keeps its name so the caller can say which card was drawn as a still.
+/// A rule naming no known @keyframes keeps its name, so the caller can say which card was drawn as a still.
 fn animated_rule(selector: &str, decls: &str, sheets: &[(String, Vec<Step>)]) -> Option<CssRule> {
     let declared = cards::css_declares(decls);
     let value = declared
@@ -700,9 +633,7 @@ fn animated_rule(selector: &str, decls: &str, sheets: &[(String, Vec<Step>)]) ->
         .map(|(_, value)| value.clone())?;
     let mut rule = CssRule {
         selector: selector.to_string(),
-        // The property the rule ramps comes from its OWN declarations when it names one (`opacity: 0` beside the
-        // animation), and otherwise from the keyframes it points at — a rule that only says `animation: fade 2s`
-        // takes whatever property `@keyframes fade` writes, which is the whole point of naming them.
+        // From the rule's own declarations when it names one, else from the keyframes it points at.
         property: declared
             .iter()
             .find(|(key, _)| matches!(key.as_str(), "opacity" | "transform" | "fill"))
@@ -712,7 +643,6 @@ fn animated_rule(selector: &str, decls: &str, sheets: &[(String, Vec<Step>)]) ->
         repeat: 1.0,
         ..Default::default()
     };
-    // The shorthand's words in any order: a duration, a delay, a count, a name, a standard easing.
     for word in value.split_whitespace() {
         if let Some(name) = cards::easing(word) {
             rule.easing = name;
@@ -790,7 +720,6 @@ fn animated_rule(selector: &str, decls: &str, sheets: &[(String, Vec<Step>)]) ->
     Some(rule)
 }
 
-/// When the CSS animations stop: the last one's end, and `None` if any of them never does.
 fn css_length(rules: &[CssRule]) -> Option<f64> {
     if rules.is_empty() {
         return None;
@@ -805,27 +734,19 @@ fn css_length(rules: &[CssRule]) -> Option<f64> {
     Some(last)
 }
 
-/// §8 (`refuses an absolute one`): named with the href, because "self-contained" on its own tells nobody which line
-/// of their file to change.
 pub fn refusal(file: &str, href: &str) -> String {
     format!("!!! card {file}: an href pointing at {href} \u{2014} a card has to carry its own images, so it is not baked")
 }
 
-/// §8 (`machine fonts as a family list, no @font-face`): said, not fatal — the card still draws, in whatever face
-/// the machine has, which is what a webfont would have failed to guarantee anyway.
 pub fn font_log(file: &str) -> String {
     format!(">>> card {file}: it asks for a @font-face the render cannot fetch \u{2014} a machine font is used")
 }
 
-/// §8, verbatim: a CSS animation whose @keyframes are not in the file has nothing to interpolate, so the card is a
-/// still and the person who wrote it is told which half is missing.
 pub fn no_keyframes(file: &str) -> String {
     let name = file.rsplit('/').next().unwrap_or(file);
     format!("{name}: a CSS animation with no @keyframes in the file \u{2014} drawn as a still")
 }
 
-/// The defaults a shipped card carries, as pairs. The stamp's argument string is the same `key=value&…` spelling as
-/// a path's query, so one reader serves both.
 pub fn merge_args(defaults: &str, path: &[(String, String)]) -> Vec<(String, String)> {
     let mut out = cards::split_path(&format!("c?{defaults}")).args;
     for (key, value) in path {
@@ -838,8 +759,7 @@ pub fn merge_args(defaults: &str, path: &[(String, String)]) -> Vec<(String, Str
     out
 }
 
-/// Which argument the path changed, for §8's "except that …" half: `None` when the card was drawn exactly as it
-/// shipped, because then there is nothing to except.
+/// §8's "except that …" half; `None` when the card was drawn exactly as it shipped.
 pub fn changed_note(defaults: &str, path: &[(String, String)]) -> Option<String> {
     if path.is_empty() {
         return None;
@@ -858,9 +778,7 @@ pub fn changed_note(defaults: &str, path: &[(String, String)]) -> Option<String>
     (!changed.is_empty()).then(|| changed.join(", "))
 }
 
-/// §8 (`it is redrawn from the generator with the path's parameters merged over those defaults`): the two shipped
-/// generators, chosen by the stamp's kind. An unknown kind is left as the file stands — somebody's card that names
-/// itself after ours still gets its holes filled, which is the honest half of the answer.
+/// §8: redrawn by the shipped generator the stamp's kind names; an unknown kind is left as the file stands.
 pub fn redraw(kind: &str, args: &[(String, String)]) -> String {
     let get = |key: &str| {
         args.iter()
@@ -873,7 +791,6 @@ pub fn redraw(kind: &str, args: &[(String, String)]) -> String {
             get("caption").as_deref().unwrap_or(""),
         ),
         cards::TIER => {
-            // The board's rows come from its own item list, keyed by tier letter; `new` carries per-item timing.
             let items: Vec<cards::Item> = args
                 .iter()
                 .flat_map(|(key, value)| cards::parse_items(&format!("{key}|{value}")))
@@ -888,28 +805,20 @@ pub fn redraw(kind: &str, args: &[(String, String)]) -> String {
     }
 }
 
-/// Is this file a card the render should arrive at? Any SVG insert goes through this module: an animated one is
-/// baked, a plain one is filled and written as one static file, and both cases need §8's note said.
 pub fn is_card(path: &str) -> bool {
     matches!(cut_insert::kind(path), cut_insert::Kind::Svg)
 }
 
-/// One card staged for its clip's encode: which input ffmpeg should open, and what had to be written first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Staged {
-    /// `(kind, path)` in the shape [`crate::produce_render::encode_command_with`] takes. `"card"` is a folder of baked
-    /// frames read as a sequence; `"svg"` is one static document, looped like any other still picture.
+    /// `(kind, path)` for [`crate::produce_render::encode_command_with`]: `"card"` a frame folder, `"svg"` one still.
     pub inputs: Vec<(String, String)>,
-    /// Files to write before the command is built: the filled card, or one document per frame.
     pub files: Vec<(std::path::PathBuf, String)>,
-    /// Lines the run prints about this card — §8's note and any refusal — said beside the clip they belong to.
     pub logs: Vec<String>,
-    /// Some = the baked card has no own length, so its slot is longer than one pass of it and ffmpeg must loop the
-    /// frames. `-t` on the output (`produce_render::output_limit`) is what makes looping safe.
+    /// The baked card has no own length, so ffmpeg loops the frames (`-t` on the output keeps that safe).
     pub loops: bool,
 }
 
-/// Read the card's file, arrive at it, and write what the bake produced under this clip's scratch folder.
 pub fn stage(clip: &crate::produce_render::Clip, resolved: Option<&str>) -> Option<Staged> {
     let path = resolved?;
     if !is_card(&clip.source) {
@@ -922,8 +831,7 @@ pub fn stage(clip: &crate::produce_render::Clip, resolved: Option<&str>) -> Opti
         ..Default::default()
     };
     if card.baked() {
-        // §8: `the bake writes one static SVG per frame (f%05d.svg)`, into a folder of its own beside the file it
-        // was baked from. ffmpeg reads the pattern, so the frames are only inputs once they are on disk.
+        // §8: the frames go into their own folder; ffmpeg reads the pattern, so they must be on disk first.
         let dir = clip.scratch.join(card.frame_dir());
         if std::fs::create_dir_all(&dir).is_err() {
             return None;
@@ -931,15 +839,12 @@ pub fn stage(clip: &crate::produce_render::Clip, resolved: Option<&str>) -> Opti
         for (name, text) in &card.frames {
             staged.files.push((dir.join(name), text.clone()));
         }
-        // The `%` of the pattern is spelled out by `frame_pattern`; the caller hands it over as the input path.
         staged
             .inputs
             .push(("card".to_string(), frame_pattern(&dir)));
         staged.loops = card.length.is_none();
         return Some(staged);
     }
-    // One static document: the filled card (or the redrawn one) under the scratch name §3 lists. A card that never
-    // animates is looped by the caller exactly as a still is, and `-t` trims it to the slot the cut gave it.
     let out = clip.scratch.join(card.still_name());
     staged.files.push((out.clone(), card.drawn.clone()));
     staged
@@ -949,7 +854,6 @@ pub fn stage(clip: &crate::produce_render::Clip, resolved: Option<&str>) -> Opti
     Some(staged)
 }
 
-/// The ffmpeg image2 pattern for a baked card's frames, given the folder they were written into.
 pub fn frame_pattern(dir: &std::path::Path) -> String {
     dir.join("f%05d.svg").display().to_string()
 }

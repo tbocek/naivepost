@@ -1,4 +1,4 @@
-//! What the Settings dialog's ten Test buttons and "Test All" decide (§5). Functions are handed what a request or binary answered and return the verdict, so pass/fail is testable without a server (decisions follow go/setup.go:520-815).
+//! What the Settings dialog's Test buttons and "Test All" decide (§5), from what a request or binary answered.
 
 use std::time::Duration;
 
@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 use crate::services::{self, AudioModel};
 
-/// The four audio.cpp rows, each with a Test button (§5): TTS model, ASR, diarization, separation.
 pub const AUDIO_ROWS: [(&str, &str); 4] = [
     ("TTS model", "clon"),
     ("ASR", "asr"),
@@ -14,13 +13,12 @@ pub const AUDIO_ROWS: [(&str, &str); 4] = [
     ("Separation", "sep"),
 ];
 
-/// The LLM test asks for one completion of sixteen tokens, so a rambling model is cut off (§5).
 pub const LLM_TEST_MAX_TOKENS: u32 = 16;
 pub const LLM_TEST_SECONDS: u64 = 60;
 pub const VISION_TEST_SECONDS: u64 = 120;
 pub const HEALTH_SECONDS: u64 = 15;
 
-/// The LLM test request body: one completion, `max_tokens` 16, thinking forced off in the three places servers read it (top level and `chat_template_kwargs`; prototype `thinkSwitch`), else a thinking model spends its tokens reasoning and the row goes red over a fine server. Not streamed.
+/// One completion, not streamed, thinking off everywhere servers read it, or a thinking model spends its tokens.
 pub fn llm_test_body(model: &str) -> Value {
     json!({
         "model": model,
@@ -33,12 +31,11 @@ pub fn llm_test_body(model: &str) -> Value {
     })
 }
 
-/// The four bytes of red the probe is filled with.
 const PROBE_RED: [u8; 3] = [0xDC, 0x00, 0x00];
-/// The probe's edge in pixels: above any vision encoder's patch size, few tokens (§5).
+/// Above any vision encoder's patch size, yet few tokens (§5).
 const PROBE_SIZE: u32 = 48;
 
-/// A 48 px solid red PNG written out here, not shipped as an asset; hence the hand-written encoder (stored-deflate zlib, no compression needed). The prototype uses `image/png` + `draw` (go/setup.go:541-547).
+/// A 48 px solid red PNG, encoded by hand (stored-deflate zlib) rather than shipped as an asset.
 pub fn red_square_png() -> Vec<u8> {
     let row_len = PROBE_SIZE as usize * 3;
     let mut raw = Vec::with_capacity((row_len + 1) * PROBE_SIZE as usize);
@@ -107,7 +104,7 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 fn adler32(data: &[u8]) -> u32 {
-    // 6552 is the largest n for which the sums cannot overflow a u32 before the modulo.
+    // 5552 is the largest n for which the sums cannot overflow a u32 before the modulo.
     const CHUNK: usize = 5552;
     let (mut a, mut b) = (1u32, 0u32);
     for block in data.chunks(CHUNK) {
@@ -121,7 +118,6 @@ fn adler32(data: &[u8]) -> u32 {
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// Standard-alphabet base64 with padding: a data URL read by the model's server must be the dialect every decoder implements.
 pub fn base64(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for group in data.chunks(3) {
@@ -142,7 +138,7 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
-/// The vision row's verdict: pass only if the model saw red (a text-only model, or vision without its mmproj, otherwise fails minutes into a run). Case-insensitive.
+/// Pass only if the model saw red (case-insensitive); a text-only model would otherwise fail minutes into a run.
 pub fn vision_verdict(reply: &str) -> Result<String, String> {
     if reply.to_lowercase().contains("red") {
         return Ok(format!("the model saw the red square: {reply:?}"));
@@ -153,7 +149,7 @@ pub fn vision_verdict(reply: &str) -> Result<String, String> {
     ))
 }
 
-/// The TTS endpoint row: healthy (`/health` at [`HEALTH_SECONDS`]) and able to clone a voice (family `index_tts2` or task `clon`); a server serving only step-1 models answers requests but cannot narrate.
+/// The TTS endpoint: healthy and able to clone a voice (family `index_tts2` or task `clon`).
 pub fn tts_endpoint_verdict(models: &[AudioModel]) -> Result<String, String> {
     if models.is_empty() {
         return Err("healthy, but serving no models".to_string());
@@ -178,7 +174,7 @@ pub fn tts_endpoint_verdict(models: &[AudioModel]) -> Result<String, String> {
         })
 }
 
-/// The verdict for one model id against the server's catalogue: is it there and declared for the task this step asks? An empty declared task passes (prototype `m.Task != "" && m.Task != task`, go/setup.go:691); a wrong one fails. `step` names who is asking (§8).
+/// Is the model in the catalogue and declared for this step's task? An empty declared task passes.
 pub fn model_verdict(
     models: &[AudioModel],
     wanted_id: &str,
@@ -203,7 +199,7 @@ pub fn model_verdict(
     }
 }
 
-/// The aligner row, with no box: alignment is asked by TASK, so the catalogue is the whole answer. [`services::pick_aligner`] is the run's own choice. No aligner is not a failure: joins fall back to the waveform ([`crate::degraded`]).
+/// Aligners are asked by task, so the catalogue is the whole answer; none is not a failure (waveform joins).
 pub fn aligner_verdict(configured: &str, models: &[AudioModel]) -> Result<String, String> {
     match services::pick_aligner(configured, models) {
         Some(id) => Ok(format!("{id:?} places the cut points, on the word")),
@@ -226,7 +222,7 @@ fn declared(models: &[AudioModel]) -> String {
     ids.join(", ")
 }
 
-/// What the pipeline asks ffmpeg for by name; each is a build option (rubberband and libx264 need `--enable-gpl`, subtitles needs libass) that would otherwise fail minutes into a render.
+/// Build options the pipeline needs (rubberband and libx264 need `--enable-gpl`, subtitles needs libass).
 pub const FF_FILTERS: [&str; 7] = [
     "rubberband",
     "subtitles",
@@ -239,7 +235,7 @@ pub const FF_FILTERS: [&str; 7] = [
 
 pub const FF_ENCODERS: [&str; 4] = ["libx264", "libx265", "aac", "libopus"];
 
-/// Which of `want` this build lacks, from the `-filters`/`-encoders` listing (name in the second whitespace field); a missing listing (`None`) counts as nothing checked.
+/// Which of `want` the `-filters`/`-encoders` listing lacks (the name is its second field).
 pub fn ffmpeg_missing<'a>(list: &str, want: &[&'a str]) -> Vec<&'a str> {
     want.iter()
         .filter(|name| {
@@ -253,7 +249,6 @@ pub fn ffmpeg_missing<'a>(list: &str, want: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// The ffmpeg row's verdict in §5's order: the binary, ffprobe beside it, then the build. This is a diagnosis order: a missing binary is not "built without rubberband".
 pub fn ffmpeg_verdict(
     resolved_path: Option<&str>,
     ffprobe_beside: bool,
@@ -301,7 +296,7 @@ pub fn ffmpeg_verdict(
 
 pub const FIREFOX_OFF: &str = "off";
 
-/// The firefox row's verdict: `off` passes, else it must run AND a real headless search must come back, since a firefox that prints its version but cannot be driven shows up as a model writing with no sources.
+/// `off` passes; else a real headless search must come back, as a version alone does not prove it can be driven.
 pub fn firefox_verdict(
     box_value: &str,
     version_stdout: Option<&str>,
@@ -332,7 +327,7 @@ pub fn firefox_verdict(
     }
 }
 
-/// No Save button (§5): the file is written 600 ms after the last keystroke and again on close if owed, so screen and disk never differ.
+/// No Save button (§5): written this long after the last keystroke, and on close if owed.
 pub const CONF_SAVE_WAIT: Duration = Duration::from_millis(600);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -342,7 +337,6 @@ pub struct SaveState {
 }
 
 impl SaveState {
-    /// A keystroke pushes the pending write back so typing writes once.
     pub fn touched(&mut self, now: Duration) {
         self.owed = true;
         self.due = Some(now + CONF_SAVE_WAIT);
@@ -352,12 +346,11 @@ impl SaveState {
         self.due
     }
 
-    /// Whether the timer may write now; a touched row says no until its new beat elapses.
     pub fn writable(&self, now: Duration) -> bool {
         self.owed && self.due.is_some_and(|due| now >= due)
     }
 
-    /// Closing: write if a beat has not elapsed (losing the last thing typed is the one failure to avoid). Consumes the debt.
+    /// Closing: write if owed (losing the last thing typed is the one failure to avoid); consumes the debt.
     pub fn close(&mut self) -> bool {
         let owed = self.owed;
         self.owed = false;
@@ -371,7 +364,7 @@ impl SaveState {
     }
 }
 
-/// What a save invalidates besides the file: the cached TTS model id and the "already listening on" note, which belong to the server being replaced (prototype go/setup.go:1227-1231).
+/// A save also drops the cached TTS model id and the "already listening on" note of the replaced server.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Draft {
     pub state: SaveState,
@@ -380,7 +373,6 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Write if the beat has elapsed. Only a save clears both caches, not a pending keystroke.
     pub fn save(&mut self, now: Duration) -> bool {
         if !self.state.writable(now) {
             return false;
@@ -401,12 +393,11 @@ impl Draft {
     }
 }
 
-/// The LLM row's verdict: the answer and how long it took (§5). The wait tells a cold server loading from a hung one (prototype `go/setup.go:534`).
+/// The answer and how long it took: the wait tells a cold server from a hung one (§5).
 pub fn llm_verdict(model: &str, seconds: f64, reply: &str) -> String {
     format!("{model} answered in {seconds:.1} s: {reply:?}")
 }
 
-/// The audio.cpp endpoint row: `/health` answered (at [`HEALTH_SECONDS`]) and its catalogue names a voice (§5), in one sentence; the voice half is [`tts_endpoint_verdict`].
 pub fn audio_health_verdict(health_ms: u64, models: &[AudioModel]) -> Result<String, String> {
     if models.is_empty() {
         return Err("healthy, but serving no models".to_string());
@@ -417,14 +408,13 @@ pub fn audio_health_verdict(health_ms: u64, models: &[AudioModel]) -> Result<Str
     ))
 }
 
-/// What the sd.cpp row reads from `GET /sdcpp/v1/capabilities`: the loaded weights and what it can generate; it only proves a model that draws is behind the port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdCaps {
     pub weights: String,
     pub modes: Vec<String>,
 }
 
-/// sd-server's capabilities reply: the weights are an OBJECT (`"model": {"name": …, "path": …, "stem": …}`) named by its stem, else file name; modes are `"supported_modes": ["img_gen"]`. A non-JSON reply is said so with serde's reason (reading `model` as a string once failed on every real server).
+/// The weights are an object named by its stem, else file name; modes are `supported_modes`.
 pub fn sd_caps(body: &str) -> Result<SdCaps, String> {
     #[derive(serde::Deserialize, Default)]
     struct Model {
@@ -461,10 +451,10 @@ pub enum SdProbe {
     Unreachable,
 }
 
-/// The sd.cpp row's verdict: capabilities → "<weights> is loaded and can draw" (§5). `Err` is the call failing; its shape is the advice, since a port serving only `/v1/models` is an OpenAI-only tenant ([`crate::services::Endpoint`]).
+/// `Err`'s shape is the advice: a port serving only `/v1/models` is an OpenAI-only tenant.
 pub fn sd_verdict(capabilities: Result<&SdCaps, SdProbe>) -> Result<String, String> {
     match capabilities {
-        // A build reporting modes must list `img_gen` (a video-model server fails every draw); one reporting none is older, not broken.
+        // Reported modes must include `img_gen`; a build reporting none is older, not broken.
         Ok(caps)
             if !caps.weights.trim().is_empty()
                 && !caps.modes.is_empty()
@@ -495,10 +485,9 @@ pub fn sd_verdict(capabilities: Result<&SdCaps, SdProbe>) -> Result<String, Stri
     }
 }
 
-/// The prefix of every Test line in the main log (§5: `settings: …`), with the row's name inside the line.
 pub const LOG_PREFIX: &str = "settings:";
 
-/// One Test line in the main log: `settings: <row>: <verdict>`, or `-- <reason>` on failure. The caller adds the `!!!` marker.
+/// `settings: <row>: <verdict>`, or `-- <reason>` on failure; the caller adds the `!!!` marker.
 pub fn log_line(name: &str, verdict: &Result<String, String>) -> String {
     match verdict {
         Ok(detail) => format!("{LOG_PREFIX} {name}: {detail}"),
@@ -514,7 +503,7 @@ pub enum Phase {
     Finished(Result<String, String>),
 }
 
-/// One Test button: `press` takes the value the box holds at that moment (§5 "reads what is TYPED"), as the file lags the keyboard by [`CONF_SAVE_WAIT`].
+/// One Test button; it tests what is typed (§5), as the file lags the keyboard by [`CONF_SAVE_WAIT`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestRow {
     pub name: &'static str,
@@ -531,7 +520,7 @@ impl TestRow {
         }
     }
 
-    /// The press: remember what was typed, drop any earlier verdict, spin (a stale ✓ would lie about the new address).
+    /// Remember what was typed, drop any earlier verdict and spin: a stale ✓ would lie about the new address.
     pub fn press(&mut self, typed: &str) {
         self.typed = typed.to_string();
         self.phase = Phase::Running;
@@ -542,7 +531,6 @@ impl TestRow {
     }
 }
 
-/// The Settings dialog's own log of test verdicts; the first failure opens it ([`TestLog::open`], [`TestLog::push`]; spec/03-shell.md §8).
 #[derive(Debug, Clone, Default)]
 pub struct TestLog {
     pub lines: Vec<String>,
@@ -550,12 +538,11 @@ pub struct TestLog {
 }
 
 impl TestLog {
-    /// Collapsed until a row reports something.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// One verdict; the first failure opens the log and it never closes itself, so the reason stays visible.
+    /// The first failure opens the log, and it never closes itself.
     pub fn push(&mut self, verdict: String, passed: bool) {
         if !passed {
             self.open = true;

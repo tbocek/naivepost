@@ -1,14 +1,6 @@
-// F2.14 §S3 through the WIRE: the Cut page's own ▶, and what the page is left holding.
-//
-// `tests/suite/suggest_flow.rs` proves §S3 as arithmetic on `suggest::apply`'s answer, and
-// `tests/suite/f2_14_press_model.rs` proves the press telephones the address the settings hold. What neither
-// pins is §S3's OBSERVABLE half from the door: that one click leaves the walked-back scenes ON the page,
-// WRITES them where a re-open reads them, gives all of it back in ONE ↶, keeps a hand-placed card nobody
-// proposed, and puts §S3's two `>>>` lines in the log the log window shows. Those five things are what
-// codehalter could not see happening, so they are all asserted here after ONE real click, on one window.
-//
-// One scenario per binary, as in every `f2_14_press_*` file: GTK allows exactly one
-// `adw::Application::run_with_args` per process.
+// F2.14 §S3 through the wire: one real click on ▶ leaves the walked-back scenes on the page, writes them where a
+// re-open reads them, keeps a hand-placed card, logs §S3's two `>>>` lines, and gives it all back in one ↶.
+// One scenario per binary: GTK allows one `adw::Application::run_with_args` per process.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,9 +23,7 @@ static RAN_LANDED: AtomicBool = AtomicBool::new(false);
 static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_LOG: AtomicBool = AtomicBool::new(false);
 
-/// The card the person placed by hand: `s == e` with a `dur` is how `Seg::is_insert` reads a spliced
-/// card, and §S3 says a suggestion has no claim on it. It sits past every scene the model stamps, so it
-/// cannot be confused with landed footage.
+/// A spliced card past every scene the model stamps, so it cannot be confused with landed footage.
 fn hand_placed_card() -> Seg {
     Seg {
         s: 100.0,
@@ -44,9 +34,7 @@ fn hand_placed_card() -> Seg {
     }
 }
 
-/// An effect pointing at footage the walk-back is about to keep, so §S3's clamp keeps it and the second
-/// `>>>` line has something to count. `Fx::spans()` is `(t, t + dur)` and `clamp_one` keeps a band that
-/// lies inside a surviving scene, which 10–14 s does inside the 4–18 s scene the correction round places.
+/// A zoom at 10–14 s, inside the 4–18 s scene the correction places: §S3's clamp keeps it for the second `>>>` line.
 fn kept_zoom() -> Fx {
     Fx {
         kind: "zoom".to_string(),
@@ -72,17 +60,12 @@ fn base_cut() -> Cut {
     }
 }
 
-/// The one round: stage a session, build the window on the Cut tab, point the settings at the fake
-/// server, click ▶ ONCE, and read everything below off the page that click left.
 fn round(app: &adw::Application) {
     let f = Fixture::fresh("s3-land")
         .with_timeline()
-        // One mark, so §S1's word gate passes; it sits past every word below, so §S3's mark removal has
-        // nothing to take out of the scenes the model places.
+        // Past every word, so §S1 passes while §S3's mark removal has nothing to take out.
         .with_marks(&[retake(50.0, 51.0)])
-        // The walk-back snaps every edge to a word edge (`cut_suggest_model_run::walk_of`), so 4.0/18.0
-        // and 24.0/38.0 are the only stamps that survive untouched; the first plan's 30.5 s slip is the
-        // fault the correction round has to repair, exactly as in `f2_14_press_model.rs`.
+        // The walk-back snaps every edge to a word edge: 4.0/18.0 and 24.0/38.0 survive; the 30.5 s slip is repaired.
         .with_words(&[
             ("point", 4.0),
             ("mid", 10.0),
@@ -90,9 +73,7 @@ fn round(app: &adw::Application) {
             ("next", 25.0),
             ("end", 38.0),
         ]);
-    // TWO asks: the first plan is refused by the tool (a 0.5 s scene is under `cutpass::MIN_SCENE_SECONDS`),
-    // the second repairs it and calls `finish_cut`, which passes. `tool_loop` ends a run on the turn that
-    // carries `finish_cut`, so one round per ask.
+    // Two asks: the first plan is refused (a 0.5 s scene is under `cutpass::MIN_SCENE_SECONDS`), the second passes.
     let llm = harness::FakeLlm::start(vec![
         tool_turn(&[
             (
@@ -137,18 +118,16 @@ fn round(app: &adw::Application) {
     let before = std::fs::read(f.tree.cut_json()).is_ok();
     let logs_before = ui::window_logs().len();
 
-    // THE CLICK — the run bar's own ▶, the widget the spec's entry node names.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"
     );
     settle();
 
-    // The ask really went out, so what follows is a suggestion the model made, not a scripted state.
     let seen = llm.drain();
     assert!(
         seen.len() >= 2,
@@ -156,7 +135,7 @@ fn round(app: &adw::Application) {
         seen.len()
     );
 
-    // --- §S3: the page holds the WALKED-BACK scenes -------------------------------------------
+    // §S3: the page holds the walked-back scenes.
     let on_screen = ui::window_preview::newest_review_cut();
     let footage: Vec<&Seg> = on_screen
         .segs
@@ -174,7 +153,6 @@ fn round(app: &adw::Application) {
         "each landed scene is footage, not a stamp: {:?}",
         on_screen.segs
     );
-    // §S3's snap: at least one edge is NOT the second the model typed, because the walk moved it.
     let typed = [3.0_f64, 19.0, 24.0, 40.0, 4.0, 18.0, 30.0, 30.5];
     assert!(
         footage
@@ -184,7 +162,6 @@ fn round(app: &adw::Application) {
         "the walk-back moved an edge off the model's number: {:?}",
         on_screen.segs
     );
-    // Hand-placed inserts are kept: §S3 says a suggestion replaces the footage half, never a card.
     assert!(
         on_screen
             .segs
@@ -195,7 +172,7 @@ fn round(app: &adw::Application) {
     );
     RAN_LANDED.store(true, Ordering::SeqCst);
 
-    // --- §S3's persist: a re-open reads exactly what the page shows ----------------------------
+    // §S3's persist: a re-open reads exactly what the page shows.
     let saved = naivepost::cut::load(&f.tree).expect("the suggestion was persisted");
     assert_ne!(
         saved.segs,
@@ -222,7 +199,7 @@ fn round(app: &adw::Application) {
         saved.fx
     );
 
-    // --- §S3's two log lines, printed by the press --------------------------------------------
+    // §S3's two log lines, printed by the press.
     let logs: Vec<String> = ui::window_logs()[logs_before..].to_vec();
     assert!(
         logs.iter()
@@ -236,7 +213,6 @@ fn round(app: &adw::Application) {
         }),
         "§S3's second line reached the log through the press: {logs:?}"
     );
-    // The status row says the same thing the log's first line does, minus the `>>> ` marker.
     assert!(
         status_text(&window).contains("segments"),
         "the status row carries the suggestion's sentence: {:?}",
@@ -244,8 +220,7 @@ fn round(app: &adw::Application) {
     );
     RAN_LOG.store(true, Ordering::SeqCst);
 
-    // --- §S3's one Undo ----------------------------------------------------------------------
-    // One step for the scenes and their effects together.
+    // §S3's one ↶: one step for the scenes and their effects together.
     let first = ui::press_undo(&window);
     settle();
     let after_first = ui::window_preview::newest_review_cut();
@@ -305,12 +280,8 @@ fn f2_14_s3_one_undo_takes_the_suggestion_back() {
     assert!(RAN_UNDO.load(Ordering::SeqCst), "the undo check never ran");
 }
 
-/// The three checks read one click: `#[test]` functions run in parallel threads inside one process, and
-/// GTK allows one application loop, so the round runs once, inside the first test that asks.
-/// Each check reads the whole round, so it stops as soon as its own flag is set: three identical rounds
-/// would each dial the fake server and each push the page's history, and the third would assert about a
-/// page the second already moved. ONE round runs the three checks in order — which also puts the ↶ last,
-/// after the landing, the persist and the log lines have all been read off the same click.
+/// GTK allows one application loop and `#[test]`s run in parallel, so one round runs the three checks in order, the ↶
+/// last.
 fn one_round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

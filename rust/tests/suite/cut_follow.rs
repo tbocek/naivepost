@@ -16,7 +16,6 @@ fn rows(found: &[Switch]) -> Vec<i32> {
     found.iter().map(|switch| switch.row).collect()
 }
 
-/// S4: the picture changes a moment before the new speaker's first word.
 #[test]
 fn f2_15_s4_the_switch_leads_the_first_word() {
     let (found, interjections) =
@@ -53,7 +52,6 @@ fn f2_15_s4_the_lead_stops_at_the_last_word_and_an_overlap_switches_on_the_word(
     );
 }
 
-/// S3: a short "mhm" inside the other's talk, or just before they go on, does not take the picture.
 #[test]
 fn f2_15_s3_an_interjection_does_not_take_the_floor() {
     let (found, interjections) = cut_follow::switches(&[
@@ -70,7 +68,6 @@ fn f2_15_s3_an_interjection_does_not_take_the_floor() {
     assert_eq!(interjections, 0);
 }
 
-/// S3: one speaker's lines less than a second apart are one stretch of talk.
 #[test]
 fn f2_15_s3_close_lines_of_one_speaker_are_one_stretch() {
     let talk = cut_follow::stretches(&[(0.0, 4.0, HOST), (4.6, 9.0, HOST), (12.0, 15.0, HOST)]);
@@ -78,7 +75,6 @@ fn f2_15_s3_close_lines_of_one_speaker_are_one_stretch() {
     assert!((talk[0].e - 9.0).abs() < 1e-9);
 }
 
-/// S4: a shot that would last under the shortest is not made; the picture stays.
 #[test]
 fn f2_15_s4_no_shot_under_the_shortest() {
     let (found, _) = cut_follow::switches(&[
@@ -107,8 +103,7 @@ fn scene(s: f64, e: f64) -> Seg {
     }
 }
 
-/// S5: a scene is split at the switches inside it, each piece on its speaker's camera; nothing is added,
-/// removed or moved.
+/// S5: each piece on its speaker's camera; nothing is added, removed or moved.
 #[test]
 fn f2_15_s5_scenes_are_split_at_the_switches() {
     let (found, _) =
@@ -185,8 +180,7 @@ fn line(start: f64, end: f64, who: &str) -> SessionLine {
     }
 }
 
-/// S1–S6 through the door: who.json says whose camera is whose, the session's lines say who talks, and
-/// the landed scenes come back split, with the log's two kinds of line.
+/// S1–S6 through the door: who.json and the session's lines in; split scenes and the log's two kinds of line out.
 #[test]
 fn f2_15_follow_reads_who_json_and_the_session() {
     let dir = common::temp_dir_created("cut_follow_door").join("talk.naivepost");

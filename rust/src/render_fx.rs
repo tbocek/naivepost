@@ -1,5 +1,5 @@
-//! §06-effects#4-render: the render's half of every effect (`spec/06-effects.md` §4; its six bullets are read as S1..S6 and the frame-box rule as S7). Turns an effect record into filter TEXT and the arithmetic behind it; never runs ffmpeg ([`crate::subprocess`]) or touches a window.
-//! Three §4 values live once below and are catalogued by `params::cut()` / `params::engineering()`: the animated camera grid, the `zoompan` depth cap, and the resolution tier.
+//! §06-effects#4-render: the render's half of every effect — filter text and its arithmetic (§4's bullets read as
+//! S1..S6, the frame-box rule as S7); never runs ffmpeg.
 
 use crate::cut::{EffectKind, Fx};
 use crate::fx_lane;
@@ -8,10 +8,9 @@ use crate::fx_text;
 use crate::fx_zoom;
 use crate::produce_fx_chain::even;
 
-/// §4 (`the resolution tier names the short side`): 1080p is 1080 on the SHORT edge (9:16 is 1080×1920), the one number that survives a change of shape.
+/// §4: the tier names the short side (9:16 is 1080×1920), the one number that survives a change of shape.
 pub const TIER_SHORT_SIDE: i32 = 1080;
 
-/// S7 (`no aspect → the footage's own`): `cut.aspect` empty or `"source"` (both spellings arrive here).
 pub fn frame_box(aspect: &str, src_w: i32, src_h: i32) -> (i32, i32) {
     if aspect.is_empty() || aspect == crate::fx_aspect::SOURCE {
         return (src_w, src_h);
@@ -22,7 +21,6 @@ pub fn frame_box(aspect: &str, src_w: i32, src_h: i32) -> (i32, i32) {
     };
     let short_side = TIER_SHORT_SIDE;
     if w <= h {
-        // Tall shape: width is the tier's edge; a square lands here too (`tier_other` returns the short side for equal legs).
         return (even(short_side), even(tier_other(short_side, w, h)));
     }
     // Even sides: all offered encoders are 4:2:0.
@@ -40,7 +38,6 @@ fn tier_other(short_side: i32, short_leg: i32, long_leg: i32) -> i32 {
     ((short_side as i64 * long_leg as i64) / short_leg.max(1) as i64) as i32
 }
 
-/// S1 (`the middle carries the rate (setpts=PTS/rate)`): a stretch at 1× needs no filter.
 pub fn setpts(rate: f64) -> Option<String> {
     if rate == 1.0 {
         return None;
@@ -48,7 +45,7 @@ pub fn setpts(rate: f64) -> Option<String> {
     Some(format!("setpts=PTS/{rate}"))
 }
 
-/// S1 (`sound by atempo chain`): tempo held, rates beyond one `atempo` (below 0.5, above 2 on old builds) reached by chaining halves and doublings.
+/// S1: tempo held; rates beyond one `atempo` (below 0.5, above 2 on old builds) chain halves and doublings.
 pub fn atempo_chain(rate: f64) -> String {
     if rate <= 0.0 || rate == 1.0 {
         return String::new();
@@ -69,7 +66,6 @@ pub fn atempo_chain(rate: f64) -> String {
     parts.join(",")
 }
 
-/// S1 (`asetrate when pitched`): the sound goes with the picture's clock by moving the sample rate and resampling back to 48 kHz.
 pub fn asetrate_chain(rate: f64) -> String {
     if rate <= 0.0 || rate == 1.0 {
         return String::new();
@@ -77,7 +73,6 @@ pub fn asetrate_chain(rate: f64) -> String {
     format!(",asetrate=48000*{rate},aresample=48000")
 }
 
-/// S1 (`a mute expression when silent`): silence the whole bed, as the preview does (§06-effects §9 MUST row).
 pub fn mute_expr(spans: &[(f64, f64)]) -> String {
     let windows: Vec<String> = spans
         .iter()
@@ -86,21 +81,18 @@ pub fn mute_expr(spans: &[(f64, f64)]) -> String {
     format!("volume=0:enable='{}'", windows.join("+"))
 }
 
-/// S1 (`a planned 1× read head with 0.15 s dips at run ends`): `(in, out)` fade windows in the run's seconds, [`fx_lane::SOUND_DIP_SECONDS`] each.
+/// S1: `(in, out)` dip windows at a read head's run ends, [`fx_lane::SOUND_DIP_SECONDS`] each.
 pub fn read_head(run: (f64, f64)) -> (f64, f64) {
     let dip = fx_lane::SOUND_DIP_SECONDS;
     let len = (run.1 - run.0).max(0.0);
-    // A run shorter than two dips shares what it has.
     let share = (len / 2.0).min(dip);
     (run.0 + share, run.1 - share)
 }
 
-/// S1: the sound of one sped stretch, one of §4's four answers by `snd` ([`crate::cut_speed`]: `""`, `"pitch"`, `"own"`, `"scene"`, `"mute"`).
 pub fn sound_filters(rate: f64, snd: &str) -> Vec<String> {
     match snd {
         "pitch" => vec![asetrate_chain(rate).trim_start_matches(',').to_string()],
         "mute" => vec![mute_expr(&[(0.0, f64::MAX)])],
-        // The sound stays at 1× while the picture runs on: only the dip windows are named (§4 "planned").
         "own" | "scene" => {
             let (in_at, out_at) = read_head((0.0, 1.0));
             vec![format!("read head at 1x: dips {in_at}..{out_at}")]
@@ -115,7 +107,7 @@ pub fn sound_filters(rate: f64, snd: &str) -> Vec<String> {
     }
 }
 
-/// S2 (`a still of the frame at t … overlaid with alpha fades for the frozen spans; footage runs on at 1×`): the freeze is not a rate; giving it one would make slow motion, which is why [`crate::cut_speed`] refuses to clamp it.
+/// S2: footage runs on at 1× under a still; the freeze is not a rate (one would make slow motion).
 pub fn still_overlay(frozen: (f64, f64), fades: (f64, f64), frame: (i32, i32)) -> Overlay {
     let mut built = overlay(frozen, fades, (0, 0, frame.0, frame.1));
     built.prep.insert(
@@ -125,10 +117,9 @@ pub fn still_overlay(frozen: (f64, f64), fades: (f64, f64), frame: (i32, i32)) -
     built
 }
 
-/// §4 (`at fixed fps (default 30)`): the grid an animated camera is sampled on; the render's default rate, same as the preview.
 pub const ZOOM_GRID_FPS: f64 = 30.0;
 
-/// §4 (`> 10× capped`): how deep `zoompan` goes before it blurs to one pixel; deeper samples are pulled back and the log says so.
+/// §4 (`> 10× capped`): deeper, `zoompan` blurs to one pixel; deeper samples are pulled back and logged.
 pub const ZOOM_DEPTH_CAP: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,14 +130,11 @@ pub struct Sample {
     pub hf: f64,
 }
 
-/// How deep a zoom is before its window is wholly the output's shape on the picture ([`window_on_picture`]): from the
-/// whole frame at rest (hf 1) the window moves to it linearly, so a glide never jumps.
+/// From the whole frame at rest (hf 1) the window moves linearly to the output's shape, so a glide never jumps.
 pub const SHAPED_BY_HF: f64 = 0.75;
 
-/// §06 §4, answer A (2026-11-21): where a zoom looks when the output's shape is not the recording's, a 9:16 short cut
-/// from 16:9 footage. The window is the OUTPUT's shape, `hf` of the picture's height (narrowed to fit its width), centred
-/// on (cx, cy) of the picture and kept inside it, so the zoomed frame is all picture and fills the output; the bars a
-/// letterboxed frame carries are never zoomed into. Returns `(x, y, w, h)` in the picture's own units, `pic` its size.
+/// §06 §4 A: a zoom window of the output's shape, `hf` of the picture's height, kept inside the picture so the
+/// letterbox bars are never zoomed into; `(x, y, w, h)` in the picture's units.
 pub fn window_on_picture(
     cx: f64,
     cy: f64,
@@ -165,16 +153,10 @@ pub fn window_on_picture(
     (x, y, w, h)
 }
 
-/// How far a zoom of depth `hf` has moved from the whole frame toward [`window_on_picture`]: 0 at rest, 1 from
-/// [`SHAPED_BY_HF`] deeper.
 pub fn shaped_weight(hf: f64) -> f64 {
     ((1.0 - hf.min(1.0)) / (1.0 - SHAPED_BY_HF)).clamp(0.0, 1.0)
 }
 
-/// The render's camera samples moved onto the picture inside the output frame ([`window_on_picture`]): the frame holds
-/// the recording fitted inside it (bars where the shapes differ), and the camera chain measures its window on that
-/// frame. Unchanged where the output is the recording's shape. First rewrite: the window was measured on the frame,
-/// bars included, so a 9:16 zoom magnified the blurred bars with the picture between them.
 pub fn onto_picture(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Vec<Sample> {
     let (sw, sh) = (f64::from(src.0), f64::from(src.1));
     let (fw, fh) = (f64::from(frame.0), f64::from(frame.1));
@@ -193,7 +175,6 @@ pub fn onto_picture(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> V
         .map(|sample| {
             let (x, y, w, h) = window_on_picture(sample.cx, sample.cy, sample.hf, (pw, ph), out_a);
             let k = shaped_weight(sample.hf);
-            // From the whole frame (0, 0, fw, fh) to the window on the picture: both the output's shape, so every step is.
             let left = k * (px + x);
             let top = k * (py + y);
             let wide = fw + k * (w - fw);
@@ -208,17 +189,13 @@ pub fn onto_picture(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> V
         .collect()
 }
 
-/// §4 (2026-11-20): how far apart a glide is sampled. A glide is a curve (eased, and even in how close the picture
-/// is: `fx_zoom::camera_at`), so the straight lines between samples must be short to follow it: one frame at 30.
+/// §4: a glide is a curve (`fx_zoom::camera_at`), so its samples must be short: one frame at 30.
 pub const GLIDE_SAMPLE_SECONDS: f64 = 1.0 / 30.0;
 
-/// How long before a breakpoint its "just before" sample stands: well inside one frame, and more than the 1 ms two
-/// samples are merged within.
 pub const JUMP_SECONDS: f64 = 0.002;
 
-/// §4 (`sampled at clip ends and every zoom's breakpoints, straight lines between`): a zoom has four moments (arriving, parked, letting go, gone); missing one makes a hold drift.
-/// Inside each glide the camera is sampled every [`GLIDE_SAMPLE_SECONDS`] too, so the render moves on the preview's
-/// curve rather than in a straight line between the glide's ends.
+/// §4: sampled at clip ends and every zoom's four moments (a missing one makes a hold drift), and every
+/// [`GLIDE_SAMPLE_SECONDS`] inside each glide, so the render follows the preview's curve.
 pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     let mut at = vec![sess_s, sess_s + span];
     let glide = |from: f64, to: f64, at: &mut Vec<f64>| {
@@ -233,10 +210,7 @@ pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     {
         let (tin, tout) = glides(zoom);
         let end = zoom.t + zoom.dur.max(0.0);
-        // Each breakpoint also sampled a hair before it, so a camera that JUMPS there (a zoom with no glide in, or held
-        // to its end with none out) jumps between those two samples instead of being drawn as one straight line from
-        // the breakpoint before (2026-11-20: a push-in held to its scene's end was wide at its end second, so the
-        // render crept back out across the whole hold — "slowly up/down like staircases").
+        // Each breakpoint also sampled a hair before, so a camera that jumps there jumps instead of creeping in a line.
         for point in [zoom.t, zoom.t + tin, end - tout, end] {
             at.extend([point - JUMP_SECONDS, point]);
         }
@@ -250,9 +224,6 @@ pub fn camera_samples(fx: &[Fx], sess_s: f64, span: f64) -> Vec<Sample> {
     at.dedup_by(|a, b| (*a - *b).abs() < 0.001);
     at.iter()
         .map(|t| {
-            // The preview's walk and nothing else: `camera_at` already settles on a staying zoom once it has ended
-            // (F3.2, first rewrite: every sample at or after any staying zoom's start was forced to that zoom's rect,
-            // so its own glide in and every zoom drawn after it never reached the render).
             let frame = fx_zoom::camera_at(fx, *t);
             Sample {
                 t: *t,
@@ -280,12 +251,8 @@ fn near(a: &Sample, b: &Sample) -> bool {
     (a.cx - b.cx).abs() < 1e-9 && (a.cy - b.cy).abs() < 1e-9 && (a.hf - b.hf).abs() < 1e-9
 }
 
-/// §4 (2026-11-20): the camera on the clip's own frame grid (`fps` frames a second enter it): a moving camera whose
-/// rectangles stay inside the picture is ONE `perspective` warp, its four corners the rectangle's at every frame,
-/// sampled between pixels (cubic). `zoompan` places its window on whole source pixels, so a glide stalled on every
-/// fifth frame and jumped (measured on a line: steps of 0.0, 2.5, 2.0, 2.5, 2.6, 0.0 px a frame where 2.0 … 2.4 was
-/// asked) — the person saw the picture shake sideways and climb in stairs, never in the preview. A still camera, a
-/// rectangle reaching off the picture (black padding) and an unknown grid keep [`camera_chain`].
+/// §4: a moving camera inside the picture is one `perspective` warp on the frame grid, sampled between pixels;
+/// `zoompan` snaps to whole pixels and shakes. A still camera, padding or an unknown grid keep [`camera_chain`].
 pub fn camera_chain_on(
     samples: &[Sample],
     src: (i32, i32),
@@ -300,8 +267,7 @@ pub fn camera_chain_on(
     {
         return camera_chain(samples, src, frame);
     }
-    // `perspective` counts the frame it is drawing from 1, so the clip's first frame is `in` 1: its second is (in−1)/fps
-    // (read as `in/fps`, every frame was drawn one frame early and a zoom held to its end let go on the last frame).
+    // `perspective` counts frames from 1, so the clip's second is (in−1)/fps; `in/fps` draws a frame early.
     let clock = format!("((in-1)/{fps})");
     let ts: Vec<f64> = samples.iter().map(|s| s.t).collect();
     let along = |pick: fn(&Sample) -> f64| {
@@ -309,8 +275,6 @@ pub fn camera_chain_on(
         piece_expr_on(&ts, &vs, &clock)
     };
     let (cx, cy, hf) = (along(|s| s.cx), along(|s| s.cy), along(|s| s.hf));
-    // The rectangle in the picture's own pixels (`W`, `H`), as [`rect_px`] measures it: `hf` of the height, the
-    // output's shape wide, centred on (cx, cy).
     let high = format!("(({hf})*H)");
     let wide = format!("({high}*{out_a:.6})");
     let left = format!("(({cx})*W-{wide}/2)");
@@ -327,7 +291,6 @@ pub fn camera_chain_on(
     chain
 }
 
-/// §4: the filters that realise the camera. A still camera is two; a moving one pads black where a rectangle reaches past the source, crops to the union of every rectangle grown to the output shape, and runs `zoompan` on piecewise-linear expressions of input time.
 pub fn camera_chain(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Vec<String> {
     if samples.is_empty() {
         return vec![format!("scale={}:{}", frame.0, frame.1)];
@@ -378,7 +341,6 @@ fn rect_px(s: &Sample, src: (i32, i32), out_a: f64) -> (f64, f64, f64, f64) {
     )
 }
 
-/// §4 (`pad black as needed`): only when a rectangle reaches past the source, else every frame is rescaled for nothing.
 fn pad_box(samples: &[Sample], src: (i32, i32), out_a: f64) -> Option<(i32, i32, i32, i32)> {
     let mut left = 0.0_f64;
     let mut top = 0.0_f64;
@@ -391,9 +353,7 @@ fn pad_box(samples: &[Sample], src: (i32, i32), out_a: f64) -> Option<(i32, i32,
         right = right.max(x + w);
         bottom = bottom.max(y + h);
     }
-    // Within half a pixel of the edge is inside: a box stored to six places (the interview's `cy` 0.384615 with `hf`
-    // 0.769231, the top kept) reaches 0.0005 px past it, and taking that for "off the picture" sent every such zoom down
-    // the padded `zoompan` path that shakes (2026-11-20).
+    // Within half a pixel of the edge is inside: a box stored to six places reaches 0.0005 px past it.
     let slack = 0.5;
     if left >= -slack
         && top >= -slack
@@ -418,13 +378,11 @@ fn clip_int(v: f64, max: i32) -> i32 {
     (v.round() as i32).clamp(0, max.max(0))
 }
 
-/// §4 (`piecewise-linear expressions`): a value over input time as nested `if`s, flat past either end; exact because the camera is a straight lerp between breakpoints, as in the preview.
+/// §4: nested `if`s, flat past either end; exact because the camera is a straight lerp between breakpoints.
 pub fn piece_expr(ts: &[f64], vs: &[f64]) -> String {
     piece_expr_on(ts, vs, "it")
 }
 
-/// [`piece_expr`] over any clock: `clock` is the expression that gives the clip's second (`it` for `zoompan`,
-/// `((in-1)/30)` — the frame number on the clip's 30-a-second grid, counted from 1 — for `perspective`).
 pub fn piece_expr_on(ts: &[f64], vs: &[f64], clock: &str) -> String {
     let n = ts.len().min(vs.len());
     if n == 0 {
@@ -447,7 +405,6 @@ pub fn piece_expr_on(ts: &[f64], vs: &[f64], clock: &str) -> String {
     expr
 }
 
-/// §4: how deep the moving window goes, in box heights per window (`zoompan`'s measure); the deepest is read against the cap.
 pub fn zoom_depths(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Vec<f64> {
     let out_a = frame.0 as f64 / frame.1 as f64;
     let box_h = union_height(samples, src, out_a);
@@ -460,7 +417,6 @@ pub fn zoom_depths(samples: &[Sample], src: (i32, i32), frame: (i32, i32)) -> Ve
         .collect()
 }
 
-/// The union of every rectangle's vertical reach, the box `zoompan` works inside (grown by [`camera_chain`]).
 fn union_height(samples: &[Sample], src: (i32, i32), out_a: f64) -> f64 {
     let mut top = f64::MAX;
     let mut bottom = f64::MIN;
@@ -472,7 +428,6 @@ fn union_height(samples: &[Sample], src: (i32, i32), out_a: f64) -> f64 {
     (bottom - top).max(1.0)
 }
 
-/// §4 (`> 10× capped and logged`): samples with nothing deeper than [`ZOOM_DEPTH_CAP`], and the log line when pulled back. Only too-deep windows are raised, so shallow frames are kept. Wording is the prototype's.
 pub fn cap_zoom(
     samples: &[Sample],
     src: (i32, i32),
@@ -515,7 +470,7 @@ pub struct Overlay {
     pub place: String,
 }
 
-/// §4: one title or drawing with alpha fades and an enable window. A zero-length fade gets no filter (`d=0` means 25 frames); `shortest` because the input loops.
+/// §4: a zero-length fade gets no filter (`d=0` means 25 frames); `shortest` because the input loops.
 pub fn overlay(enable: (f64, f64), fades: (f64, f64), box_px: (i32, i32, i32, i32)) -> Overlay {
     let mut prep = vec![
         "format=rgba".to_string(),
@@ -540,9 +495,6 @@ pub fn overlay(enable: (f64, f64), fades: (f64, f64), box_px: (i32, i32, i32, i3
     }
 }
 
-/// §4 (2026-11-19): an ▨ Image keeps its own shape inside its box, as the preview draws it
-/// ([`crate::fx_svg::fit_inside`]): scaled to the largest size the box holds and centred in it, never stretched to
-/// the box's shape. [`overlay`] with the scale and the place told so.
 pub fn overlay_kept_shape(
     enable: (f64, f64),
     fades: (f64, f64),
@@ -567,10 +519,7 @@ pub fn overlay_kept_shape(
     kept
 }
 
-/// §4 + 05-cut.md F2.12 S5 (2026-11-19): an ▨ Image whose box is painted black behind it ([`crate::cut::Fx::fill`],
-/// a still that fills the frame): fitted inside its box as [`overlay_kept_shape`], then padded to the whole box with
-/// black and laid on black where it is see-through, so no camera picture shows inside the box. Its fades fade the
-/// box, black included, as the preview draws it.
+/// §4 + 05-cut.md F2.12 S5: an ▨ Image on a black box ([`crate::cut::Fx::fill`]): no camera picture shows inside.
 pub fn overlay_filled(
     enable: (f64, f64),
     fades: (f64, f64),
@@ -598,11 +547,11 @@ pub fn overlay_filled(
     filled
 }
 
-/// §4 (`title: generated transparent frame-sized SVG, black round-joined stroke then white fill`) and F3.4 S4 (`same function for preview and render`): the sheet is laid out by [`crate::fx_text`] (size, line breaks, baselines, edge thickness), as the preview ([`crate::ui::cut_preview_caption`]), so wrapping matches. `w`/`h` are the BOX in px ([`crate::produce_fx_chain::box_px`]); `overlay_chain` scales the sheet into it. Stroke is written before fill (SVG paints in document order), or the letters eat their edge.
+/// §4 / F3.4 S4: laid out by [`crate::fx_text`] as the preview is; `w`/`h` are the box in px.
+/// Stroke is written before fill (SVG paints in document order), or the letters eat their edge.
 pub fn title_svg(words: &str, w: i32, h: i32) -> String {
     // Colours as words: `#` starts a fragment in SVG.
     let (size, lines) = fx_text::fit(words, w as f64, h as f64);
-    // Every number below comes from `fx_text`, shared with the preview. Bold sans-serif (`cairo::FontWeight::Bold`, §S4) on both halves.
     let mut texts = String::new();
     if size > 0.0 {
         let ys = fx_text::baselines(0.0, h as f64, size, lines.len());
@@ -627,7 +576,6 @@ pub fn title_svg(words: &str, w: i32, h: i32) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// One volume over a clip, in the clip's seconds: the whole bed's gain, before the narration.
 pub struct Cue {
     pub from: f64,
     pub to: f64,
@@ -636,7 +584,6 @@ pub struct Cue {
     pub fout: f64,
 }
 
-/// Every volume cue over a clip.
 pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue> {
     if length <= 0.0 || rate <= 0.0 {
         return Vec::new();
@@ -672,7 +619,7 @@ pub fn all_gain_cues(fx: &[Fx], sess_s: f64, rate: f64, length: f64) -> Vec<Cue>
     out
 }
 
-/// S5: one cue as an expression in the clip's seconds: the gain across the band, 1 elsewhere, a ramp over each fade. The multiplier carries an explicit sign (`1-0.5000*…`, never `1+-0.5000*…`).
+/// S5: the gain across the band, 1 elsewhere, a ramp over each fade; the sign is explicit (`1-0.5*…`, not `1+-0.5*…`).
 pub fn gain_expr(cue: &Cue) -> String {
     let g = cue.gain.clamp(0.0, fx_record::gain_ceiling());
     let mut ramps = Vec::new();
@@ -690,14 +637,12 @@ pub fn gain_expr(cue: &Cue) -> String {
     format!("if(between(t,{:.3},{:.3}),{},1)", cue.from, cue.to, value)
 }
 
-/// S5 (`per cue, in turn`): cues applied one after another, so overlapping ones multiply, as in the preview's mix.
 pub fn gain_filters(cues: &[Cue]) -> Vec<String> {
     cues.iter()
         .map(|cue| format!("volume=volume='{}':eval=frame", gain_expr(cue)))
         .collect()
 }
 
-/// §4 (`Label: nothing`): a label marks a moment for the narration brief and is never drawn; its filter is an empty string.
 pub fn is_rendered(kind: &str) -> bool {
     if kind == "label" {
         return false;

@@ -10,7 +10,6 @@ fn entries(text: &str) -> Vec<String> {
 
 #[test]
 fn an_exact_repeat_dropped_from_after_goes_from_before() {
-    // 09-rest 68:35, set by hand: the second saying stays.
     let before = entries("deshalb die Tiefe und Kosten einer Abfrage begrenzen.");
     let after = entries("einer Abfrage begrenzen. Dazu kommt mit HTTP/2");
     assert_eq!(later_take_keeps_repeat(&before, 0, &after, 3), Some((3, 0)));
@@ -123,10 +122,7 @@ fn the_join_applies_the_moved_counts() {
     );
 }
 
-/// 11-scaling 09-56-09/09-57-50 (2026-11-20): the earlier saying in the fixer's spelling, the later one left in the
-/// recogniser's ("BoLD" heard as "bald"). The model took the later saying as a false start and answered
-/// `drop_after: "läuft dafür das Protokoll bald"`; set by hand, the earlier saying goes. Words compare as the text
-/// edit's dedupe compares them, so the two sayings are one repeat.
+/// Words compare as the text edit's dedupe does: "BoLD" (fixer's spelling) and "bald" (recogniser's) are one repeat.
 #[test]
 fn a_repeat_spelled_apart_by_one_letter_is_still_the_later_takes() {
     let before = entries(

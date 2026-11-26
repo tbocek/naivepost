@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::model_list;
 use crate::services::{Endpoint, Kind, Server};
 
-/// §9's budget for this call, as a duration the socket can be given.
+/// §9's budget, divided by `NAIVEPOST_RETRY_SCALE` when set (never under a second).
 pub fn budget() -> Duration {
     let scale = std::env::var("NAIVEPOST_RETRY_SCALE")
         .ok()
@@ -16,15 +16,13 @@ pub fn budget() -> Duration {
     Duration::from_secs(seconds.max(1))
 }
 
-/// One `GET /v1/models`, logged when there is a tree to log into, bounded by §9's fifteen seconds
-/// either way.
+/// Logged when there is a tree to log into; bounded by §9's fifteen seconds either way.
 pub fn models_ask(
     endpoint: &Endpoint,
     tree: &Option<crate::layout::Tree>,
 ) -> Result<String, String> {
     let (method, path, seconds) = model_list::request();
-    // The description is the caller's contract: if §9 ever changes the verb or the path, this says
-    // so out loud instead of quietly sending something else.
+    // If §9 ever changes the verb or the path, this says so instead of quietly sending something else.
     assert_eq!(
         (method, path),
         ("GET", model_list::ENDPOINT),

@@ -1,6 +1,5 @@
-//! §05-cut#1-screen — the effects lane's rows and the preview panel redrawn from them. Every number comes
-//! from `fx_lane`'s view-model (`lane_layout`, `paused_scene`, `playing_scene`, `plate_for`); the UI only
-//! pushes state into named widgets.
+//! §05-cut#1-screen — the effects lane's rows and the preview panel redrawn from them. Every number comes from
+//! `fx_lane`'s view-model; the UI only pushes state into named widgets.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -12,8 +11,6 @@ use crate::fx_lane;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::window as ui;
 
-/// The lane's CSS, built from `fx_lane::bar_colour`: one class per kind plus the staying zoom's own and the
-/// two outline classes the held overlay and a box under the hand wear.
 fn install_lane_css_once() {
     if CUT_PAGE.with(
         |CutPage {
@@ -49,21 +46,16 @@ fn install_lane_css_once() {
     );
 }
 
-/// One of this window's preview widgets, resolved through its own content: GTK does not destroy a window on
-/// `close()`, so a search from the window object can walk into a closed window's tree.
+/// Resolved through the window's own content: GTK does not destroy a closed window, so a search could walk into it.
 pub(crate) fn preview_widget(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     let content = window.content()?;
     ui::find_widget_by_name(&content, name)
 }
 
-/// Redraw the effects lane and the preview panel from this window's cut, held effect and red line.
-///
-/// Build-once-then-update-properties (F2.10): children are appended only when their count changed and
-/// removed FROM THEIR HOLDER. Invisible overlays are hidden by opacity; adding and removing widgets
-/// mid-refresh trips `gtk_box_append`'s parent assertion.
+/// Build once, then update properties (F2.10): children are appended only when their count changed; adding and
+/// removing widgets mid-refresh trips `gtk_box_append`'s parent assertion.
 pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
-    // The band costs a row per camera AND per cut lane, and an effect adds a row to the lane, so the surfaces
-    // are sized to the cut first: a `DrawingArea` clips its draw callback to its allocation.
+    // Sized to the cut first (a row per camera, cut lane and effect row): a `DrawingArea` clips to its allocation.
     crate::ui::cut_tracks::fit_band_height_for_window(
         window,
         &crate::ui::cut_view::band_scene_for(),
@@ -84,16 +76,14 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
 
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let t = crate::ui::cut_paste_line::paste_line();
-    // The held effect is identified by its index in the cut's list; one not on this cut holds no overlay.
     let mut held_index = crate::ui::cut_hand::held_effect().and_then(|held| {
         cut_.fx
             .iter()
             .position(|effect| effect.kind == held.kind && effect.t == held.t)
     });
     let mut scene = fx_lane::paused_scene(&cut_.fx, t, held_index, false);
-    // F3.8 S2 (`Hold drops when the line walks > 1/24 s off the band`): refresh is where the page learns the
-    // line moved. 1/24 s is one frame at 24 fps; the slack is because the clock keeps running while something
-    // is in hand, so a band whose edge crosses the line by a frame must not vanish mid-drag.
+    // F3.8 S2: hold drops when the line walks > 1/24 s (one frame) off the band; the slack keeps a band whose edge
+    // crosses the line by a frame from vanishing mid-drag.
     if let Some(index) = held_index {
         if let Some(effect) = cut_.fx.get(index) {
             if fx_band::hold_drops(effect.t, effect.dur, t) {
@@ -102,8 +92,7 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
             }
         }
     }
-    // `paused_scene` leaves the record in hand OUT of `overlays`, so it is added back here as the full-alpha
-    // outlined one (index from `held_index`).
+    // `paused_scene` leaves the record in hand out of `overlays`, so it is added back here at full alpha, outlined.
     if let Some(index) = held_index {
         if let Some(effect) = cut_.fx.get(index) {
             if effect.effect_kind().is_some_and(fx_lane::drawn_paused) {
@@ -115,8 +104,7 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
     }
 
     if let Some(rect) = preview_widget(window, "preview-camera-rect") {
-        // F3.1 S1: while a zoom is armed the camera layer goes DOWN so the whole source shows; opacity is added
-        // AND removed off `armed`.
+        // F3.1 S1: while a zoom is armed the camera layer goes down so the whole source shows.
         let armed = ui::zoom_armed();
         rect.set_opacity(if armed || scene.rect_stroke_px <= 0.0 {
             0.0
@@ -131,14 +119,11 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
         crate::ui::cut_preview_panel::sync_overlay_stack(&stack, &scene, held_index);
     }
     if let Some(panel) = preview_widget(window, "preview-panel") {
-        // F3.1 S1: the arm's own mark on the panel, as `set_camera_layer_down` applies; a refresh must paint it too.
         set_class(&panel, "zoom-camera-down", ui::zoom_armed());
-        // The room is the panel's own width once laid out. Before layout GTK reports 0 ("not measured yet"), so
-        // the natural size stands in; reading 0 as no room would hide the plate from headless checks (`fx_lane::room_px`).
+        // Before layout GTK reports 0 width, so the natural size stands in (else the plate would hide headless).
         let (minimum, natural) = panel.preferred_size();
         let asked = natural.width().max(minimum.width());
         let room = fx_lane::room_px(panel.width() as f64, asked.max(0) as f64);
-        // The plate says the debt of the record under the red line.
         let said = fx_lane::plate_for(fx_lane::plate_debt_at(&cut_.fx, t), room);
         if let Some(plate) =
             preview_widget(window, "preview-plate").and_then(|w| w.downcast::<gtk::Label>().ok())
@@ -160,14 +145,11 @@ pub fn refresh_effects_lane(window: &adw::ApplicationWindow) {
     );
 }
 
-/// F3.8 S1/S2: how wide a bar on this lane is, in pixels, for a record of `dur` seconds: its length times
-/// the page's pixels-per-second. The thresholds ([`fx_band::grab_at`], [`fx_band::kill_open`]) are in pixels
-/// (§A.9): a grip is a reach for the hand, not a length of film.
+/// F3.8 S1/S2: in pixels, since the grip thresholds are pixels (§A.9): a reach for the hand, not a length of film.
 pub fn cut_bar_width_px(dur: f64) -> f64 {
     dur * ui::SELECT_SURFACE_PPS
 }
 
-/// Add or remove a CSS class by state, so an outlined widget is always today's answer.
 pub(crate) fn set_class<W: AsRef<gtk::Widget>>(widget: &W, class: &str, on: bool) {
     let widget = widget.as_ref();
     if on {
@@ -177,7 +159,7 @@ pub(crate) fn set_class<W: AsRef<gtk::Widget>>(widget: &W, class: &str, on: bool
     }
 }
 
-/// Find a direct child of `holder` by name. Direct only: a tree-wide search can land on a closed window's copy.
+/// Direct children only: a tree-wide search can land on a closed window's copy.
 pub(crate) fn find_in_holder(holder: &gtk::Widget, name: &str) -> Option<gtk::Box> {
     let mut child = holder.first_child();
     while let Some(node) = child {
@@ -189,22 +171,16 @@ pub(crate) fn find_in_holder(holder: &gtk::Widget, name: &str) -> Option<gtk::Bo
     None
 }
 
-/// The form column as the page sits idle (§1's "Form column", §A's "Idle rows"). A Grid named `cut-form`,
-/// one row per reading, each value named off `cut_screen::readout_widget` so a test reads the same seven rows.
-///
-/// Aspect ratio carries the F3.2 dropdown (`aspect-choice`, from `fx_aspect::ASPECTS`), which writes through
-/// `press_aspect` and repaints its row, so the readout never drifts from the control. The thumbnail size is the
-/// grip at the bottom of the picture rows (§1 badge 2, `cut_band_trim`).
+/// §1's "Form column", §A's "Idle rows": one row per reading, each value named off `cut_screen::readout_widget`.
 pub(crate) fn cut_form_column() -> gtk::Grid {
     let form = gtk::Grid::new();
     form.set_widget_name("cut-form");
     form.set_row_spacing(2);
-    // The grid fills its pane: pinned to `Start` there was no right edge for a value to sit against.
+    // Filled, so a value has a right edge to sit against.
     form.set_halign(gtk::Align::Fill);
     form.set_hexpand(true);
     form.set_column_homogeneous(false);
     form.set_column_spacing(8);
-    // A page with no cut yet shows zeros so no row is blank.
     let cut_ = crate::cut::Cut::default();
     let rows = cut_screen::idle_readouts(cut_screen::ASPECT_DEFAULT, 0.0, None, &cut_, 0.0);
     for (index, row) in rows.iter().enumerate() {
@@ -213,8 +189,7 @@ pub(crate) fn cut_form_column() -> gtk::Grid {
         key.set_xalign(0.0);
         key.add_css_class("dim-label");
         key.set_widget_name(&format!("{name}-key"));
-        // The value reads at the RIGHT end (§1). GtkGrid has no per-column expand flag: a column grows when its
-        // widgets expand, so the value cells carry it.
+        // The value reads at the right end (§1). GtkGrid has no per-column expand, so the value cells carry it.
         let value = gtk::Label::new(Some(&row.value));
         value.set_xalign(1.0);
         value.set_hexpand(true);
@@ -222,12 +197,8 @@ pub(crate) fn cut_form_column() -> gtk::Grid {
         form.attach(&key, 0, index as i32, 1, 1);
         form.attach(&value, 1, index as i32, 1, 1);
     }
-    // F3.2: the Aspect ratio dropdown lists `fx_aspect::ASPECTS` (§B's five shapes, source first), not a local
-    // list. Its tooltip is §B's `DROPDOWN_HELP`. The selection reads the LIVE cut; an unset aspect is source (index 0).
-    //
-    // It goes BESIDE the readout in a third column: `refresh_aspect_readout` (`cut_text_hand.rs`) repaints that
-    // label on every Undo/Revert/Clear and `tests/suite/aspect_choice_widgets.rs` reads it, so the control
-    // must not replace the label. Every plain value expands to the pane's right edge (§1); this cell is readout + dropdown.
+    // F3.2: the Aspect ratio dropdown lists `fx_aspect::ASPECTS` and reads the live cut (unset = source, index 0). It
+    // goes beside the readout, which `refresh_aspect_readout` repaints on every Undo/Revert/Clear.
     if let Some(aspect_row) = cut_screen::IDLE_FORM_ROWS
         .iter()
         .position(|l| *l == "Aspect ratio")
@@ -241,7 +212,6 @@ pub(crate) fn cut_form_column() -> gtk::Grid {
             .position(|s| *s == cut_.aspect)
             .unwrap_or(0);
         choice.set_selected(start as u32);
-        // The readout and its control become ONE value cell; the label keeps its name so the repaint and tests find it.
         let aspect_name = cut_screen::readout_widget("Aspect ratio");
         let held = form
             .observe_children()

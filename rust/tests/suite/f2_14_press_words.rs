@@ -1,8 +1,5 @@
-// F2.14 §S2a through the WIRE: a real click on the Cut page's ▶, in the words mode.
-//
-// `tests/suite/f2_14_words_mode.rs` proves the rules with inputs handed in; this proves the press path: that
-// the run bar's ▶ runs the words arm, lands its cut on the page, writes it where the next open reads
-// it, says §S2a's sentence, and gives it all back in one ↶.
+// F2.14 §S2a through the wire: ▶ in the words mode runs the words arm on a worker, lands its cut on the page and where
+// the next open reads it, says §S2a's sentence, and gives it all back in one ↶.
 
 use adw::prelude::*;
 use naivepost::cut::Seg;
@@ -52,13 +49,10 @@ fn round(app: &adw::Application) {
     );
     settle();
 
-    // THE CLICK. Everything after this is what the page was left with.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // The recordings are read on a worker under an open run, never on the window thread: with no turn of the
-    // main loop since the click, nothing has landed yet and the run bar is busy (first rewrite: the whole words
-    // cut was read and landed inside the click, and the page froze for as long as every recording took to read).
+    // The recordings are read on a worker under an open run: with no main-loop turn since the click, nothing landed.
     assert_eq!(
         ui::window_preview::newest_review_cut().segs,
         base.segs,
@@ -89,8 +83,7 @@ fn round(app: &adw::Application) {
         "a words cut leaves footage on the page: {:?}",
         on_screen.segs
     );
-    // The page shows the landed cut at once, with no resize to make it repaint: the Segments reading already
-    // counts the new cut (the first rewrite stored it and repainted nothing).
+    // The page shows the landed cut at once, with no resize: the Segments reading already counts it.
     let segments = crate::common::widget_in(&window, "cut-readout-segments")
         .and_then(|w| w.downcast::<gtk4::Label>().ok())
         .map(|label| label.text().to_string())
@@ -100,9 +93,7 @@ fn round(app: &adw::Application) {
         "Segments reads the landed cut's {} right after the press: {segments:?}",
         on_screen.segs.len()
     );
-    // §S2a's persist, on the file the NEXT open reads. The write goes to the tree the press resolved for
-    // this session (`session_tree()`), which is the folder `point_session_at` pointed at — NOT the
-    // working copy beside the cwd, and not the temp tree until a landing has written it.
+    // Persisted to the folder `point_session_at` pointed at, not the working copy beside the cwd.
     let saved = naivepost::cut::load(&f.tree).expect("cut.json was written");
     assert_eq!(
         saved.segs, on_screen.segs,
@@ -120,7 +111,6 @@ fn round(app: &adw::Application) {
         "the log carries §S2a's line: {:?}",
         ui::window_logs()
     );
-    // One ↶ takes the whole suggestion back, in one step.
     ui::press_undo(&window);
     settle();
     assert_eq!(

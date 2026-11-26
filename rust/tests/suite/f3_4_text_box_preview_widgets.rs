@@ -1,20 +1,6 @@
-// §F3.4 S5 (+ the S3 empty-words refusal) — the caption box edited ON THE PREVIEW, through the real widgets.
-//
-// The rules (`fx_text::move_box` / `resize_box` / `grab_edge` / `snap_lines_px`) were pinned by
-// `tests/suite/caption_text_widgets.rs`, but nothing in the program reached them: a box could not be moved or
-// resized by hand at all. This file proves the wire — the panel's ONE `GtkGestureDrag` is what a hand uses, so
-// every check here fires that gesture with `emit_by_name("drag-begin"/"drag-end")` (the release carries the
-// OFFSET, F2.8's rule) and then reads back the record the page holds, which is the same state the logic test
-// asserts on. What each check therefore proves is that the drag reaches `ui::nudge_text_box` /
-// `ui::drag_text_edge` with a placed target, that those write through `record_edit` (so ↶ takes one gesture back),
-// and that the sentence is §F3.8 S3's, quoted from `fx_band` rather than retyped here.
-//
-// One application, one `connect_activate`, exactly one entry `#[test]`: `g_application_run` refuses a second
-// claimant and blocks for a second activation that already ended, so every check lives inside that single round
-// and closes its own window first (the shape `sec_06_effects_2_lane_preview_wired.rs` uses, including the panic
-// hook — a panic inside GTK's activate is non-unwinding, i.e. an abort with nothing to report).
-//
-// No sleeps: `settle()` pumps the glib context. Each check builds its own page over the same cwd.
+// §F3.4 S5 (and the S3 empty-words refusal): the caption box edited on the preview through the panel's one
+// `GtkGestureDrag`: a drag reaches `ui::nudge_text_box` / `ui::drag_text_edge`, writes through `record_edit`, and says
+// §F3.8 S3's sentence. One application, one entry `#[test]`; each check closes its own window.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -29,9 +15,7 @@ use naivepost::ui;
 use crate::common;
 use common::{release_last_window, settle};
 
-/// The picture every box here is measured against: the preview's picture as the held window lays it out
-/// (`cut_preview_frame::picture_on_panel`), the frame the gesture maps a pointer onto (§F3.8 S3). Every px in these
-/// checks is the PICTURE's; [`drag_panel`] carries them onto the panel past the letterbox bars.
+/// The preview's picture as the held window lays it out: every px in these checks is the picture's.
 fn frame() -> (f64, f64) {
     LAST_WINDOW.with(|slot| {
         let window = slot.borrow().clone().expect("a page was built");
@@ -39,8 +23,6 @@ fn frame() -> (f64, f64) {
     })
 }
 
-/// Where the caption these checks grab stands: inside the one scene of [`tape_cut`], and filmed by [`declare_tape`]'s
-/// take, so both the placement door and the play/pause toggle find their ground there.
 const LINE: f64 = 20.0;
 
 static RAN_MOVE: AtomicBool = AtomicBool::new(false);
@@ -53,7 +35,6 @@ static RAN_NO_WORDS: AtomicBool = AtomicBool::new(false);
 static STOP_REASON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
 
-/// Run one check and remember why it stopped, rather than letting a panic take the binary down silently.
 macro_rules! step {
     ($which:expr, $body:expr) => {{
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body)).is_err() {
@@ -67,8 +48,6 @@ fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
 
-/// A cut with one scene long enough to hold a caption at the line's second, and no effects: the page's lane and
-/// clock then agree about where a caption can go, exactly as a real session's would.
 fn tape_cut() -> Cut {
     Cut {
         segs: vec![Seg {
@@ -81,7 +60,6 @@ fn tape_cut() -> Cut {
     }
 }
 
-/// Declare the take the way the page declares one, so the preview has footage to play (§F3.4 S5's toggle needs it).
 fn declare_tape() {
     ui::set_session_recordings(&[Recording {
         base: "session-tape".to_string(),
@@ -90,14 +68,11 @@ fn declare_tape() {
     }]);
 }
 
-/// Place a caption the way a person does: arm ✐ Text, land a box, type (the answer lands, F3.8 S5). Returns the
-/// index of the record the words wrote, which is what the two doors below are aimed at.
+/// Place a caption as a person does: arm ✐ Text, land a box, type; returns the index of the record written.
 fn place_caption(window: &adw::ApplicationWindow, words: &str) -> usize {
     ui::note_place(true);
     ui::set_line_position(window, naivepost::cut_line::LinePos { t: LINE });
-    // The player's clock too, not only the line the page draws: §S5's play/pause toggle starts from the
-    // preview's own playhead (`preview::press_recording`), and a fresh page has none — it answers §F2.1's
-    // "nothing was filmed" refusal instead of reaching the transport.
+    // §S5's toggle starts from the player's own playhead, which a fresh page lacks.
     ui::set_playhead(window, LINE);
     let armed = ui::press_effect_item(window, EffectKind::Text);
     assert!(ui::text_armed(), "✐ Text did not arm -- {armed}");
@@ -122,7 +97,6 @@ fn place_caption(window: &adw::ApplicationWindow, words: &str) -> usize {
     index
 }
 
-/// The text record at `index`, read back off the page — the state the logic doors answer, not a painted pixel.
 fn record(index: usize) -> Fx {
     ui::window_preview::newest_review_cut()
         .fx
@@ -131,7 +105,6 @@ fn record(index: usize) -> Fx {
         .expect("the record is still on the cut")
 }
 
-/// A text record's box, the same way the page resolves one (`Fx::centre` falls back to the lower third).
 fn box_of(record: &Fx) -> fx_text::Box_ {
     let (cx, cy) = record.centre();
     fx_text::Box_ {
@@ -142,16 +115,12 @@ fn box_of(record: &Fx) -> fx_text::Box_ {
     }
 }
 
-/// A text record's box IN THE PANEL'S PX — asked through the same doors the press goes through
-/// (`fit_size_of` for the fitted picture, `cut_preview_caption::box_of` for the box), not recomputed from the
-/// panel constants: headless the plate answers no footage shape, so `fit_size_of` returns the panel itself, and a
-/// check that assumed that would silently disagree with the page the moment real footage is probed.
+/// In the panel's px, asked through the press's own doors (`fit_size_of`, `cut_preview_caption::box_of`).
 fn placed_box_px(index: usize) -> (f64, f64, f64, f64) {
     ui::cut_preview_caption::box_of(&record(index), frame())
 }
 
-/// Fire the panel's own drag: begin at the press position, release with the OFFSET that signal carries.
-/// Returns the status line the page printed, which is how a caller tells an edit from a play/pause toggle.
+/// Fire the panel's own drag, the release carrying the offset; returns the status line the page printed.
 fn drag_panel(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) -> String {
     let ((ox, oy), _) = ui::cut_preview_frame::picture_on_panel(window);
     let (from, to) = ((from.0 + ox, from.1 + oy), (to.0 + ox, to.1 + oy));
@@ -162,10 +131,7 @@ fn drag_panel(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64))
     common::status_text(window)
 }
 
-/// Which door took the release, read off the sentence the page printed: `None` for a move of the whole box,
-/// `Some(edge)` for a resize. The page says "Text moved" / "Text resized" (§F3.8 S3's wording, from `fx_band`) and
-/// never names WHICH edge, so a resize is reported as a resize of the edge the caller pressed — asserted against by
-/// each leg below only after it has checked its own press landed on that edge.
+/// `None` for a move, `Some(edge)` for a resize, read off the sentence; the page never names which edge.
 fn drag_kind(said: &str) -> Option<Option<fx_text::Edge>> {
     let label = naivepost::fx_record::label_of(naivepost::cut::EffectKind::Text);
     if said.contains(&format!("{label} resized")) {
@@ -177,9 +143,7 @@ fn drag_kind(said: &str) -> Option<Option<fx_text::Edge>> {
     }
 }
 
-/// ... and which edge the page actually resized: asked of `fx_text::resize_box`, whose answer is the one line that
-/// changed size, so a leg that meant the left edge and got the right one finds out rather than asserting a number
-/// some other rule produced.
+/// The edge `fx_text::resize_box` changed, so a leg that meant one edge and got another finds out.
 fn resized_edge(before: (f64, f64, f64, f64), after: (f64, f64, f64, f64)) -> fx_text::Edge {
     if (before.0 - after.0).abs() > 0.01 {
         fx_text::Edge::Left
@@ -188,8 +152,6 @@ fn resized_edge(before: (f64, f64, f64, f64), after: (f64, f64, f64, f64)) -> fx
     }
 }
 
-/// Did the page take this release as an edit? Asked of the sentence it printed, so a gesture that silently fell
-/// through to play/pause cannot be mistaken for a move.
 fn heard(said: &str) -> bool {
     let label = naivepost::fx_record::label_of(naivepost::cut::EffectKind::Text);
     said.contains(&format!("{label} moved")) || said.contains(&format!("{label} resized"))
@@ -203,8 +165,6 @@ fn hold_window(window: &adw::ApplicationWindow) {
     LAST_WINDOW.with(|slot| *slot.borrow_mut() = Some(window.clone()));
 }
 
-/// Build the Cut page for one check. `common::cut_page` keeps its own last-window slot, which is what the
-/// gesture lookup and the player follow, so this only adds the handle this file needs.
 fn page(app: &adw::Application) -> adw::ApplicationWindow {
     let window = common::cut_page(app, &tape_cut());
     declare_tape();
@@ -212,23 +172,19 @@ fn page(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §S5: a drag from INSIDE a placed caption's box moves that record, and says §F3.8 S3's sentence.
 fn f3_4_s5_a_drag_on_a_placed_box_moves_it(app: &adw::Application) {
     let window = page(app);
     let index = place_caption(&window, "one lecture");
     let before = box_of(&record(index));
     let (x, y, w, h) = placed_box_px(index);
-    // Middle of the box, and UPWARD on purpose: the lower third's bottom edge already sits on the frame's bottom
-    // line, so a downward move is clamped back to where it started and proves nothing about the drag.
-    // `fx_text::grab_edge` answers `None` at the middle, so this is a move, not a resize.
+    // Upward from the middle: the lower third already sits on the frame's bottom line, and the middle grabs no edge.
     let delta = (0.0, -30.0);
     drag_panel(
         &window,
         (x + w / 2.0, y + h / 2.0),
         (x + w / 2.0 + delta.0, y + h / 2.0 + delta.1),
     );
-    // Which door answered, said by the page itself: a refusal here means the gesture fell through to the framing
-    // flow instead of reaching the caption, which is the wire this check exists to prove.
+    // A refusal here means the gesture fell through to the framing flow.
     let said = common::status_text(&window);
     assert!(
         said.contains("moved") || said.contains("no zoom armed"),
@@ -241,8 +197,6 @@ fn f3_4_s5_a_drag_on_a_placed_box_moves_it(app: &adw::Application) {
     );
     assert_eq!(after.hf, before.hf, "a move cannot change the box's height");
     assert_eq!(after.wf, before.wf, "a move cannot change the box's width");
-    // The sentence is `fx_band`'s (§F3.8 S3), quoted from the module rather than retyped: if the door ever
-    // composes its own wording, this fails instead of quietly agreeing with a near-duplicate.
     let said = fx_band::moved(fx_record::label_of(EffectKind::Text));
     assert!(
         said.contains("moved") && said.contains("\u{21b6} Undo"),
@@ -253,13 +207,11 @@ fn f3_4_s5_a_drag_on_a_placed_box_moves_it(app: &adw::Application) {
     settle();
 }
 
-/// §S5 + the standing rule that every edit lands on the history: the page's own ↶ takes the move back, which is
-/// only true because the door wrote through `record_edit`.
+/// The page's own ↶ takes the move back, true only because the door wrote through `record_edit`.
 fn f3_4_s5_one_undo_takes_the_move_back(app: &adw::Application) {
     let window = page(app);
     let index = place_caption(&window, "one lecture");
-    // Closed first: with the caption's form still open the move would be one of the form's answers and ride on the
-    // visit's step (F3.8 S3), so ↶ would take the whole new caption back.
+    // Closed first: with the form open the move would ride on the visit's step (F3.8 S3).
     ui::cut_form_frame::press_close(&window);
     settle();
     let before = box_of(&record(index));
@@ -274,7 +226,6 @@ fn f3_4_s5_one_undo_takes_the_move_back(app: &adw::Application) {
         moved.cy, before.cy,
         "nothing moved, so undo would prove nothing"
     );
-    // The toolbar's ↶, by name — the button a click reaches.
     common::click(&window, "undo-button");
     let back = box_of(&record(index));
     assert!(
@@ -286,8 +237,6 @@ fn f3_4_s5_one_undo_takes_the_move_back(app: &adw::Application) {
     settle();
 }
 
-/// §S5 (`resizes (independent axes, 16 px floor)`): dragging the right edge far into the box stops at the floor
-/// instead of vanishing, and leaves the other axis exactly as it was.
 fn f3_4_s5_a_drag_on_an_edge_resizes_and_never_goes_under_16_px(app: &adw::Application) {
     let window = page(app);
     let index = place_caption(&window, "one lecture");
@@ -320,15 +269,9 @@ fn f3_4_s5_a_drag_on_an_edge_resizes_and_never_goes_under_16_px(app: &adw::Appli
     settle();
 }
 
-/// §S5 (`snapping within 10 px to the finished frame's left edge, centre, right edge (and top, middle, bottom); a
-/// moved box offers all three of its own lines`): a release whose box line is within `SNAP_PX` of a frame line lands ON
-/// it; one further away keeps the hand's position. Everything is measured in the PANEL'S OWN px — the page pins its
-/// preview's PICTURE ([`frame`]); on a 240 × 135 picture, for instance, §S2's lower third is the 192 × 21.6 band at (24, 94.5): its vertical lines sit at
-/// 24, 120 and 216 against the frame's 0, 120 and 240, and its horizontal ones at 94.5, 105.3 and 116.1 against 0, 67.5
-/// and 135. A distance that would be a rounding error on a 1920-wide picture is most of this frame, so each leg states
-/// its gaps in these px. Every gesture travels `fx_zoom::DRAG_MIN_PX` on at least one axis (§F3.1's floor: under it the
-/// release is a click and belongs to play/pause), and every assert says what the page printed, so a gesture that fell
-/// through to some other door cannot be read as the rule being tested.
+/// §S5: a box line released within `SNAP_PX` of a frame line lands on it, one further keeps the hand's position. In
+/// the picture's px ([`frame`]): on 240 × 135, §S2's lower third is the 192 × 21.6 band at (24, 94.5). Every gesture
+/// travels at least `fx_zoom::DRAG_MIN_PX`, or it is a click.
 fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Application) {
     let window = page(app);
     let frame_x = fx_text::frame_lines(frame().0);
@@ -338,10 +281,7 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
     let (x, y, w, h) = placed_box_px(index);
     let middle = (x + w / 2.0, y + h / 2.0);
 
-    // ── OFF EVERY REACH, AS A MOVE ── press the band's middle (96 px from either edge, so no grip is in question) and
-    // release 13 px to the left -- one over §F3.1's floor, and §S5's snap question is about ONE axis, so nothing has to
-    // move vertically. The band's vertical lines become 11, 107 and 203 against the frame's 0, 120 and 240: gaps of 11,
-    // 13 and 37 px, every one outside `SNAP_PX`. Nothing may move it but the hand.
+    // Off every reach, as a move: 13 px left puts the band's lines at 11, 107 and 203, all outside `SNAP_PX`.
     let off_to = (middle.0 - naivepost::fx_zoom::DRAG_MIN_PX - 1.0, middle.1);
     let off_said = drag_panel(&window, middle, off_to);
     assert!(
@@ -371,17 +311,8 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
         }
     }
 
-    // ── ON THE CENTRE AND ON THE MIDDLE LINE AT ONCE ── press the middle where the hand LEFT it and carry the band by
-    // the offset that puts BOTH of those lines 5 px short of their frame lines: the middle 5 px off the centre (115 →
-    // 120), and the BOTTOM edge 5 px above the frame's middle line (its bottom sits at 101.1, so the aim is the middle
-    // line minus the band's height less 5 px). Both axes are inside the reach at once, which is what makes this ONE
-    // gesture answer §S5's "a moved box offers all three of its own lines" AND its independent axes: `move_box` decides
-    // each axis separately, so the two snaps are two separate decisions that happen to agree. The offsets are asked of
-    // `fx_text::move_box` itself rather than worked out here — the panel clamps a box into the picture, so a hand-written
-    // offset can be answered by the clamp instead of the snap, and the door that decides the answer is the only honest
-    // way to aim at it. Pressing the middle and not an edge is deliberate too: the lower third is 80 % of the frame wide,
-    // so wherever its middle goes its edges stay 24 px clear of the frame's sides and only the middle line can be near
-    // anything on this band.
+    // On the centre and the middle line at once, two separate axis decisions; the offsets are asked of
+    // `fx_text::move_box`, since the panel's clamp could answer a hand-worked offset instead of the snap.
     let aim_from = (moved.0 + moved.2 / 2.0, moved.1 + moved.3 / 2.0);
     let wanted = (
         centre_x - w / 2.0 - fx_text::SNAP_PX * 0.5,
@@ -417,10 +348,7 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
     );
     assert_eq!(centred.2, w, "snapping moves the box, it never resizes it");
 
-    // ── ON THE RIGHT EDGE ── grab the band's RIGHT edge (back at 216 now, 24 px inside the frame, well within
-    // `EDGE_GRIP_PX`) and release it 5 px SHORT of the frame's right edge, inside the reach: the snap closes the gap and
-    // the grabbed edge lands ON 240. Released ON that edge the resize itself would answer as readily as the snap, so 5 px
-    // short is what makes this the snap's answer and nobody else's.
+    // On the right edge: grabbed and released 5 px short of the frame's right edge, the snap lands it on 240.
     let right_from = (centred.0 + centred.2, centred.1 + centred.3 / 2.0);
     let right_to = (right_x - fx_text::SNAP_PX * 0.5, right_from.1 + 1.0);
     let right_said = drag_panel(&window, right_from, right_to);
@@ -440,9 +368,7 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
         edged.0 + edged.2
     );
 
-    // ── ON THE LEFT EDGE ── the same door on the other side: grab the LEFT edge (24 px inside the frame) and release it
-    // 5 px PAST the frame's left edge, inside the reach, and the grabbed edge lands ON 0. The far edge sits at 240, so
-    // §S5's 16 px floor has nothing to say about this pull.
+    // On the left edge: released 5 px past the frame's left edge, it lands on 0.
     let left_from = (edged.0, edged.1 + edged.3 / 2.0);
     let left_to = (left_x + fx_text::SNAP_PX * 0.5, left_from.1 + 1.0);
     let left_said = drag_panel(&window, left_from, left_to);
@@ -466,9 +392,7 @@ fn f3_4_s5_the_snap_is_10_px_and_the_frame_lines_are_the_targets(app: &adw::Appl
     settle();
 }
 
-/// §S5: the lines the snap snaps TO are drawn while the box is being dragged. Through the painter, because that
-/// is where they are inked: the same paint twice, `note_edit` on and off, and the six rectangles
-/// `fx_text::snap_lines_px` names are the pixels that differ.
+/// The same paint with `note_edit` on and off differs in the six rectangles `fx_text::snap_lines_px` names.
 fn f3_4_s5_the_snap_lines_show_while_the_box_is_moved(app: &adw::Application) {
     use naivepost::snapshot_preview_frame;
     let lines = fx_text::snap_lines_px((ui::PREVIEW_PANEL_W, ui::PREVIEW_PANEL_H));
@@ -504,10 +428,6 @@ fn f3_4_s5_the_snap_lines_show_while_the_box_is_moved(app: &adw::Application) {
     shot(false, "off");
     shot(true, "on");
     naivepost::ui::cut_preview_frame::note_edit(false);
-    // The door the painter reads, asserted rather than assumed: `edit_snap_on` follows `note_edit`, which is what
-    // the drag's update leg calls, so the paint above used the same switch the gesture flips. Asked through
-    // `cut_preview_press`'s named accessor — the test-only window onto that switch — so the two paths (the painter's
-    // direct read at paint time, a check's read here) are seen to agree on one state and not keep two.
     naivepost::ui::cut_preview_frame::note_edit(true);
     assert!(
         ui::cut_preview_frame::edit_snap_on(),
@@ -522,8 +442,6 @@ fn f3_4_s5_the_snap_lines_show_while_the_box_is_moved(app: &adw::Application) {
     let _ = app;
 }
 
-/// §S5 (`a press without travel toggles play/pause wherever it lands`): landing inside a caption's box with no
-/// travel is the picture's toggle, not an edit — and it moves no record.
 fn f3_4_s5_a_press_without_travel_still_toggles_play(app: &adw::Application) {
     let window = page(app);
     let index = place_caption(&window, "one lecture");
@@ -548,8 +466,7 @@ fn f3_4_s5_a_press_without_travel_still_toggles_play(app: &adw::Application) {
     settle();
 }
 
-/// §S3 (`Empty words not placed ("type the words and they go on the picture — …")`), through the form's own
-/// typing wire: no record, the form still open, and the refusal is `fx_text::NO_WORDS` itself, inside the form.
+/// §S3: no record, the form still open, the refusal `fx_text::NO_WORDS` inside the form.
 fn f3_4_s3_empty_words_are_not_placed_and_the_form_stays_open(app: &adw::Application) {
     let window = page(app);
     let before = ui::window_preview::newest_review_cut().fx.len();
@@ -619,9 +536,6 @@ fn round(app: &adw::Application) {
     release_last_window();
 }
 
-/// The one entry test: every check above runs inside this single `Application::run`, which
-/// `common::one_app_round` quits as soon as the round returns (a check closing its own window is not enough —
-/// `g_application_run` waits for the app to quit, and waiting here meant no check ever reported).
 #[test]
 fn f3_4_s5_the_preview_edits_a_placed_caption_through_the_real_widgets() {
     let root = std::env::temp_dir().join(format!("np-f34-box-{}", std::process::id()));

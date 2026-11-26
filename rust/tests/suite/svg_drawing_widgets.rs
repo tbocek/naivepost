@@ -1,10 +1,5 @@
-// F3.5 SVG drawing by hand — the wire: a click on ▨ SVG refuses for want of a line, asks for the file, arms with
-// the file named in its sentence, lands the middle box on a click, and that box puts ONE record on the cut that one
-// ↶ takes back.
-//
-// `naivepost::fx_svg` holds the rules (proven by tests/suite/cut_svg_drawing.rs, which this file does not touch);
-// this proves the Cut page can actually reach them. Every expected string is compared against the module's own
-// constant — no sentence retyped here.
+// F3.5 SVG drawing by hand — the wire: ▨ SVG refuses without a line, asks for the file, arms, lands the middle box
+// on a click, and that box puts one record on the cut that one ↶ takes back. Strings come from `fx_svg`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -42,7 +37,6 @@ static RAN_APPLY_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_RASTER: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTONS_ONCE: AtomicBool = AtomicBool::new(false);
 
-/// This window's drawing-form holder, and whether it is showing.
 fn form_holder(window: &adw::ApplicationWindow) -> gtk::Box {
     widget(window, &format!("svg-form-{}", Page::Cut.label()))
         .downcast::<gtk::Box>()
@@ -53,15 +47,13 @@ fn form_visible(window: &adw::ApplicationWindow) -> bool {
     form_holder(window).get_visible()
 }
 
-/// Mark a stretch on the selection ground — the same seam a drag leaves behind.
 fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(window, Surface::SelectionBand, None, from, to);
     assert!(band.is_some(), "the band was drawn");
     settle();
 }
 
-/// Fire the preview panel's own drag the way the toolkit does: begin at the press position, then release with
-/// the OFFSET that signal carries.
+/// Begins at the press position, then releases with the offset that signal carries.
 fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     let gesture = ui::zoom_gesture().expect("the page wired a drag onto the preview panel");
     gesture.emit_by_name::<()>("drag-begin", &[&from.0, &from.1]);
@@ -69,13 +61,11 @@ fn drag_panel(from: (f64, f64), to: (f64, f64)) {
     settle();
 }
 
-/// Put a line down so §S1's `a line?` answers yes, and pointing where we expect.
 fn set_line(window: &adw::ApplicationWindow, t: f64) {
     ui::note_place(true);
     ui::set_line_position(window, cut_line::LinePos { t });
 }
 
-/// Choose a drawing through the door the chooser answers through, and require the arm.
 fn arm_with(window: &adw::ApplicationWindow, file: &str) -> String {
     let said = ui::svg_chosen(window, Some(file));
     assert!(ui::svg_armed(), "choosing a file arms \u{25a8} SVG");
@@ -87,8 +77,7 @@ fn arm_with(window: &adw::ApplicationWindow, file: &str) -> String {
     said
 }
 
-/// Land a middle-box drawing via a zero-travel press at the line: the box with a file in hand IS the first answer,
-/// so the drawing is on the cut and its form open, ready for the field checks (F3.8 S5: no Apply).
+/// A zero-travel press at the line: the box with a file in hand is the first answer (F3.8 S5: no Apply).
 fn land_click_form(app: &adw::Application, t: f64) -> adw::ApplicationWindow {
     let window = cut_page(app, &Cut::default());
     set_line(&window, t);
@@ -124,9 +113,7 @@ fn round(app: &adw::Application) {
     f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app);
 }
 
-/// §F3.5 S4 through the real buttons of a form a drag landed: ⋯ Choose raises ONE chooser; the landed box is ONE
-/// drawing (one ↶ takes it back); Esc closes the form and keeps the drawing (F3.8 S5, 2026-11-19: no Apply, no
-/// Cancel). The first rewrite wired these buttons twice on the drag path, so one press opened two choosers.
+/// §F3.5 S4: ⋯ Choose raises one chooser, the landed box is one drawing, and Esc keeps it (F3.8 S5).
 fn f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     let asks = ui::svg_chooser_asks_for_test();
@@ -164,7 +151,6 @@ fn f3_5_s4_the_form_buttons_answer_once_through_the_widgets(app: &adw::Applicati
     settle();
 }
 
-/// §F3.5 S1: with no line ever placed, the press refuses in its OWN words before any chooser is built.
 fn f3_5_s1_a_press_with_no_line_refuses_before_any_chooser(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     ui::note_place(false);
@@ -175,8 +161,7 @@ fn f3_5_s1_a_press_with_no_line_refuses_before_any_chooser(app: &adw::Applicatio
         fx_svg::NO_LINE,
         "the refusal is `fx_svg::NO_LINE` verbatim, got {said}"
     );
-    // Four buttons ask for the same missing thing in the words of what each one DOES ("the effect" / "the
-    // drawing" / ...), so they must NOT be interchangeable: a test keeps them apart.
+    // The four buttons name what each one does, so they must not be interchangeable.
     assert_ne!(
         fx_svg::NO_LINE,
         fx_zoom::NO_LINE,
@@ -191,7 +176,6 @@ fn f3_5_s1_a_press_with_no_line_refuses_before_any_chooser(app: &adw::Applicatio
     settle();
 }
 
-/// §F3.5 S1: with a line, the press asks for the file instead of refusing.
 fn f3_5_s1_a_press_with_a_line_opens_the_chooser_for_assets(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
@@ -201,8 +185,7 @@ fn f3_5_s1_a_press_with_a_line_opens_the_chooser_for_assets(app: &adw::Applicati
         said.contains(fx_svg::CHOOSE_TITLE),
         "the press asks with `CHOOSE_TITLE`, got {said}"
     );
-    // A headless chooser never answers, so the DOOR seam (`svg_chosen`) is what carries the answer in every
-    // other block; here all that is observable is that the question was asked.
+    // A headless chooser never answers; here all that is observable is that the question was asked.
     assert!(!ui::svg_armed(), "nothing is armed until a file comes back");
     assert!(ui::svg_form_open().is_none(), "and no form is drawn yet");
     RAN_CHOOSER.store(true, Ordering::SeqCst);
@@ -210,7 +193,6 @@ fn f3_5_s1_a_press_with_a_line_opens_the_chooser_for_assets(app: &adw::Applicati
     settle();
 }
 
-/// §F3.5 S2: cancelling the chooser places nothing.
 fn f3_5_s2_a_cancelled_chooser_places_nothing(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
@@ -228,11 +210,9 @@ fn f3_5_s2_a_cancelled_chooser_places_nothing(app: &adw::Application) {
     settle();
 }
 
-/// §F3.5 S2: a chosen file arms the gesture and names itself in the arm sentence.
 fn f3_5_s2_choosing_a_file_arms_and_names_it(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
-    // No band yet: the tail speaks of the red line.
     let plain = ui::svg_chosen(&window, Some("assets/logo.svg"));
     assert!(
         plain.starts_with(&fx_svg::arm_head("assets/logo.svg")),
@@ -248,7 +228,6 @@ fn f3_5_s2_choosing_a_file_arms_and_names_it(app: &adw::Application) {
         !form_visible(&window) && ui::svg_form_open().is_none(),
         "arming draws nothing: there is no box yet to put fields on"
     );
-    // Now a band: the tail names the marked stretch instead.
     mark_band(&window, 12.0, 20.0);
     let banded = ui::svg_chosen(&window, Some("assets/logo.svg"));
     assert!(
@@ -265,13 +244,11 @@ fn f3_5_s2_choosing_a_file_arms_and_names_it(app: &adw::Application) {
     settle();
 }
 
-/// §F3.5 S2: a second choice replaces the drawing and NEVER disarms.
 fn f3_5_s2_a_second_choice_never_disarms(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
     arm_with(&window, "assets/logo.svg");
-    // `fx_svg::chose` takes no `already_armed` precisely so this cannot toggle off (§F3.5 S2, and the
-    // prototype's own comment "never a toggle-off: a file was just chosen on purpose").
+    // `fx_svg::chose` takes no `already_armed`, so a choice cannot toggle off (§F3.5 S2).
     arm_with(&window, "assets/other.svg");
     assert!(
         ui::svg_armed(),
@@ -288,7 +265,6 @@ fn f3_5_s2_a_second_choice_never_disarms(app: &adw::Application) {
     settle();
 }
 
-/// §F3.5 S3: a click (zero travel) takes the MIDDLE, not text's lower third.
 fn f3_5_s3_a_click_lands_the_middle_box_not_the_lower_third(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     let form = ui::svg_form_open().expect("a click lands a form");
@@ -323,7 +299,6 @@ fn f3_5_s3_a_click_lands_the_middle_box_not_the_lower_third(app: &adw::Applicati
     settle();
 }
 
-/// §F3.5 S3: a drag keeps the box it drew, and a selection supplies the seconds instead of the line.
 fn f3_5_s3_a_drag_keeps_its_box_and_a_selection_gives_the_seconds(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     // The line sits elsewhere so t == 12.0 can only have come from the band.
@@ -355,9 +330,8 @@ fn f3_5_s3_a_drag_keeps_its_box_and_a_selection_gives_the_seconds(app: &adw::App
     assert_eq!(form.t, 12.0, "t comes from the SELECTION, not the line");
     assert_eq!(form.dur, 8.0, "and so does the length (20 - 12)");
 
-    // THE DISPATCH PROOF: the panel carries ONE left-button GestureDrag (F3.1's). Fired while SVG is armed its
-    // drag-end must route to F3.5 and open neither the zoom nor the caption flow.
-    // The landed box placed the drawing and took the arm down (F3.8 S5), so the drawing is chosen again to arm.
+    // The panel's one GestureDrag (F3.1's) must route to F3.5 while SVG is armed. The landed box took the arm
+    // down (F3.8 S5), so the drawing is chosen again.
     ui::svg_chosen(&window, Some("assets/logo.svg"));
     assert!(ui::svg_armed(), "choosing a drawing arms again");
     drag_panel((150.0, 10.0), (220.0, 60.0));
@@ -376,7 +350,6 @@ fn f3_5_s3_a_drag_keeps_its_box_and_a_selection_gives_the_seconds(app: &adw::App
     settle();
 }
 
-/// §F3.5 S3: the camera layer stays UP the whole time a drawing is placed.
 fn f3_5_s3_the_camera_layer_stays_up_while_a_drawing_is_placed(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
@@ -415,7 +388,6 @@ fn f3_5_s3_the_camera_layer_stays_up_while_a_drawing_is_placed(app: &adw::Applic
     settle();
 }
 
-/// §F3.5 S4: titled by the second, leading with the file and its Choose… button.
 fn f3_5_s4_the_form_is_titled_by_its_second_and_leads_with_the_file(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     assert_eq!(
@@ -469,37 +441,29 @@ fn f3_5_s4_the_form_is_titled_by_its_second_and_leads_with_the_file(app: &adw::A
     settle();
 }
 
-/// §F3.5 S4 (`No file → not placed`): blank ink is refused with `NO_FILE`, nothing lands.
 fn f3_5_s4_no_file_is_not_placed(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     set_line(&window, 30.0);
-    // Start from no arm and no file at all, so "did not arm" cannot be confused with "an earlier arm survives".
-    // `release_svg_arm_only` clears just those two: `press_svg_esc` would also take down whatever form a
-    // previous block left open, which is right for Esc and wrong for tidying between checks.
+    // `release_svg_arm_only` clears arm and file only; `press_svg_esc` would also close a previous block's form.
     ui::release_svg_arm_only();
     assert!(
         !ui::svg_armed() && ui::svg_chosen_file().is_none(),
         "clean start"
     );
-    // A blank/space file is judged on trim(): the same answer as leaving the chooser alone. It REFUSES, and since
-    // `chose` never toggles off, refusing also means it changed nothing about any previous arm.
+    // Judged on trim(); since `chose` never toggles off, the refusal changes nothing about a previous arm.
     let blank = ui::svg_chosen(&window, Some("   "));
     assert_eq!(blank, fx_svg::NO_FILE, "spaces are not a drawing");
     assert!(!ui::svg_armed(), "and do not arm");
     assert!(ui::svg_chosen_file().is_none(), "and carry no file forward");
-    // A blank file never reaches a form: the chooser's door refuses it first, so no drawing is placed without
-    // one (the first rewrite's test planted a blank behind the door instead).
     RAN_NOT_PLACED.store(true, Ordering::SeqCst);
     window.close();
     settle();
 }
 
-/// §F3.5 S4: a length under the floor is refused naming the floor, and places nothing.
 fn f3_5_s4_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
     entry(&window, "svg-field-length").set_text("0.1");
     settle();
-    // Direct door call: the one the typing pause fires.
     let said = ui::land_svg_form(&window);
     assert_ne!(
         said,
@@ -532,10 +496,8 @@ fn f3_5_s4_a_length_under_the_floor_is_refused_naming_it(app: &adw::Application)
     settle();
 }
 
-/// §F3.5 S4: the landed box places ONE drawing that one ↶ takes back.
 fn f3_5_s4_apply_places_one_drawing_and_one_undo_takes_it_back(app: &adw::Application) {
     let window = land_click_form(app, 30.0);
-    // The answer door the typing pause fires: nothing changed, so it says the drawing's own sentence again.
     let said = ui::land_svg_form(&window);
     assert_eq!(
         said,
@@ -580,9 +542,7 @@ fn f3_5_s4_apply_places_one_drawing_and_one_undo_takes_it_back(app: &adw::Applic
     settle();
 }
 
-/// §F3.5 S5: 512 px, transparent, one raster per file, one log line per failure.
 fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Application) {
-    // // effects.previewRasterPx
     assert_eq!(
         fx_svg::PREVIEW_RASTER_PX,
         512.0,
@@ -603,7 +563,6 @@ fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Applicat
             "the ffmpeg vector carries {flag}, so the drawing is sized and kept transparent: {argv:?}"
         );
     }
-    // One raster per FILE: the same logo asked twice is Ready the second time, never asked again.
     let mut cache = fx_svg::Rasters::default();
     assert_eq!(
         cache.request("assets/logo.svg"),
@@ -622,15 +581,13 @@ fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Applicat
         "once made it is never asked again -- six placements, one run"
     );
 
-    // Failure is SAID ONCE and the file is then left alone.
     let first = cache.failure_line("broken.svg", "no such file");
     assert!(first.is_some(), "the first failure gets a line");
     assert!(
         cache.failure_line("broken.svg", "no such file").is_none(),
         "the same file never complains twice"
     );
-    // No ffmpeg subprocess runs headless: the argument vector and the cache are the testable halves, and their
-    // running stays with `crate::subprocess`.
+    // No ffmpeg runs headless: the argument vector and the cache are the testable halves.
     RAN_RASTER.store(true, Ordering::SeqCst);
     window.close();
     settle();
@@ -638,8 +595,7 @@ fn f3_5_s5_the_raster_is_512_px_transparent_and_one_per_file(app: &adw::Applicat
 
 #[test]
 fn f3_5_the_drawing_flow_is_wired_through_the_real_widgets() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray session dir into the repo.
+    // Pin cwd before anything builds, or the press writes a stray session dir into the repo.
     let root = std::env::temp_dir().join(format!("np-svg-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

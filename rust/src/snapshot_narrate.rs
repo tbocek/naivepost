@@ -1,7 +1,5 @@
-//! The Narrate page's own pictures: `07-narrate` and `07-take`, staged through the page's publish door
-//! (`set_state` + `refresh`) -- the door every flow calls after it edits the narration -- so the rows are
-//! drawn by the page rather than painted here, plus the `narrate/` files that stop a later tab's `build()`
-//! from resetting the shot.
+//! `07-narrate` and `07-take`, staged through the page's publish door (`set_state` + `refresh`), plus the
+//! `narrate/` files that stop a later tab's `build()` from resetting the shot.
 
 use std::path::Path;
 
@@ -9,7 +7,6 @@ use crate::cut;
 use crate::layout;
 use crate::ui;
 
-/// The lane's envelope, staged so a shot of the band draws a wave without asking for ffmpeg.
 pub(crate) fn stage_envelope(tree: &crate::layout::Tree, source: &std::path::Path) -> bool {
     if !source.is_file() {
         return false;
@@ -29,8 +26,6 @@ pub(crate) fn stage_envelope(tree: &crate::layout::Tree, source: &std::path::Pat
     crate::wave_build::ensure(tree, &lane, source, &mut |_| {}).is_ok()
 }
 
-/// Stage the envelope for every file the shot's Narrate band may draw across — the built reference and the
-/// narrator-1 recording, in the order [`crate::ui::narrate_band`] tries them — and say what it managed.
 pub(crate) fn stage_seeded_envelopes(tree: &crate::layout::Tree) -> bool {
     let mut staged = vec![stage_envelope(tree, &tree.voice_ref_base_wav())];
     if let Ok(project) = crate::project::load(tree.dir()) {
@@ -45,14 +40,10 @@ pub(crate) fn stage_seeded_envelopes(tree: &crate::layout::Tree) -> bool {
     staged
 }
 
-/// Stage the shot's narration or take band onto `window`'s Narrate page, through the doors its widgets
-/// fire.
 pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -> bool {
-    // §07-narrate's own picture (`spec/img/07-narrate.png`) is FOUR written lines with the app's own
-    // times, estimates and one red fit warning.
+    // §07-narrate's picture: four written lines with times, estimates and one red fit warning.
     if screen == "07-narrate" {
         let mut state = ui::NarrateState::default();
-        // Four clips, one line each, laid out on the spec image's seconds.
         state.entries = vec![
             crate::narration::Entry {
                 s: 3.0,
@@ -60,8 +51,7 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
                 text: "Welcome back: lecture two of the blockchain series is all about Ethereum."
                     .into(),
                 emotion: "calm".into(),
-                // `pos` stays empty on purpose: a non-empty one makes `status` answer `Caption`, which
-                // prints the caption sentence and hides the estimated end time §1's rows show.
+                // `pos` stays empty: a non-empty one prints the caption sentence instead of the estimated end.
                 ..Default::default()
             },
             crate::narration::Entry {
@@ -80,8 +70,7 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
                 emotion: "curious".into(),
                 ..Default::default()
             },
-            // Long enough at `SPEECH_CHARS_PER_SECOND` to run past its clip, so the last row wears the
-            // red mark and prints `fit_warning`'s overrun sentence -- the thing §1's item 21 shows.
+            // Long enough to overrun its clip, so the last row wears the red fit warning (§1 item 21).
             crate::narration::Entry {
                 s: 435.0,
                 e: 445.0,
@@ -110,25 +99,19 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
         state.takes = vec![(1.0, 6.0)];
         state.pitch = 0.0;
         state.clips = 4;
-        // §1's shot shows what ▶ would still have to fix, and the row's own red warning was drawn in
-        // the shot while the Inputs row stayed bare -- the two read the same counts, so the shot must
-        // publish them.
+        // The Inputs row reads the same counts as the row's red warning, so the shot publishes them.
         state.unwritten = 1;
         state.off_cut = 1;
         state.has_cut = true;
         state.has_timeline = true;
         state.narrators = 1;
-        // The clock reads where the shot's line sits, so the two faces agree with the rows below them.
         state.session = 40.0;
         state.cut_at = 33.0;
         ui::set_state(state);
         ui::refresh(window);
-        // The take this shot shows is written to `narrate/takes.json` as well as published, because
-        // `refresh` re-seeds the page's take list from that file on every repaint — a state-only take
-        // vanishes before the pixels (that is why this lane once drew no take at all).
+        // Also written to `narrate/takes.json`: `refresh` re-seeds the take list from it on every repaint.
         if crate::ui::window::narrate_session_tree().is_some() {
-            // §1's badge **10** is the take band, and its visibility rule (§A.7) is "a narrator slot WITH a
-            // recording", asked of the PROJECT.
+            // Badge 10's visibility (§A.7) asks the project for a narrator slot with a recording.
             crate::ui::window_line_step::push_session_tree(layout::Tree::new(dir).ok());
             let tree =
                 layout::Tree::new(dir).expect("the asked project is a folder ending .naivepost");
@@ -142,7 +125,6 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
                 );
             }
         }
-        // §1's picture is a page whose narration has been WRITTEN, so the run bar must not be mid-flight:
         crate::ui::window::set_status_line(
             window,
             &crate::narrate_run::Outcome::Spoken {
@@ -156,11 +138,8 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
         return true;
     }
 
-    // §08-produce#1-screen's own picture (`spec/img/08-produce.png`) is a page with work on it:
     if screen == "07-take" {
-        // The CUT this shot needs is the demo project's own three clips, not an empty one: the arm runs
-        // after `build_window`'s seed, and `refresh` re-reads the state on every repaint, so the arm's
-        // `has_cut: true` promised a cut the page never had.
+        // The demo project's own clips: `refresh` re-reads state on each repaint, so `has_cut` alone shows none.
         let clips = layout::Tree::new(dir)
             .ok()
             .and_then(|tree| cut::load(&tree).ok())
@@ -174,9 +153,6 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
             .and_then(|tree| cut::load(&tree).ok())
             .map(|loaded| loaded.segs.iter().map(|seg| seg.e - seg.s).sum())
             .unwrap_or(0.0);
-        // The 2.6 s take this shot is captioned with is ALSO written to `narrate/takes.json`, because
-        // `refresh` re-seeds the page's take list from that file on every repaint — a state-only take
-        // would vanish before the pixels.
         let seeded = crate::ui::window::narrate_session_tree()
             .as_ref()
             .and_then(crate::ui::narrate_seed::take_recording_key)
@@ -203,17 +179,10 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
         };
         ui::set_state(state);
         ui::refresh(window);
-        // The lane fitted itself against a 0-second view (the scroller was still hidden then, and an
-        // unmapped lane reports 0 px wide), so it asked for its 240 px minimum and the wave stopped a fifth
-        // of the way across the plate.
+        // The lane fitted itself while unmapped (0 px), so the wave stopped a fifth of the way across.
         crate::ui::narrate_band::note_lane_size(window);
-        // 0.0–2.6 s: 2.6 s of reference, the spec image's own take, said through the same door the
-        // ＋ press says it from — which now spells §F4.6's own sentence ("take added: 0:00–0:03 — 1
-        // take(s), 2.6 s of reference (14 s is plenty)"): the span of the seconds just dragged, then
-        // §6's commit status judged against `P.machine.refWantSeconds`.
         ui::press_take_add(window, (0.0, 2.6));
-        // §F4.6 S4 is right and the shot has to live with it: making a take removes the built reference, and
-        // `snapshot.rs::seed_voice_reference` ran BEFORE this arm.
+        // Making a take removes the built reference (§F4.6 S4), and `seed_voice_reference` ran before this.
         if let Some(tree) = crate::ui::window::narrate_session_tree() {
             crate::snapshot::seed_voice_reference(&tree);
         }
@@ -223,17 +192,11 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path, screen: &str) -
     false
 }
 
-/// Write the `narrate/` files the shot's project is supposed to have left behind: the shell builds the
-/// Narrate box once PER TAB, so a `build()` later than the stage above re-reads them, and a fixture with
-/// none would reset the published voice, shift and take list back to their defaults.
+/// The shell builds the Narrate box once per tab, so a later `build()` re-reads these; none would reset the shot.
 pub(crate) fn seed_project_files(screen: &str) {
     if screen != "07-narrate" {
         return;
     }
-    // The page seeds its voice, shift and takes from the project's own `narrate/` files (§07-narrate#3-data,
-    // `narrate_page::build`), and that seed runs AFTER the publish below: the shell builds the Narrate box
-    // once PER TAB, so a `build()` later than this one re-reads the files and a fixture with none would
-    // reset the shot to "own", 0.0 and an empty band.
     if let Some(tree) = crate::ui::window::narrate_session_tree() {
         let _ = crate::narrate_data::write_voice(&tree, "narrator1");
         if let Some(recording) = crate::ui::narrate_seed::take_recording_key(&tree) {

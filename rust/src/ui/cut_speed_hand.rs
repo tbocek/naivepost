@@ -1,6 +1,5 @@
-//! F3.3 ⏩ Speed and stop by hand — the page half of the flow: the press, the form drawer, the live answers.
-//!
-//! The rules live in [`crate::cut_speed`]; here is only the state a press leaves behind and the widgets that show it. No decision of its own.
+//! F3.3 ⏩ Speed and stop by hand — the page half: the press, the form, the live answers. Rules live in
+//! [`crate::cut_speed`].
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -17,11 +16,8 @@ use crate::ui::window::{
 };
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-// --- F3.3 Speed and stop by hand: the press, the form, the answers ---------------------------------------------
-
-/// F3.3 S1: what pressing ⏩ Speed did, as the status sentence, with the form opened when there is something to settle. NOTHING is recorded on this press: the form's first answer creates the record ([`land_speed_form`]).
-///
-/// The refusal is answered BEFORE any form is drawn, so a cancelled dialog never costs the user a refusal (F2.12 Insert). A band under [`cut_speed::MIN_MARKED_SECONDS`] falls through to the line, read through the seam Paste and Insert use (`paste_line`).
+/// F3.3 S1: the status sentence; nothing is recorded until the form's first answer ([`land_speed_form`]). The
+/// refusal comes BEFORE any form; a band under [`cut_speed::MIN_MARKED_SECONDS`] falls through to the line.
 pub fn press_speed_item(window: &adw::ApplicationWindow) -> String {
     let band = selection()
         .filter(|band| band.length() > 0.0)
@@ -39,7 +35,7 @@ pub fn press_speed_item(window: &adw::ApplicationWindow) -> String {
             cut_speed::NO_SECONDS.to_string()
         }
         pressed => {
-            // `initial` opens the form: a half-speed stretch over the marked seconds, or a stop faded on and off; its `t`/`dur` are the form's Length.
+            // Half speed over the marked seconds, or a stop faded on and off; `t`/`dur` are the form's Length.
             let fx = match (pressed, line) {
                 (cut_speed::Pressed::StopAtLine, Some(at)) => cut_speed::initial_at_line(at),
                 (pressed, _) => cut_speed::initial(pressed).unwrap_or_default(),
@@ -51,12 +47,12 @@ pub fn press_speed_item(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// This window's speed-form holder name. `page_box` runs once per tab, so an unscoped name exists four times and lookups hit whichever box is reached first (the `fold-badges` / `camera-rows` / `zoom-form` rule).
+/// Scoped per window: `page_box` runs once per tab, so an unscoped name would exist four times.
 fn cut_speed_form_name() -> String {
     format!("speed-form-{}", Page::Cut.label())
 }
 
-/// Resolve THIS window's speed-form holder through its own content, so a closed window's surviving tree cannot answer for a live one.
+/// Through THIS window's content, so a closed window's surviving tree cannot answer for a live one.
 fn speed_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
     find_widget_by_name(&content, &cut_speed_form_name())?
@@ -64,24 +60,23 @@ fn speed_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
         .ok()
 }
 
-/// Hide and empty the speed form; the refusal path uses it too, so no form lingers while the page says there is nothing to work on.
+/// The refusal path uses it too, so no form lingers while the page says there is nothing to work on.
 pub(crate) fn close_speed_form(window: &adw::ApplicationWindow) {
     cut_form_live::end("speed");
     set_speed_form(None);
     if let Some(holder) = speed_form_box_raw(window) {
         holder.set_visible(false);
     }
-    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
     );
 }
 
-/// F3.3 S2: draw the form "Speed a – b": the six fields in [`cut_speed::FORM_FIELDS`]'s order, the cost note under Sound, the note at the foot. Built into locals and appended LAST in one pass:
-/// a widget that already has a parent cannot be appended again (GTK asserts).
+/// F3.3 S2: "Speed a – b", the fields in [`cut_speed::FORM_FIELDS`]'s order, appended LAST in one pass (GTK
+/// asserts on appending a widget that already has a parent).
 pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
-    // Hidden FIRST, so its children cannot read as already parented to a later pass and the clear removes exactly what this holder owns.
+    // Hidden FIRST, so the clear removes exactly what this holder owns.
     let Some(holder) = speed_form_box_raw(window) else {
         return;
     };
@@ -107,11 +102,10 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     heading.add_css_class("title-4");
     heading.set_widget_name("speed-heading");
 
-    // Speed ×: the listed rates, `Custom…` last, opening on `rate_index` so an unlisted rate shows Custom rather than snapping to a neighbour.
+    // `Custom…` last; an unlisted rate opens on Custom rather than snapping to a neighbour.
     let rate_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let rate_key = gtk::Label::new(Some(cut_speed::FORM_FIELDS[0]));
     rate_key.set_xalign(0.0);
-    // Owned labels first, then borrowed: `from_strings` takes `&[&str]`, so the Strings have to outlive the call.
     let rate_labels: Vec<String> = cut_speed::RATES
         .iter()
         .map(|rate| cut_speed::rate_label(*rate))
@@ -121,7 +115,7 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     let rate_choice = gtk::DropDown::from_strings(&rate_items);
     rate_choice.set_widget_name("speed-field-rate");
     rate_choice.set_selected(cut_speed::rate_index(fx.rate) as u32);
-    // The typed box behind `Custom…`, greyed until Custom is showing: two live controls for one question would disagree on screen (as the F3.1 zoom form).
+    // Greyed until Custom is showing: two live controls for one question would disagree.
     let custom_rate = gtk::Entry::new();
     custom_rate.set_widget_name("speed-field-custom");
     custom_rate.set_width_chars(6);
@@ -136,7 +130,6 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     rate_row.append(&rate_choice);
     rate_row.append(&custom_rate);
 
-    // Sound: the five answers in §A.3's order, opening on the one this effect stores.
     let sound_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let sound_key = gtk::Label::new(Some(cut_speed::FORM_FIELDS[1]));
     sound_key.set_xalign(0.0);
@@ -151,7 +144,6 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     sound_row.append(&sound_key);
     sound_row.append(&sound_choice);
 
-    // The cost note sits directly under Sound, where the choice it explains is still the thing being read.
     let cost = gtk::Label::new(Some(&cut_speed::cost_note(stored, fx.rate, fx.dur)));
     cost.set_xalign(0.0);
     cost.set_wrap(true);
@@ -176,7 +168,7 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
         "speed-field-fade-out",
         &trim_seconds(fx.tout),
     );
-    // Curve: one choice, shown as a label like the zoom form; `cut_speed::apply` feeds it through `fx_zoom::curve_stored`, so both forms must offer what that understands.
+    // `cut_speed::apply` reads it through `fx_zoom::curve_stored`, so offer only what that understands.
     let curve_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let curve_key = gtk::Label::new(Some(cut_speed::FORM_FIELDS[5]));
     curve_key.set_xalign(0.0);
@@ -186,7 +178,7 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
 
-    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
+    // No Apply and no Cancel (F3.8 S5): every answer lands as given; ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("speed");
 
     holder.append(&heading);
@@ -199,14 +191,13 @@ pub(crate) fn show_speed_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     holder.append(&curve_row);
     holder.append(&footer);
     holder.set_visible(true);
-    // Stored only now that the widgets exist and belong to THIS window, so `speed_form_open()` always means a form is on screen.
+    // Stored only once the widgets exist in THIS window, so `speed_form_open()` always means a form on screen.
     set_speed_form(Some(form_of(fx)));
     cut_form_live::begin(window, "speed");
 
     wire_speed_fields(window, &rate_choice, &sound_choice);
 }
 
-/// The `Fx` the press produced, as the form's own state; an answer reads it back rather than reaching into the cut.
 pub(crate) fn form_of(fx: &cut::Fx) -> cut_speed::Form {
     cut_speed::Form {
         t: fx.t,
@@ -219,7 +210,6 @@ pub(crate) fn form_of(fx: &cut::Fx) -> cut_speed::Form {
     }
 }
 
-/// F3.3 S2/S3: the form open on the page, as its latest answer left it; what a widget test reads ([`cut_speed::Form`]).
 pub fn speed_form_open() -> Option<cut_speed::Form> {
     CUT_PAGE.with(
         |CutPage {
@@ -236,7 +226,6 @@ fn set_speed_form(form: Option<cut_speed::Form>) {
     );
 }
 
-/// Read one of the speed form's entries back from THIS window's tree.
 fn speed_entry(name: &str) -> Option<gtk::Entry> {
     CUT_PAGE.with(
         |CutPage {
@@ -251,7 +240,6 @@ fn speed_entry(name: &str) -> Option<gtk::Entry> {
     )
 }
 
-/// Read one of the speed form's dropdowns back from THIS window's tree.
 fn speed_dropdown(name: &str) -> Option<gtk::DropDown> {
     CUT_PAGE.with(
         |CutPage {
@@ -266,7 +254,7 @@ fn speed_dropdown(name: &str) -> Option<gtk::DropDown> {
     )
 }
 
-/// Does THIS window own the live speed form? Two windows holding one would put an answer's write into whichever tree is reached first.
+/// Two windows holding one would write an answer into whichever tree is reached first.
 fn speed_form_owner(window: &adw::ApplicationWindow) -> bool {
     CUT_PAGE.with(
         |CutPage {
@@ -281,13 +269,11 @@ fn speed_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// The rate the form stands on right now: a listed row's own number, or the typed box when Custom is showing.
-/// An entry that does not parse keeps what the form held rather than becoming zero.
+/// A listed row's number, or the typed box when Custom shows; an unparsable entry keeps the held rate.
 fn speed_rate_from_form(stored: &cut_speed::Form) -> f64 {
     let listed = speed_dropdown("speed-field-rate").map(|drop| drop.selected() as usize);
     match listed {
         Some(index) if index < cut_speed::RATES.len() => cut_speed::RATES[index],
-        // Custom… — whatever is in the box. The zoom form keeps a typed number the same way.
         _ => speed_entry("speed-field-custom")
             .map(|entry| entry.text().trim().to_string())
             .and_then(|text| text.parse::<f64>().ok())
@@ -295,7 +281,7 @@ fn speed_rate_from_form(stored: &cut_speed::Form) -> f64 {
     }
 }
 
-/// Is THIS window's typed rate box live? Read by a test to assert the greying; live only while the dropdown stands on `Custom…` (index == RATES.len()).
+/// Live only while the dropdown stands on `Custom…` (index == RATES.len()).
 pub fn speed_custom_rate_visible() -> bool {
     CUT_PAGE.with(
         |CutPage {
@@ -317,9 +303,7 @@ fn refresh_custom_rate_sensitivity(drop: &gtk::DropDown, custom: &gtk::Entry) {
     custom.set_sensitive(custom_showing);
 }
 
-/// F3.3 S3: one answer. Reads the six fields back, hands them to [`cut_speed::apply`] (which decides stop-vs-clamp
-/// and shares the fades), and lands the result through [`cut_form_live::land`] — in place on the record the form was
-/// opened on, or as the new record the first valid answer creates.
+/// F3.3 S3: one answer, through [`cut_speed::apply`] and [`cut_form_live::land`].
 pub fn land_speed_form(window: &adw::ApplicationWindow) -> String {
     if !speed_form_owner(window) {
         return "no speed form on this page \u{2014} mark a stretch or put the line down first"
@@ -354,8 +338,7 @@ pub fn land_speed_form(window: &adw::ApplicationWindow) -> String {
     refresh_cost_note(window, &form);
     let effect = cut_speed::apply(&form);
     let cut_ = crate::ui::window_preview::newest_review_cut();
-    // §9 (`A stop at a dropped second SHOULD be refused when placed`): refuse BEFORE writing: a stop holds a frame, and the cut keeps none at a dropped second or a card.
-    // The form stays open with the reason, as for a refused length. A cut with no scenes has no say.
+    // §9: refuse a stop at a dropped second or a card BEFORE writing (a stop holds a frame); the form stays open.
     if crate::fx_record::is_stop(&effect) && !cut_.segs.is_empty() {
         if let Err(reason) = crate::effect_overlap::place_stop(effect.t, &cut_.segs) {
             cut_form_live::refuse(window, "speed", &reason);
@@ -365,20 +348,19 @@ pub fn land_speed_form(window: &adw::ApplicationWindow) -> String {
     let said = cut_speed::placed_status(&effect);
     let first = cut_form_live::target().is_some_and(|target| target.written.is_none());
     cut_form_live::land(window, "speed", effect.clone(), &said);
-    // §9 (`it SHOULD say "sound at 1× in the render only"`): `own` and `scene` run on a different clock from the picture, which one player cannot do, so the preview plays the
-    // sped sound and says what the render will not match, on its own line (the placement status is the quote §F3.3 fixes). Once per visit, not once per answer.
+    // §9: `own`/`scene` sound cannot follow the picture's clock in one player, so the preview says the render
+    // differs, once per visit.
     if first {
         if let Some(notice) = crate::effect_overlap::says_render_only(&effect.snd) {
             log_line(notice);
         } else if let Some(agree) = sound_promise(&effect.snd) {
-            // The other two rows of §9's table: `""` and `pitch` move with the picture's clock in both players; `mute` is settled by the render joining the preview.
+            // `""` and `pitch` follow the picture in both players; `mute` is settled by the render.
             log_line(agree);
         }
     }
     said
 }
 
-/// The cost note follows the answer it explains.
 fn refresh_cost_note(window: &adw::ApplicationWindow, form: &cut_speed::Form) {
     if let Some(note) = find_widget_by_name(window.upcast_ref(), "speed-cost-note")
         .and_then(|w| w.downcast::<gtk::Label>().ok())
@@ -387,7 +369,7 @@ fn refresh_cost_note(window: &adw::ApplicationWindow, form: &cut_speed::Form) {
     }
 }
 
-/// §9's two remaining sound rows, one sentence each ([`crate::effect_overlap::says_render_only`] covers `own`/`scene`).
+/// §9's two remaining sound rows ([`crate::effect_overlap::says_render_only`] covers `own`/`scene`).
 pub fn sound_promise(snd: &str) -> Option<&'static str> {
     if crate::effect_overlap::preview_plays_pitch_as_render(snd) {
         return Some("the preview plays this sound the way the render does");
@@ -397,8 +379,7 @@ pub fn sound_promise(snd: &str) -> Option<&'static str> {
         .then_some("the preview silences the whole bed, and so now does the render")
 }
 
-/// F3.3: Esc closes an open speed form and claims no other key; the record stays as last written. `None` when
-/// nothing was open, so the key travels on.
+/// F3.3: Esc closes an open speed form; `None` when nothing was open, so the key travels on.
 pub fn press_speed_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if speed_form_open().is_none() || !speed_form_owner(window) {
         return None;
@@ -408,7 +389,7 @@ pub fn press_speed_esc(window: &adw::ApplicationWindow) -> Option<String> {
     Some(said)
 }
 
-/// F3.8 S5: the typed fields land after their pause, the two dropdowns at once.
+/// F3.8 S5: typed fields land after their pause, the two dropdowns at once.
 pub(crate) fn wire_speed_fields(
     window: &adw::ApplicationWindow,
     rate: &gtk::DropDown,
@@ -421,13 +402,12 @@ pub(crate) fn wire_speed_fields(
     cut_form_live::on_pick(window, sound, land_speed_form);
 }
 
-/// Esc releases an open speed form; claims Escape only when this window owns a form.
 pub(crate) fn wire_speed_esc(window: &adw::ApplicationWindow) {
     crate::ui::cut_form_buttons::wire_esc(window, press_speed_esc);
 }
 
-/// F3.8 S3 (`Esc drops the hold and disarms`): the band's own Esc controller, shaped like `wire_speed_esc`: it prints what [`press_band_esc`] answered and lets the key
-/// travel on when this window holds no effect, so an open form or arm is handled by that kind's controller, wired before this one.
+/// F3.8 S3: the band's Esc; lets the key travel on when this window holds no effect, so a form's or an arm's
+/// controller (wired before this one) handles it.
 pub(crate) fn wire_band_esc(window: &adw::ApplicationWindow) {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
@@ -454,7 +434,6 @@ pub(crate) fn wire_band_esc(window: &adw::ApplicationWindow) {
     );
 }
 
-/// This window's band-Esc controller, so a test can see it is attached. `None` on a page that drew none.
 pub fn band_esc_controller() -> Option<gtk::EventControllerKey> {
     CUT_PAGE.with(
         |CutPage {

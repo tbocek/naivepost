@@ -1,9 +1,5 @@
-//! F1.2 Voice separation (rows with 🗣) — spec/04-prepare.md.
-//!
-//! Every step of the split lives in [`naivepost::separate`]; ▶ only forwards to it. So these checks
-//! assert what the plan, the stem names, the log lines and the two rows say, with ffmpeg's decode and
-//! the audio server's answer handed over as arguments — never that a model was actually asked
-//! (spec/00-principles.md §5).
+//! F1.2 Voice separation (rows with 🗣), spec/04-prepare.md: the plan, stem names, log lines and the two rows,
+//! with ffmpeg's decode and the audio server's answer handed in as arguments.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,9 +10,8 @@ use naivepost::layout::Tree;
 use naivepost::project::{Project, Source};
 use naivepost::separate::{self, CHUNK_MAX_SECONDS};
 
-/// One row's split the way ▶ runs it (`separate_run::split`), with the server's part done by `join` writing each
-/// half where the app names it: the already-there answer, the start line, the halves, then the app's own ending
-/// (`separate::finish`). `rest` and `voice` are the stored paths of the two rows the split leaves.
+/// One row's split as ▶ runs it (`separate_run::split`), `join` writing each half where the app names it;
+/// `rest` and `voice` are the stored paths of the two rows it leaves.
 struct Split {
     logs: Vec<String>,
     rest: String,
@@ -81,8 +76,7 @@ fn split(
     })
 }
 
-/// A project folder holding the two recordings a session might split: one video with a timestamp in
-/// its name (the shape S5 cares about) and one plain audio file.
+/// Two recordings a session might split: a video with a timestamp in its name (S5) and a plain audio file.
 fn project_folder(tag: &str) -> (PathBuf, Tree) {
     let root = temp_dir(tag);
     let dir = root.join("talk.naivepost");
@@ -120,8 +114,7 @@ fn joined(bytes: &'static [u8]) -> impl FnMut(&Path) -> Result<(), String> {
     move |path| fs::write(path, bytes).map_err(|err| format!("{}: {err}", path.display()))
 }
 
-/// S6's `volumedetect` reading, as a test answers it: a level per file name, so the mix, the voice and
-/// the rest can each be answered with their own.
+/// S6's `volumedetect` reading: a level per file name.
 fn levels(levels: Vec<(&'static str, &'static str)>) -> impl FnMut(&Path) -> String {
     move |path| {
         let name = path.to_string_lossy().to_string();
@@ -137,8 +130,7 @@ fn stems(path: &str) -> Vec<String> {
     path.split(", ").map(str::to_string).collect()
 }
 
-/// S1: what goes up is 44.1 kHz stereo pcm — the separation models are music models, and handing them
-/// the 16 kHz mono the ASR uses would be asking them to separate something they have never heard.
+/// S1: separation models are music models; the ASR's 16 kHz mono is not what they have heard.
 #[test]
 fn f1_2_s1_the_audio_going_up_is_44_1khz_stereo() {
     assert_eq!(separate::SAMPLE_RATE, "44100");
@@ -154,7 +146,6 @@ fn f1_2_s1_the_audio_going_up_is_44_1khz_stereo() {
     );
 }
 
-/// S2: the ceiling on one request, and a cut that moves to a silence rather than to a word.
 #[test]
 fn f1_2_s2_chunks_stay_under_the_ceiling_and_are_cut_at_silences() {
     // P.machine.sepChunkMaxSeconds
@@ -175,42 +166,37 @@ fn f1_2_s2_chunks_stay_under_the_ceiling_and_are_cut_at_silences() {
     assert_eq!(pieces.first().unwrap().0, 0.0);
     assert_eq!(pieces.last().unwrap().1, 640.0);
 
-    // A silence near the nominal edge is where the cut goes instead...
     let pieces = separate::chunk_plan(640.0, &[292.0]);
     assert_eq!(pieces[0].1, 292.0, "the cut moved to the silence");
-    // ...and one further away than the seek window is not considered at all, which is what keeps a
-    // piece from ever growing past the ceiling.
+    // One further than the seek window is not considered: that keeps a piece under the ceiling.
     let pieces = separate::chunk_plan(640.0, &[250.0]);
     assert_eq!(
         pieces[0].1, 300.0,
         "a far silence leaves the nominal edge: {pieces:?}"
     );
-    // The recording is cut into whole pieces, so a piece never runs past its end either.
     let last = *pieces.last().unwrap();
     assert!(last.0 < last.1, "no empty tail: {pieces:?}");
 }
 
-/// S3: which stem is the voice and which is everything else — a RoFormer's two names, or an HTDemucs
-/// four where the rest has to be mixed back together first.
+/// S3: a RoFormer's two names, or an HTDemucs four where the rest is mixed back together first.
 #[test]
 fn f1_2_s3_the_voice_stem_and_the_rest_are_picked() {
     let (voice, rest) = separate::pick_stems(&stems("vocals, instrumental")).unwrap();
     assert_eq!(voice, "vocals");
     assert_eq!(rest, vec!["instrumental".to_string()]);
 
-    // The names come from whichever model the server happens to hold, so case is not a question.
+    // The names come from whichever model the server holds, so case does not matter.
     let (voice, rest) = separate::pick_stems(&stems("Voice, INSTRUMENTAL")).unwrap();
     assert_eq!(voice, "Voice");
     assert_eq!(rest, vec!["INSTRUMENTAL".to_string()]);
 
-    // Four stems: the voice is one of them and the rest is the other three, mixed as one file.
     let (voice, rest) = separate::pick_stems(&stems("vocals, drums, bass, other")).unwrap();
     assert_eq!(voice, "vocals");
     assert_eq!(rest, vec!["drums", "bass", "other"]);
     assert_eq!(separate::amix(rest.len()), "amix=inputs=3:normalize=0");
 }
 
-/// S3: a model that gave no voice is refused here rather than at the render, minutes later.
+/// S3: refused here rather than at the render, minutes later.
 #[test]
 fn f1_2_s3_a_stem_set_with_no_voice_is_refused() {
     let err = separate::pick_stems(&stems("drums, bass, other")).unwrap_err();
@@ -221,8 +207,6 @@ fn f1_2_s3_a_stem_set_with_no_voice_is_refused() {
     );
 }
 
-/// S3: and a model that gave only the voice is refused too — the recording without the voice is the
-/// other half of this, and there is no other half.
 #[test]
 fn f1_2_s3_a_voice_with_no_other_half_is_refused() {
     let err = separate::pick_stems(&stems("vocals")).unwrap_err();
@@ -233,8 +217,7 @@ fn f1_2_s3_a_voice_with_no_other_half_is_refused() {
     );
 }
 
-/// S4/S5: the halves land under `stems/`, named after the source with its timestamp intact, and a
-/// video's rest keeps a picture — so it comes back as mkv while an audio file stays a wav.
+/// S4/S5: the halves land under `stems/`, named after the source with its timestamp intact.
 #[test]
 fn f1_2_s4_a_videos_rest_is_muxed_as_mkv_and_an_audio_keeps_wav() {
     let (root, tree) = project_folder("container");
@@ -284,8 +267,7 @@ fn f1_2_s4_a_videos_rest_is_muxed_as_mkv_and_an_audio_keeps_wav() {
     );
 }
 
-/// S5: both halves are on disk where the tree says they belong, timestamp and all — that is what
-/// "both halves already there?" asks about on the next run.
+/// S5: what "both halves already there?" asks about on the next run.
 #[test]
 fn f1_2_s5_both_halves_land_in_stems_with_the_timestamp_kept() {
     let (root, tree) = project_folder("stamps");
@@ -318,8 +300,7 @@ fn f1_2_s5_both_halves_land_in_stems_with_the_timestamp_kept() {
     );
 }
 
-/// S6: what is about to happen is said before the first chunk goes up — minutes of GPU with nothing on
-/// screen is otherwise indistinguishable from a hang — and what came back is said after.
+/// S6: minutes of GPU with nothing on screen would look like a hang.
 #[test]
 fn f1_2_s6_the_log_says_what_is_about_to_happen_and_what_came_back() {
     let (root, tree) = project_folder("log");
@@ -366,9 +347,7 @@ fn f1_2_s6_the_log_says_what_is_about_to_happen_and_what_came_back() {
     assert!(split.contains(".split-voice.wav"), "{split}");
 }
 
-/// S6: the balance between the halves is worth a sentence. A rest 13 dB under the mix is a recording
-/// the model heard as voice from end to end, and the half named for the room has next to nothing in
-/// it — found by ear a day later, that reads as "the footage is silent", and it is not the footage.
+/// S6: a rest 13 dB under the mix means the model heard voice end to end and the room half is near empty.
 #[test]
 fn f1_2_s6_a_rest_far_under_the_mix_warns() {
     let warning = separate::lopsided("-20.0 dB", "-31.0 dB").expect("11 dB down is worth saying");
@@ -382,9 +361,9 @@ fn f1_2_s6_a_rest_far_under_the_mix_warns() {
         separate::lopsided("-20.0 dB", "-25.0 dB").is_none(),
         "5 dB is a normal split"
     );
-    // Exactly at the bound it is said: the spec says ">= 10 dB".
+    // Exactly at the bound (">= 10 dB") it is said.
     assert!(separate::lopsided("-20.0 dB", "-30.0 dB").is_some());
-    // A level that could not be measured says nothing — a missing number is not evidence.
+    // An unmeasured level says nothing: a missing number is not evidence.
     assert!(separate::lopsided("", "-31.0 dB").is_none());
     assert!(separate::lopsided("-20.0 dB", "n/a").is_none());
 
@@ -399,8 +378,7 @@ fn f1_2_s6_a_rest_far_under_the_mix_warns() {
     );
 }
 
-/// S6/S7: both halves on disk means nothing is redone — one line in the log and the row stays as it
-/// was, because a split that ran twice would put a voice through the model again.
+/// S6/S7: a split that ran twice would put a voice through the model again.
 #[test]
 fn f1_2_s6_both_halves_there_is_a_line_and_no_work() {
     let (root, tree) = project_folder("already");
@@ -434,9 +412,7 @@ fn f1_2_s6_both_halves_there_is_a_line_and_no_work() {
     assert_eq!(project.sources[0].path, "project:sources/lecture.mkv");
 }
 
-/// S7: the row becomes two ordinary rows, so nothing downstream is taught about stems — the rest
-/// where the file was with its 🎥, the voice as a track of its own with the 🎤 slot, and neither
-/// asking to be split again.
+/// S7: the rest stays where the file was with its 🎥, the voice gets the 🎤 slot, neither asks to be split again.
 #[test]
 fn f1_2_s7_one_row_becomes_two_and_the_wish_is_cleared() {
     let (root, tree) = project_folder("rows");
@@ -471,8 +447,7 @@ fn f1_2_s7_one_row_becomes_two_and_the_wish_is_cleared() {
     );
     assert!(rest.tracks.is_empty() && voice.tracks.is_empty());
 
-    // A second ▶ over the two new rows splits neither: their names are already split products, so even with
-    // the wish ticked again the separation stage plans no task for them.
+    // Their names are split products, so even ticked again the stage plans no task for them.
     let mut ticked = project.clone();
     for row in &mut ticked.sources {
         row.sepvoice = true;
@@ -484,8 +459,7 @@ fn f1_2_s7_one_row_becomes_two_and_the_wish_is_cleared() {
     assert_eq!(project.sources.len(), 2, "and nothing was nested");
 }
 
-/// S7: both halves are inside the project, so they survive F0.10's Save as — a stored absolute path
-/// would leave them behind when the folder moved.
+/// S7: so they survive F0.10's Save as.
 #[test]
 fn f1_2_s7_the_stored_paths_stay_inside_the_project() {
     let (root, tree) = project_folder("stored");

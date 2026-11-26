@@ -1,5 +1,5 @@
-//! §07 F4.1 S4: a narration run's lines land on the clips it was asked to write; a line typed into another clip
-//! while the model answered stands. First rewrite: the record taken at the press replaced everything.
+//! §07 F4.1 S4: a narration run's lines land on the clips it was asked to write; a line typed into another clip while
+//! the model answered stands.
 
 use naivepost::narrate_run::landed_over;
 use naivepost::narration::{Entry, Narration};

@@ -1,9 +1,5 @@
-//! §02-services#1-the-servers: where each server lives, which key goes with it, which path
-//! a given call takes and how long it may take — plus the two rules that are not about servers at
-//! all (the aligner picked by task, ffprobe from ffmpeg's folder).
-//!
-//! Nothing here opens a socket. The row each call leaves behind is [requests]'s, tested in
-//! tests/suite/text_formats_sidecars.rs; what is pinned below is the table a request is built from.
+//! §02-services §1 the servers: where each lives, its key, a call's path and timeout, the aligner and ffprobe.
+//! Nothing here opens a socket.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +12,7 @@ use naivepost::requests::{self, Outcome, Request, Service};
 use naivepost::services as svc;
 use naivepost::settings::{self, Conf, Paths};
 
-/// A settings tree with nothing in it: the state a fresh install is in, where every box is empty.
+/// An empty settings tree, as on a fresh install.
 fn paths(root: &Path) -> Paths {
     let text = |path: PathBuf| path.to_str().expect("utf-8 temp path").to_string();
     settings::paths_from(
@@ -28,25 +24,22 @@ fn paths(root: &Path) -> Paths {
     .expect("absolute temp paths are a machine")
 }
 
-/// A settings file written line by line, so a test states the keys rather than the writer.
 fn write_conf_lines(paths: &Paths, lines: &[&str]) -> Result<(), String> {
     let body = lines
         .iter()
         .map(|line| format!("{line}\n"))
         .collect::<String>();
-    // Parse it first: a test that writes keys this build cannot read would be asserting nothing.
+    // Parse it first: keys this build cannot read would make the test assert nothing.
     let conf = settings::parse(&body).expect("the test's own keys parse");
     settings::save(paths, &conf).map(|_| ())
 }
 
-/// Apply a change to the settings file: what a dialog's OK button does.
 fn update(paths: &Paths, change: impl FnOnce(&mut Conf)) -> Result<(), String> {
     let mut conf = settings::read(paths)?;
     change(&mut conf);
     settings::save(paths, &conf).map(|_| ())
 }
 
-/// The four servers as a fresh install sees them: three loopback URLs and no keys.
 #[test]
 fn sec_02_services_1_the_four_servers_s1_empty_boxes_mean_loopback() {
     assert_eq!(svc::llm_default(), "http://127.0.0.1:8731");
@@ -83,24 +76,19 @@ fn sec_02_services_1_the_four_servers_s1_empty_boxes_mean_loopback() {
     }
 }
 
-/// A host with no scheme is read as `https://host`, and the LLM box has no environment override.
 #[test]
 fn sec_02_services_1_the_four_servers_s2_bare_host_is_https_and_llm_has_no_env_override() {
     assert_eq!(
         svc::server_url("llm.example.com").as_deref(),
         Some("https://llm.example.com")
     );
-    // A real URL keeps its own scheme, and the trailing slash goes because a path joins to it.
     assert_eq!(
         svc::server_url(" http://gpu:8765/ ").as_deref(),
         Some("http://gpu:8765")
     );
-    // Empty means "not configured", which is how the default gets its turn.
     assert_eq!(svc::server_url("   "), None);
 
-    // Every env var an LLM box could plausibly be overridden by is ignored — `llm_endpoint` does
-    // not even take a way to read one, which is §1's "the LLM server has no env override" made
-    // unimplementable rather than merely unchecked.
+    // `llm_endpoint` takes no way to read an env var at all.
     let mut conf = Conf::default();
     conf.server = "gpu.example.com".into();
     assert_eq!(svc::llm_endpoint(&conf).url, "https://gpu.example.com");
@@ -119,7 +107,7 @@ fn sec_02_services_1_the_four_servers_s3_audio_server_precedence() {
         move |name: &str| map.get(name).cloned()
     };
 
-    // The box wins over both variables: it is the one of them a user can see and clear.
+    // The box wins over both variables: it is the one a user can see and clear.
     let mut conf = Conf::default();
     conf.audio_server = "box.example.com".into();
     assert_eq!(
@@ -134,7 +122,6 @@ fn sec_02_services_1_the_four_servers_s3_audio_server_precedence() {
         "https://box.example.com"
     );
 
-    // No box: the app's own variable moves this app alone.
     let conf = Conf::default();
     assert_eq!(
         svc::audio_endpoint(
@@ -148,13 +135,12 @@ fn sec_02_services_1_the_four_servers_s3_audio_server_precedence() {
         "http://tts-var:1"
     );
 
-    // Only audio.cpp's own variable set: one server for both frontends.
     assert_eq!(
         svc::audio_endpoint(&conf, env(&[("AUDIOCPP_SERVER", "http://cpp-var:2")])).url,
         "http://cpp-var:2"
     );
 
-    // Nothing at all: the loopback. A variable set to empty is not a setting.
+    // A variable set to empty is not a setting.
     assert_eq!(
         svc::audio_endpoint(
             &conf,
@@ -164,7 +150,6 @@ fn sec_02_services_1_the_four_servers_s3_audio_server_precedence() {
         svc::audio_default()
     );
 
-    // sd.cpp: box, then SD_SERVER, then the loopback.
     let mut conf = Conf::default();
     conf.sd_server = "gpu:1234".into();
     assert_eq!(
@@ -182,7 +167,6 @@ fn sec_02_services_1_the_four_servers_s3_audio_server_precedence() {
     );
 }
 
-/// Keys travel as `Authorization: Bearer …`, and only when there is one.
 #[test]
 fn sec_02_services_1_the_four_servers_s4_keys_are_bearer_only_when_non_empty() {
     assert_eq!(
@@ -194,7 +178,6 @@ fn sec_02_services_1_the_four_servers_s4_keys_are_bearer_only_when_non_empty() {
         svc::authorization("  sk-abc \n").as_deref(),
         Some("Bearer sk-abc")
     );
-    // Empty sends no header at all rather than a credential that says "none".
     assert_eq!(svc::authorization(""), None);
     assert_eq!(svc::authorization("   "), None);
 
@@ -214,7 +197,6 @@ fn sec_02_services_1_the_four_servers_s4_keys_are_bearer_only_when_non_empty() {
     assert_eq!(svc::image_endpoint(&conf, none).key, "sd-key");
 }
 
-/// §1's API table: method and path for every kind of call.
 #[test]
 fn sec_02_services_1_the_four_servers_s5_api_table_paths_and_methods() {
     let cases = [
@@ -233,7 +215,6 @@ fn sec_02_services_1_the_four_servers_s5_api_table_paths_and_methods() {
         assert_eq!(kind.path(None), path, "{kind:?}");
     }
 
-    // The two sd.cpp job kinds take the id this request is about.
     assert_eq!(
         svc::Kind::PollImage.path(Some("job-7")).as_str(),
         "/sdcpp/v1/jobs/job-7"
@@ -244,11 +225,9 @@ fn sec_02_services_1_the_four_servers_s5_api_table_paths_and_methods() {
     );
 }
 
-/// Timeouts: none for the work, twenty seconds for housekeeping.
+/// No timeout for the work, twenty seconds for housekeeping.
 #[test]
 fn sec_02_services_1_the_four_servers_s6_timeouts_and_cancel_context() {
-    // An hour of audio is an hour of work; a client that gave up at five minutes would fail a
-    // job that was going fine.
     let untimed = [
         svc::Kind::Chat,
         svc::Kind::ListModels,
@@ -264,16 +243,14 @@ fn sec_02_services_1_the_four_servers_s6_timeouts_and_cancel_context() {
     for kind in untimed {
         assert_eq!(svc::timeout_for(kind), None, "{kind:?}");
     }
-    // Housekeeping is the exception, and it is best-effort: its failure never fails a run.
+    // Housekeeping is best-effort: its failure never fails a run.
     assert_eq!(
         svc::timeout_for(svc::Kind::UnloadAll),
         Some(Duration::from_secs(20))
     );
     assert_eq!(svc::UNLOAD_TIMEOUT, Duration::from_secs(20));
 
-    // Every kind rides the cancel context. The prototype left health, model lists, speech,
-    // unload and the sd.cpp cancel off it, which is why a ⏹ during a long TTS call left the app
-    // waiting for a request it had already given up on.
+    // Every kind rides the cancel context, so a ⏹ during a long call does not leave the app waiting.
     for kind in [
         svc::Kind::Chat,
         svc::Kind::ListModels,
@@ -291,7 +268,6 @@ fn sec_02_services_1_the_four_servers_s6_timeouts_and_cancel_context() {
     }
 }
 
-/// The settings file is re-read per request, so a change lands on the next one.
 #[test]
 fn sec_02_services_1_the_four_servers_s7_settings_are_reread_per_request() {
     let root = temp_dir("per-request");
@@ -309,7 +285,6 @@ fn sec_02_services_1_the_four_servers_s7_settings_are_reread_per_request() {
         "http://first:8765"
     );
 
-    // Change the file between two requests: nothing is cached, so the next one goes elsewhere.
     update(&paths, |conf| {
         conf.audio_server = "http://second:8765".into()
     })
@@ -319,12 +294,11 @@ fn sec_02_services_1_the_four_servers_s7_settings_are_reread_per_request() {
         "http://second:8765"
     );
 
-    // A model id moves the same way: the read is per request, not per run.
     update(&paths, |conf| conf.asr_model = "whisper-large".into()).expect("write asr model");
     let conf = settings::read(&paths).expect("read back");
     assert_eq!(svc::asr_model(&conf), "whisper-large");
 
-    // And a file that cannot be read resolves to the default rather than failing the request.
+    // An unreadable file resolves to the default rather than failing the request.
     std::fs::remove_file(paths.conf_path()).expect("remove conf");
     assert_eq!(
         svc::endpoint_for(&paths, svc::Server::Llm, none).url,
@@ -332,7 +306,6 @@ fn sec_02_services_1_the_four_servers_s7_settings_are_reread_per_request() {
     );
 }
 
-/// The four model ids, compiled in, and what an empty box means.
 #[test]
 fn sec_02_services_1_the_four_servers_s8_model_ids_default_then_override() {
     assert_eq!(svc::ASR_MODEL, "qwen3-asr");
@@ -346,7 +319,6 @@ fn sec_02_services_1_the_four_servers_s8_model_ids_default_then_override() {
     assert_eq!(svc::tts_model(&conf), "index-tts2");
     assert_eq!(svc::sep_model(&conf), "bs-roformer");
 
-    // AUDIOCPP_ASR_MODEL and friends override; blank is absent, so the default stays.
     let mut conf = Conf::default();
     conf.asr_model = "whisper-large-v3".into();
     conf.diar_model = "   ".into();
@@ -357,7 +329,6 @@ fn sec_02_services_1_the_four_servers_s8_model_ids_default_then_override() {
     assert_eq!(svc::sep_model(&conf), "bs-roformer");
 }
 
-/// The aligner is selected by task, and an empty box stays empty.
 #[test]
 fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
     let model = |id: &str, task: &str| svc::AudioModel {
@@ -365,8 +336,7 @@ fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
         family: "qwen3".into(),
         task: task.into(),
     };
-    // A server serving two aligners. Sorted plainly, the weaker one comes first by name — which
-    // is exactly what the preference exists to prevent.
+    // Sorted plainly, the weaker aligner would come first by name; the preference prevents that.
     let models = vec![
         model("aab-alignment-ctc", "align"),
         model(svc::ALIGN_PREFERENCE, "align"),
@@ -374,8 +344,7 @@ fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
     ];
 
     assert_eq!(svc::ALIGN_PREFERENCE, "qwen3-aligner");
-    // Empty box: declared aligners only, preference first, the rest by name. The asr model is
-    // not offered at all — a row that can be filled wrongly is worse than one left empty.
+    // Empty box: declared aligners only, preference first; the asr model is never offered.
     assert_eq!(
         svc::pick_aligner("", &models).as_deref(),
         Some("qwen3-aligner")
@@ -389,7 +358,6 @@ fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
         Some("aab-alignment-ctc")
     );
 
-    // A name in the box wins when the server declares it for align.
     let three = vec![
         model("aab-alignment-ctc", "align"),
         model("qwen3-aligner", "align"),
@@ -400,17 +368,12 @@ fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
         Some("aab-alignment-ctc")
     );
 
-    // A name the server does not declare is a miss, and nothing else is substituted: guessing
-    // another aligner would align through a model the user never chose. Same for one it serves
-    // for something other than align.
+    // An undeclared name is a miss with no substitute: a guess would align through a model nobody chose.
     assert_eq!(svc::pick_aligner("not-here", &three), None);
     assert_eq!(svc::pick_aligner("qwen3-asr", &models), None);
-    // No declared aligner at all is a working setup, not an error to paper over.
     assert_eq!(svc::pick_aligner("", &[model("qwen3-asr", "asr")]), None);
     assert_eq!(svc::pick_aligner("", &[]), None);
 
-    // The catalog parser: `GET /v1/models` answers with `data`, and the task is what the rule
-    // keys off. Unparseable is an empty list, which the missing model's own message reports.
     let body = r#"{"object":"list","data":[
         {"id":"qwen3-asr","object":"model","owned_by":"audio.cpp","family":"nemotron","task":"asr"},
         {"id":"qwen3-aligner","object":"model","owned_by":"audio.cpp","family":"qwen3","task":"align"}
@@ -422,8 +385,7 @@ fn sec_02_services_1_the_four_servers_s9_aligner_is_picked_by_task() {
     assert_eq!(svc::parse_models("not json"), Vec::<svc::AudioModel>::new());
 }
 
-/// The hint for a model the server does not have: names the server, lists what it serves, and
-/// only names an install command for a shipped default.
+/// Only a shipped default's message names an install command.
 #[test]
 fn sec_02_services_1_the_four_servers_s10_missing_model_names_the_server_and_its_models() {
     let model = |id: &str, task: &str| svc::AudioModel {
@@ -434,8 +396,6 @@ fn sec_02_services_1_the_four_servers_s10_missing_model_names_the_server_and_its
     let models = vec![model("sortformer-diar", "diar"), model("qwen3-asr", "asr")];
     let url = "http://127.0.0.1:8765";
 
-    // A shipped default: the message carries the install command for its weights, and lists what
-    // the server does serve so the user can see how far off they are.
     let msg = svc::missing_model(
         url,
         &models,
@@ -473,8 +433,6 @@ fn sec_02_services_1_the_four_servers_s10_missing_model_names_the_server_and_its
     assert!(msg.contains("my-separation-model"), "{msg}");
     assert!(!msg.contains("model_manager_v2.py"), "{msg}");
 
-    // Present but declared for another task says so — the usual cause is a catalog entry copied
-    // from another model with its task left as it was.
     let msg = svc::missing_model(
         url,
         &models,
@@ -488,7 +446,6 @@ fn sec_02_services_1_the_four_servers_s10_missing_model_names_the_server_and_its
     assert!(msg.contains("\"asr\""), "{msg}");
     assert!(msg.contains("\"sep\""), "{msg}");
 
-    // The shipped defaults with a known package have one; the ASR and TTS models do not get a hint.
     assert_eq!(svc::install_package(svc::ASR_MODEL), None);
     assert_eq!(
         svc::install_package(svc::DIAR_MODEL),
@@ -502,37 +459,28 @@ fn sec_02_services_1_the_four_servers_s10_missing_model_names_the_server_and_its
     assert_eq!(svc::install_package("whisper-large-v3"), None);
 }
 
-/// ffprobe comes from the configured ffmpeg's own folder, so frames, waveforms, cuts and encodes
-/// are all run by one build.
+/// So one build runs frames, waveforms, cuts and encodes.
 #[test]
 fn sec_02_services_1_the_four_servers_s11_ffprobe_comes_from_ffmpegs_folder() {
-    // Nothing configured: PATH for both.
     assert_eq!(svc::ffprobe_for("", "/usr/bin/ffprobe"), "/usr/bin/ffprobe");
 
-    // A configured ffmpeg answers with ffprobe from the same folder.
     assert_eq!(
         svc::ffprobe_for("/opt/ffmpeg-7/bin/ffmpeg", "ffprobe"),
         "/opt/ffmpeg-7/bin/ffprobe"
     );
-    // A renamed build keeps its suffix, so a versioned pair stays a pair.
     assert_eq!(
         svc::ffprobe_for("/opt/ffmpeg-7/bin/ffmpeg-7.1", "ffprobe"),
         "/opt/ffmpeg-7/bin/ffprobe-7.1"
     );
-    // A bare name has no folder to join, and asks for ffprobe on PATH.
     assert_eq!(svc::ffprobe_for("ffmpeg", "ffprobe"), "ffprobe");
 
-    // Never a different build: the sibling of the configured binary is what comes back, whatever
-    // happens to be first on PATH.
     let probe = svc::ffprobe_for("/srv/tools/ffmpeg", "ffprobe");
     let probe = Path::new(&probe);
     assert_eq!(probe.parent(), Some(Path::new("/srv/tools")));
     assert_eq!(probe.file_name().unwrap().to_str().unwrap(), "ffprobe");
 }
 
-/// Requests go one at a time per server (§1), so the per-model counts an earlier build wrote (`LLM_SLOTS`,
-/// `AUDIOCPP_ASR_SLOTS`, …) are read and dropped: a file holding them still reads, and the next save
-/// leaves them out.
+/// One request at a time per server (§1): slot keys like `LLM_SLOTS` still read, and the next save drops them.
 #[test]
 fn sec_02_services_1_the_four_servers_s12_old_slot_counts_are_read_and_dropped() {
     let root = temp_dir("slots");
@@ -558,19 +506,11 @@ fn sec_02_services_1_the_four_servers_s12_old_slot_counts_are_read_and_dropped()
     }
 }
 
-/// §1's last paragraph: every request is recorded with what it cost. That half already exists in
-/// [crate::requests], and the four servers' rows are what makes the table worth having — so the
-/// kinds named in §1's API column are pinned against the log they land in, including one that
-/// was cancelled.
 #[test]
 fn sec_02_services_1_the_four_servers_s13_every_kind_is_recorded_with_its_cost() {
     let root = temp_dir("log");
     let tree = Tree::new(root.join("demo.naivepost")).expect("a project folder");
 
-    // One row per kind of call §1 lists, plus one that was cancelled. The row's shape is
-    // requests.tsv's own (09 §10) and is tested in tests/suite/text_formats_sidecars.rs; what matters
-    // here is that each server answers at the path §1 names, and that a cancelled call leaves a
-    // row like any other.
     let row = |kind: svc::Kind, service: Service, job: Option<&str>, outcome: Outcome| Request {
         started: "2026-09-19 12:00:00.000".into(),
         run: "2026-09-19T12-00-00Z".into(),
@@ -622,14 +562,12 @@ fn sec_02_services_1_the_four_servers_s13_every_kind_is_recorded_with_its_cost()
 
     let rows = requests::read(&tree).expect("read the log");
     assert_eq!(rows.len(), count);
-    // The cost is what the row is for: the same numbers however the call ended.
     for row in &rows {
         assert_eq!(row.on_wire_s, Some(1.23));
         assert_eq!(row.sent_bytes, Some(4096));
         assert_eq!(row.received_bytes, Some(512));
         assert_eq!(row.model, "qwen3-asr");
     }
-    // A cancelled call is recorded too — §1 asks for that outright.
     let cancelled = rows
         .iter()
         .find(|r| r.outcome == Outcome::Cancelled)
@@ -637,7 +575,6 @@ fn sec_02_services_1_the_four_servers_s13_every_kind_is_recorded_with_its_cost()
     assert_eq!(cancelled.kind, "tts");
     assert_eq!(cancelled.service, Service::Audio);
 
-    // And the paths §1 gives each kind are the ones a caller would send it to.
     let paths_of = |kind: svc::Kind, job: Option<&str>| {
         format!(
             "{}{}",
@@ -664,9 +601,6 @@ fn sec_02_services_1_the_four_servers_s13_every_kind_is_recorded_with_its_cost()
     );
 }
 
-/// §1's model ids and the aligner preference are what an empty box means, so they must survive a
-/// round trip through the settings file: `AUDIOCPP_*_MODEL` keys written by one version have to
-/// read back as the same choice in the next.
 #[test]
 fn sec_02_services_1_the_four_servers_s14_model_choice_survives_the_settings_file() {
     let root = temp_dir("model-round-trip");
@@ -701,7 +635,6 @@ fn sec_02_services_1_the_four_servers_s14_model_choice_survives_the_settings_fil
         Some("Bearer audio-key")
     );
     assert_eq!(svc::asr_model(&conf), "whisper-large-v3");
-    // The aligner the file names is the one to try, given a server that declares it.
     let models = vec![
         svc::AudioModel {
             id: "aab-alignment-ctc".into(),
@@ -719,7 +652,6 @@ fn sec_02_services_1_the_four_servers_s14_model_choice_survives_the_settings_fil
         Some("aab-alignment-ctc")
     );
 
-    // And a file naming nothing at all still means the shipped defaults, not an error.
     update(&paths, |conf| {
         conf.asr_model.clear();
         conf.align_model.clear();

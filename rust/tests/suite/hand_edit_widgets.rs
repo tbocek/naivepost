@@ -1,15 +1,5 @@
-//! §04-prepare.md F1.12 Hand-edit the text — through the widgets.
-//!
-//! The Cut page's ▶ decides nothing about the hand edit: it asks [`naivepost::hand_edit`] whether
-//! `final.txt` is newer than `retakes.tsv` and forwards the answer (spec/00-principles.md §5). What
-//! these checks assert is that a real click on a real button produced the remade marks on disk, and
-//! that a refusal reached the status line rather than being swallowed by the run bar's own write.
-//!
-//! One application, one `connect_activate`, because the fixture has to point the process's working
-//! directory at a throwaway root — `wire_play` builds its [`Tree`] from
-//! `startup::session_dir(current_dir())`, not from the folder the window was loaded with. That is
-//! process-global state, so every check runs inside the single loop and exactly one `#[test]` drives
-//! them (same arrangement as `tests/suite/add_sources_widgets.rs`).
+//! §04-prepare F1.12 Hand-edit the text, through the widgets: a real ▶ click remakes the marks on disk and a
+//! refusal reaches the status line. One `#[test]` drives every check, since the wire reads the process's cwd.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,30 +17,23 @@ use naivepost::textfmt;
 use naivepost::tools::retakes::RETAKE_CEIL;
 use naivepost::ui;
 
-/// The spoken session: ten words, one per second, same list the logic tests use.
+/// The spoken session: ten words, one per second.
 const WORDS: [&str; 10] = [
     "so", "we", "take", "the", "clip", "and", "cut", "it", "there", "twice",
 ];
 
-/// Prepare keys each source's sidecar on its base name without the extension
-/// (`prepare_data::base`), so `lecture.mkv` reads `prepare/inputs/lecture/words.json`.
+/// Sidecars are keyed on the base name: `lecture.mkv` reads `prepare/inputs/lecture/words.json`.
 const KEY: &str = "lecture";
 const STORED: &str = "project:sources/lecture.mkv";
 
-/// The seeded mark: what stands before the hand edit is noticed.
 const OLD_MARK_ROW: &str = "1.0\t2.0\t0.0\t2.0\tthe old mark\n";
 
 static RAN_REMAKE: AtomicBool = AtomicBool::new(false);
 static RAN_REFUSED: AtomicBool = AtomicBool::new(false);
 static RAN_MARKED: AtomicBool = AtomicBool::new(false);
 
-/// The edited file with its join markers LEFT IN and one word nobody ever spoke. Written straight over
-/// `final.txt` after `seed`, because `seed` builds plain text from a word list and the whole point here
-/// is that a real editor hands back markers and typos together.
-///
-/// Read against the ten spoken words this leaves: 6 survivors (`so we take and cut there`), one of
-/// them (`typo`) never said, so 4 went -- still under P.machine.retakeCeil (0.4), so it must be
-/// marked rather than refused. Three stretches: `the clip` (what `|cut 3|` names), `it`, and `twice`.
+/// `final.txt` as an editor hands it back: join markers left in and one never-spoken word (`typo`).
+/// 4 of 10 words go, under P.machine.retakeCeil (0.4), so it is marked rather than refused.
 const MARKED_WITH_TYPO: &str = "so we take |cut 3| and cut typo there\n";
 
 fn window_round() {
@@ -71,8 +54,7 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-/// A whole-second word list at 16 kHz, as ASR writes it. Whole seconds survive `textfmt`'s `%.2`
-/// round-trip exactly, which is what lets the test compare parsed marks against computed ones.
+/// A whole-second word list at 16 kHz; whole seconds survive `textfmt`'s `%.2` round-trip exactly.
 fn samples(count: usize) -> Vec<Word> {
     const HZ: u64 = 16_000;
     (0..count)
@@ -84,14 +66,12 @@ fn samples(count: usize) -> Vec<Word> {
         .collect()
 }
 
-/// The lines this press added. The log is a thread-local shared by every window in the binary, so a
-/// check reads only what came after the marker it took before clicking.
+/// The lines added since `before`: the log is a thread-local shared by every window in the binary.
 fn added_since(before: &[String]) -> Vec<String> {
     ui::window_logs()[before.len()..].to_vec()
 }
 
-/// Set a file's mtime explicitly: the remake-vs-stands question is answered off the clock, so the
-/// fixture must fix the order rather than hope the writes landed a second apart.
+/// Set a file's mtime: remake-vs-stands is decided off the clock, so the fixture fixes the order.
 fn stamp(path: &Path, ago: Duration) {
     let when = SystemTime::now() - ago;
     fs::OpenOptions::new()
@@ -102,9 +82,7 @@ fn stamp(path: &Path, ago: Duration) {
         .unwrap();
 }
 
-/// Build `<root>/session.naivepost` holding one footage source, its `words.json`, an edited
-/// `final.txt` (the kept words) and an older `retakes.tsv` carrying the old mark. Returns the tree
-/// plus the kept-word list, so the caller can compute the expected marks from the same input.
+/// One source with its words, an edited `final.txt` and an older `retakes.tsv` holding the old mark.
 fn seed(tag: &str, kept: &[&str]) -> (PathBuf, Tree, String) {
     let root = temp_root(tag);
     let folder = naivepost::startup::session_dir(&root);
@@ -128,7 +106,6 @@ fn seed(tag: &str, kept: &[&str]) -> (PathBuf, Tree, String) {
     naivepost::project::save(&project, &folder).unwrap();
 
     let tree = Tree::new(&folder).unwrap();
-    // The transcript folder is the app's to create; a test writing into it makes it first.
     fs::create_dir_all(tree.final_txt().parent().unwrap()).unwrap();
     requests::write_words(
         &tree,
@@ -143,14 +120,13 @@ fn seed(tag: &str, kept: &[&str]) -> (PathBuf, Tree, String) {
     let final_text = format!("{}\n", kept.join(" "));
     fs::write(tree.final_txt(), &final_text).unwrap();
     fs::write(tree.retakes_tsv(), OLD_MARK_ROW).unwrap();
-    // The text is newer than the marks: that is the whole of §F1.12's trigger.
+    // The text is newer than the marks: §F1.12's trigger.
     stamp(&tree.retakes_tsv(), Duration::from_secs(60));
     stamp(&tree.final_txt(), Duration::from_secs(0));
     (root, tree, final_text)
 }
 
-/// Switch the window to Cut through the real tab widget, asserting it actually landed there — a bounce
-/// back to Prepare would mean the fixture lacks footage, not that the feature is broken.
+/// Switch to Cut through the real tab; a bounce back to Prepare would mean the fixture lacks footage.
 fn go_to_cut(window: &adw::ApplicationWindow) {
     ui::tab_button(window, Page::Cut)
         .expect("the shell has a Cut tab")
@@ -162,8 +138,7 @@ fn go_to_cut(window: &adw::ApplicationWindow) {
     );
 }
 
-/// CHECK 1: a click on the real ▶ remakes the marks from the edited text, writes them, and the fresh
-/// marks' own mtime stops any second remake.
+/// CHECK 1: a ▶ click remakes the marks from the edited text; their fresh mtime stops a second remake.
 fn check_remake_through_the_widgets(app: &adw::Application) {
     // Two of ten removed: under P.machine.retakeCeil (0.4), so it is an edit and gets marked.
     let kept: &[&str] = &["so", "we", "take", "the", "clip", "and", "cut", "twice"];
@@ -188,7 +163,6 @@ fn check_remake_through_the_widgets(app: &adw::Application) {
         "the press logged the remake: {lines:?}"
     );
 
-    // The marks on disk are exactly what the logic path yields for the same input.
     let words: Vec<String> = WORDS.iter().map(|w| (*w).to_string()).collect();
     let times: Vec<(f64, f64)> = (0..WORDS.len())
         .map(|n| (n as f64, n as f64 + 0.9))
@@ -218,10 +192,7 @@ fn check_remake_through_the_widgets(app: &adw::Application) {
         "the user's edited file is never rewritten here"
     );
 
-    // A second ask over the same files changes nothing: the marks file is now newer than the text, so
-    // `before_cut` answers "no edit". Asked directly rather than through another ▶ press, because ⏹
-    // does not clear `RunBar::running` (only `finish()` does), so a further click would be S1's
-    // pause toggle and would not re-run the check at all.
+    // Asked directly, not by another ▶: ⏹ leaves `RunBar::running` set, so a click would be S1's pause toggle.
     let remade_bytes = fs::read(tree.retakes_tsv()).unwrap();
     let again = hand_edit::before_cut(&tree, &[STORED.to_string()]);
     assert!(again.is_none(), "the fresh marks stop a second remake");
@@ -241,12 +212,10 @@ fn check_remake_through_the_widgets(app: &adw::Application) {
     window.close();
 }
 
-/// CHECK 2: six of ten removed is over `P.machine.retakeCeil` (0.4), so the edit is refused, nothing
-/// is written, and the refusal reaches the status line instead of being blanked by the run bar.
+/// CHECK 2: six of ten removed is over `P.machine.retakeCeil` (0.4): refused, nothing written, shown in status.
 fn check_refusal_reaches_the_status_line(app: &adw::Application) {
     let kept: &[&str] = &["so", "we", "take", "the"];
     let removed = WORDS.len() - kept.len();
-    // Guard the fixture itself: if this ever stopped being over the ceiling the check proves nothing.
     assert!(
         removed as f64 > RETAKE_CEIL * WORDS.len() as f64,
         "the fixture must cross the ceiling: {removed}/{} vs {RETAKE_CEIL}",
@@ -289,11 +258,8 @@ fn check_refusal_reaches_the_status_line(app: &adw::Application) {
     window.close();
 }
 
-/// CHECK 3: a hand edit that KEEPS its join markers and adds a word nobody spoke still goes through the
-/// real ▶ -- the markers are not read as words, the typo is dropped with a warning, and neither tips
-/// the edit over `P.machine.retakeCeil` (0.4) into a refusal.
+/// CHECK 3: kept join markers are not read as words and a never-said word is dropped with a warning.
 fn check_marked_text_and_never_said_word_through_the_widgets(app: &adw::Application) {
-    // Same fixture as CHECK 1; only final.txt differs, replaced with the marker-and-typo spelling.
     let (_root, tree, _) = seed(
         "marked",
         &["so", "we", "take", "and", "cut", "there", "twice"],
@@ -327,11 +293,10 @@ fn check_marked_text_and_never_said_word_through_the_widgets(app: &adw::Applicat
         "markers plus one typo stay under P.machine.retakeCeil (0.4), so nothing refuses: {lines:?}"
     );
 
-    // The marks written by the click are what before_cut yields for the same bytes on disk.
     let expected = hand_edit::before_cut(&tree, &[STORED.to_string()]);
     let expected = match expected {
         Some(outcome) => outcome,
-        // Already remade by the click above, so ask the pure function instead over the same text.
+        // Already remade by the click, so ask the pure function over the same text.
         None => {
             let words: Vec<String> = WORDS.iter().map(|w| (*w).to_string()).collect();
             let times: Vec<(f64, f64)> = (0..WORDS.len())

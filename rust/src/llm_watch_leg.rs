@@ -14,7 +14,6 @@ pub struct Liveness {
 }
 
 impl Liveness {
-    /// A streamed chat call: §4's stall rule applies.
     pub fn streamed(step: &str) -> Liveness {
         Liveness {
             step: step.to_string(),
@@ -23,21 +22,19 @@ impl Liveness {
     }
 }
 
-/// The thing the reader pings and the watch reads: when did a byte last arrive, and did any ever?
+/// What the reader pings and the watch reads: when a byte last arrived, and whether any ever did.
 #[derive(Debug, Default)]
 pub struct Probe {
-    /// Arrival times in the same epoch seconds the watch works in, which is what makes them comparable.
+    /// Epoch seconds, as the watch works in.
     last_byte: AtomicU64,
     ever_arrived: AtomicBool,
     gave_up: AtomicBool,
-    /// The text the stream carried since the watch last looked, each piece with whether it is reasoning: what §4's
-    /// heartbeat counts and quotes. First rewrite: only arrival was told, so every minute said "nothing yet".
+    /// Text since the watch last looked, each piece with whether it is reasoning: what §4's heartbeat quotes.
     written: std::sync::Mutex<Vec<(String, bool)>>,
-    /// How much thinking and how much answer the stream carried so far, for the run's live reading
-    /// ([`crate::llm_live`]); never drained.
+    /// Thinking and answer bytes so far, for [`crate::llm_live`]; never drained.
     thought_bytes: AtomicU64,
     answered_bytes: AtomicU64,
-    /// The answer written so far, never drained: what the cut's live reading counts its segments in (05 S2b).
+    /// The answer so far, never drained: the cut's live reading counts its segments in it (05 S2b).
     answer: std::sync::Mutex<String>,
 }
 
@@ -46,20 +43,17 @@ impl Probe {
         Arc::new(Probe::default())
     }
 
-    /// Something came off the wire. Any byte counts — §4 says so outright, keep-alives included — and the caller
-    /// does not have to know what the bytes meant to make this call.
+    /// Any byte counts, keep-alives included (§4).
     pub fn byte(&self) {
         self.byte_at(now_secs());
     }
 
-    /// [`Probe::byte`] with the stamp taken from the call's own clock, which is what a watched leg uses: the stamp
-    /// must be comparable with the `now` handed to [`Watch::poll`], or a difference between them is not elapsed time.
+    /// The stamp from the call's own clock, comparable with the `now` handed to [`Watch::poll`].
     pub fn byte_at(&self, now: u64) {
         self.last_byte.store(now, Ordering::Relaxed);
         self.ever_arrived.store(true, Ordering::Relaxed);
     }
 
-    /// Text the reply carried: the answer, or (`reasoning`) the thinking sent alongside it.
     pub fn wrote(&self, text: &str, reasoning: bool) {
         let counter = if reasoning {
             &self.thought_bytes
@@ -77,7 +71,6 @@ impl Probe {
         }
     }
 
-    /// The text written since the last take, in arrival order.
     pub fn take_written(&self) -> Vec<(String, bool)> {
         self.written
             .lock()
@@ -85,7 +78,6 @@ impl Probe {
             .unwrap_or_default()
     }
 
-    /// The thinking and the answer the stream carried so far, in bytes.
     pub fn carried(&self) -> (usize, usize) {
         (
             self.thought_bytes.load(Ordering::Relaxed) as usize,
@@ -93,7 +85,6 @@ impl Probe {
         )
     }
 
-    /// The answer the stream carried so far, thinking left out.
     pub fn answer(&self) -> String {
         self.answer
             .lock()
@@ -109,13 +100,11 @@ impl Probe {
         }
     }
 
-    /// Say that the watch ended this call. Written by [`guarded`]'s give-up arm and read by the leg that
-    /// filed the request, so the row can say `stalled` rather than `error nothing arrived in 5m0s`.
+    /// The watch ended this call, so the filed row says `stalled` rather than a generic error.
     pub fn note_gave_up(&self) {
         self.gave_up.store(true, Ordering::Relaxed);
     }
 
-    /// Whether the watch ended this call for silence.
     pub fn gave_up(&self) -> bool {
         self.gave_up.load(Ordering::Relaxed)
     }
@@ -126,7 +115,7 @@ fn poll_wait() -> Duration {
     Duration::from_millis((llm_liveness::heartbeat_seconds() * 1000 / 4).max(50))
 }
 
-/// The watch's clock: one epoch second, plus a monotonic elapsed from the moment it started.
+/// One epoch second plus a monotonic elapsed since start.
 #[derive(Debug, Clone)]
 pub struct WatchClock {
     origin: std::time::Instant,
@@ -135,22 +124,19 @@ pub struct WatchClock {
 
 impl WatchClock {
     fn start() -> WatchClock {
-        // One origin for the whole call: `epoch` fixes where the clock started (a shifted start included) and
-        // `origin.elapsed()` is what adds to it, so an elapsed time never depends on the wall clock moving mid-call.
+        // `epoch` fixes the start and `origin.elapsed()` adds to it, so a wall-clock jump mid-call changes nothing.
         WatchClock {
             origin: std::time::Instant::now(),
             epoch: now_secs(),
         }
     }
 
-    /// The current moment in the whole seconds [`Watch`] works in.
     pub fn now(&self) -> u64 {
         self.epoch + self.origin.elapsed().as_secs()
     }
 }
 
-/// Milliseconds on the wall clock — what a call's own elapsed times are measured in, so a bound written in seconds
-/// is compared against real elapsed time and never against a warped scale.
+/// Wall-clock milliseconds: a bound in seconds is compared against real elapsed time, never a warped scale.
 fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -162,15 +148,8 @@ fn now_secs() -> u64 {
     now_millis().div_ceil(1000)
 }
 
-/// Run `send` under §4's watch: heartbeats out of the calling thread every minute, and a give-up when the silence
-/// bound passes.
-///
-/// ⏹ is read here too, every [`crate::server_leg::LET_GO_POLL`], from the first moment the request is out — while it
-/// waits for its first byte and while its reply streams in — and a stop answers at once, as stopped (F0.3 S3: "⏹
-/// reaches the call in flight"). Both endings set `let_go`, which the detached send's connection reads before every
-/// wait, so the socket is closed and the server is free for the next request instead of answering nobody (first
-/// rewrite: this loop never read the switch, so ⏹ waited for the whole reply, up to a thinking model's 65 536 tokens,
-/// and the abandoned read went on holding the server).
+/// Run `send` under §4's watch: heartbeats every minute, a give-up when the silence bound passes, and ⏹ read every
+/// [`crate::server_leg::LET_GO_POLL`] (F0.3 S3). Both endings set `let_go`, so the socket closes and frees the server.
 pub fn guarded<T: Send + 'static>(
     liveness: &Liveness,
     probe: &Arc<Probe>,
@@ -186,8 +165,7 @@ pub fn guarded<T: Send + 'static>(
         let_go.now();
         return Err(crate::server_leg::stopped_before_sending(&liveness.step));
     }
-    // One clock for the whole call. The worker holds its OWN clone of it (a clock is two numbers), so its stamps and
-    // the ticker's `now` share one origin — otherwise the differences the watch takes are not elapsed time.
+    // The worker holds its own clone of the clock, so its stamps and the ticker's `now` share one origin.
     let clock = WatchClock::start();
     let worker_clock = clock.clone();
     let worker_probe = probe.clone();
@@ -196,7 +174,7 @@ pub fn guarded<T: Send + 'static>(
         .stack_size(2 << 20)
         .spawn(move || {
             let answer = send();
-            // One §4 courtesy before handing the answer over: if it finished, whatever it read was proof of life.
+            // If it finished, whatever it read was proof of life (§4).
             worker_probe.byte_at(worker_clock.now());
             let _ = sender.send(answer);
         })
@@ -225,7 +203,6 @@ pub fn guarded<T: Send + 'static>(
         if cancelled() {
             return stopped();
         }
-        // The run's live reading: how far the call has got, every few seconds, for a step that shows one.
         if read_out.elapsed() >= crate::llm_live::EVERY {
             read_out = std::time::Instant::now();
             let (thought, answered) = probe.carried();
@@ -255,17 +232,14 @@ pub fn guarded<T: Send + 'static>(
             Poll::Heartbeat(line) => crate::ui::window::log_line(&line),
             Poll::GaveUp { log, blame } => {
                 crate::ui::window::log_line(&log);
-                // Tell the leg that filed this request that THIS is why it ended (§10's `stalled`).
+                // Tells the filing leg this is why it ended (§10's `stalled`).
                 probe.note_gave_up();
-                // §7's watchdog dump: the give-up is exactly the stall a `hang-*.txt` exists to
-                // record, so it is written here rather than by a second watcher nobody wired up.
-                // Failing to write it changes nothing about the call's ending (principle 8).
+                // §7's watchdog dump: this give-up is the stall a `hang-*.txt` records; a failed write changes nothing.
                 crate::machine_store::note_hang(
                     &liveness.step,
                     std::time::Duration::from_secs(watch.quiet(now)),
                 );
-                // §4's give-up ENDS the call here and now: no wait on the worker, no wait on the server. The abandoned
-                // read is let go of, so it closes its socket at its next look instead of holding the server.
+                // §4's give-up ends the call now; the abandoned read is let go and closes its socket at its next look.
                 let_go.now();
                 return Err(blame);
             }

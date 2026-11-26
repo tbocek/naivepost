@@ -5,21 +5,17 @@ use std::sync::Arc;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
-/// How long a cue may wait for the pipeline to preroll before its seek: a seek is only honoured once the first
-/// frame is decoded, and a local file prerolls in well under this.
+/// A seek is only honoured once the first frame is decoded; a local file prerolls in well under this.
 const PREROLL_WAIT_S: u64 = 3;
 
-/// How often a cue in flight looks at the pipeline again.
 const CUE_POLL_MS: u64 = 20;
 
-/// The second of the playing file from which its sound is silenced in the stream (f64 bits; NaN for none): what ▶✂
-/// sets to the end of the kept stretch it plays. Read on GStreamer's streaming thread, hence an atomic.
+/// The file second its sound is silenced from (f64 bits, NaN for none); read on GStreamer's streaming thread.
 static SILENCE_FROM: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0x7ff8_0000_0000_0000);
 
-/// Silence the playing file's sound from `local` seconds on, in the stream itself (F2.2 S5): whatever the sound
-/// card has already been handed past a clip's end is then silence, however far ahead the output runs, so ▶✂ plays a
-/// cut's end where the render cuts it. `None` lets everything play. A cue clears it.
+/// Silence the sound from `local` s on in the stream itself, so ▶✂ ends a cut where the render does (F2.2 S5).
+/// `None` lets everything play; a cue clears it.
 pub fn silence_from(local: Option<f64>) {
     let bits = local.unwrap_or(f64::NAN).to_bits();
     SILENCE_FROM.store(bits, Ordering::Relaxed);
@@ -31,39 +27,29 @@ pub fn silence_from(local: Option<f64>) {
     });
 }
 
-/// The second the stream is silenced from, if any.
 pub fn silenced_from() -> Option<f64> {
     let at = f64::from_bits(SILENCE_FROM.load(std::sync::atomic::Ordering::Relaxed));
     (!at.is_nan()).then_some(at)
 }
 
-/// The audio filter the playbin runs its sound through: floats, and a probe that zeroes every sample at or past
-/// [`silenced_from`] on the file's own clock (stream time). First rewrite: the jump at a clip's end came after the
-/// output had been handed the next tens of milliseconds, so the start of a dropped word was heard (09-account,
-/// "Ethereum," | "wie").
+/// Floats, and a probe zeroing every sample at or past [`silenced_from`] on the file's own clock (stream time).
 pub fn silencer() -> Result<gst::Element, String> {
     silencer_reading(None, true)
 }
 
-/// F3.13: the picture pipelines' own sound is silenced while a moved sound plays ([`crate::play_shift`]). Silenced
-/// HERE, in the filter, never with playbin's `mute`: that mute is handed on to the sound server, which remembers it
-/// per application (stream restore), so every pipeline the app opened afterwards (the moved sound's included) came
-/// up muted and the shifted camera played silent (10-interview 2026-11-19, measured on a null sink: RMS 0 with
-/// `mute`, the sound back once unmuted).
+/// F3.13: the picture's own sound is silenced while a moved sound plays — here in the filter, never with playbin's
+/// `mute`, which the sound server remembers per application and so carries into every later pipeline.
 static PICTURE_QUIET: AtomicBool = AtomicBool::new(false);
 
-/// Silence (or give back) the picture pipelines' own sound, the playing one's and the spare's.
 pub(crate) fn set_picture_quiet(quiet: bool) {
     PICTURE_QUIET.store(quiet, Ordering::Relaxed);
 }
 
-/// Whether the picture pipelines' own sound is silenced now.
 pub fn picture_quiet() -> bool {
     PICTURE_QUIET.load(Ordering::Relaxed)
 }
 
-/// [`silencer`] reading its silence second from `own` instead of the process-wide one: the spare pipeline's filter,
-/// which must not take the playing pipeline's answer (another file, another clock) while it prerolls.
+/// The spare's filter reads its own cell: the playing pipeline's second is on another file's clock.
 fn silencer_reading(own: Option<Arc<AtomicU64>>, picture: bool) -> Result<gst::Element, String> {
     let bin = gst::parse::bin_from_description(
         "audioconvert ! audio/x-raw,format=F32LE,layout=interleaved ! identity name=silencer",
@@ -139,7 +125,6 @@ fn silence_past(buffer: &mut gst::BufferRef, start: f64, from: f64, rate: usize,
     map[first * frame..].fill(0);
 }
 
-/// A cue that has not landed yet: where it stands, whether it plays, and which step it is on.
 #[derive(Clone, Copy)]
 struct Pending {
     generation: u64,
@@ -149,52 +134,41 @@ struct Pending {
     since: std::time::Instant,
 }
 
-/// The one pipeline, and what it was last given.
 struct Pipe {
     playbin: gst::Element,
     sink: gst::Element,
-    /// The file the playbin holds, as handed to [`cue`].
     file: String,
     /// The stream ran out (end of stream seen on the bus) since the last cue.
     ended: bool,
-    /// The cue in flight, if one is: its poll finishes it.
     pending: Option<Pending>,
     /// Bumped by every cue, so a newer cue's poll is the only one that acts.
     generation: u64,
-    /// The silence second this pipeline's filter reads, when it has one of its own (a pipeline built as the spare);
-    /// `None` reads the process-wide [`silenced_from`].
+    /// The spare's own silence cell; `None` reads the process-wide [`silenced_from`].
     silence: Option<Arc<AtomicU64>>,
-    /// The rate the last seek set (1 after every cue), so the shifted sound ([`crate::play_shift`]) plays at it too.
     rate: f64,
-    /// The file second the last seek put the stream's start at (its running time 0), and how many seeks this
-    /// pipeline took: what the shifted sound lines its own clock up with.
+    /// The file second at the stream's running time 0, and the seek count: what the shifted sound aligns to.
     seek_at: f64,
     seeks: u64,
 }
 
-/// The spare: a second pipeline prerolled at the next jump's second and held paused, so the join is a swap of
-/// pipelines and not a reload (F2.2 S5). `at` is the second of `pipe.file` it was asked for.
+/// A second pipeline prerolled paused at the next jump, so the join is a swap, not a reload (F2.2 S5). `at` is
+/// the second of `pipe.file` it was asked for.
 struct Spare {
     pipe: Pipe,
     at: f64,
 }
 
-/// How close the second a swap is asked for must be to the one the spare prerolled: float slack between two
-/// numbers the same arithmetic produced, not a search radius.
+/// Float slack between two numbers the same arithmetic produced, not a search radius.
 const SPARE_MATCH_S: f64 = 0.05;
 
 thread_local! {
     static PIPE: RefCell<Option<Pipe>> = const { RefCell::new(None) };
     static SPARE: RefCell<Option<Spare>> = const { RefCell::new(None) };
-    /// Every spare pipeline gets a generation of its own, so a poll left over from a dropped spare never acts on the next.
     static SPARE_GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// How many joins were crossed by a swap since the process started; a test's evidence that the join did not reload.
     static SWAPPED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// GStreamer started, and has the two elements this player is made of. Asked once per process. Without them the
-/// Cut page's preview cannot play at all (it says so once in the log; no other program stands in, removed
-/// 2026-11-19); the Narrate picture asks it too, for its `PICTURE_PLAYER`.
+/// GStreamer started and has `playbin` and `gtk4paintablesink`; asked once per process.
 pub fn available() -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OK.get_or_init(|| {
@@ -204,12 +178,10 @@ pub fn available() -> bool {
     })
 }
 
-/// The pipeline: `playbin` with the GTK4 sink as its video sink.
 fn build() -> Result<Pipe, String> {
     build_reading(None)
 }
 
-/// [`build`] with the sound filter reading `silence` (the spare's own cell), or the process-wide second for `None`.
 fn build_reading(silence: Option<Arc<AtomicU64>>) -> Result<Pipe, String> {
     let sink = gst::ElementFactory::make("gtk4paintablesink")
         .build()
@@ -218,7 +190,6 @@ fn build_reading(silence: Option<Arc<AtomicU64>>) -> Result<Pipe, String> {
         .property("video-sink", &sink)
         .build()
         .map_err(|err| format!("playbin: {err}"))?;
-    // The sound passes the silencer, so a cut's end is kept to the sample however far ahead the output runs.
     if let Ok(filter) = silencer_reading(silence.clone(), true) {
         playbin.set_property("audio-filter", &filter);
     }
@@ -240,8 +211,7 @@ pub fn cue(file: &str, at_secs: f64, play: bool) -> Result<(), String> {
     cue_silenced(file, at_secs, play, None)
 }
 
-/// [`cue`], with the second of `file` its sound is silenced from set BEFORE the pipeline starts decoding, so not one
-/// buffer of the new place passes the filter without it (the decoder runs ahead of the sound you hear).
+/// [`cue`] with the silence second set before decoding starts, so no buffer of the new place passes unfiltered.
 pub fn cue_silenced(
     file: &str,
     at_secs: f64,
@@ -289,7 +259,6 @@ pub fn cue_silenced(
     Ok(())
 }
 
-/// The pipeline's own reason for failing, else `what`; the pipeline goes down.
 fn failed(pipe: &Pipe, what: &str) -> String {
     let said = pipe
         .playbin
@@ -304,8 +273,7 @@ fn failed(pipe: &Pipe, what: &str) -> String {
     format!("{}: {said}", pipe.file)
 }
 
-/// One step of cue `generation` on `pipe`, never waiting: `Ok(true)` while it still has a step to come, `Ok(false)`
-/// once it has landed (or when a newer cue has taken over), `Err` with the pipeline's reason when it failed.
+/// One non-blocking step of cue `generation`: `Ok(true)` while steps remain, `Ok(false)` once landed or superseded.
 fn step_cue(pipe: &mut Pipe, generation: u64) -> Result<bool, String> {
     let Some(pending) = pipe
         .pending
@@ -340,8 +308,7 @@ fn step_cue(pipe: &mut Pipe, generation: u64) -> Result<bool, String> {
         }
         pipe.seek_at = pending.at_secs.max(0.0);
         pipe.seeks += 1;
-        // A flushing seek prerolls again; the next steps wait for it, so the position reads the new second
-        // before anything follows the player (until then `position` answers the cued second).
+        // A flushing seek prerolls again; until it lands `position` answers the cued second.
         pipe.pending = Some(Pending {
             seeked: true,
             since: std::time::Instant::now(),
@@ -363,7 +330,6 @@ fn step_cue(pipe: &mut Pipe, generation: u64) -> Result<bool, String> {
     Ok(false)
 }
 
-/// One step of cue `generation` on the playing pipeline: answers whether it still has a step to come. A newer cue ends it.
 fn finish_cue(generation: u64) -> bool {
     match PIPE.with(|slot| {
         slot.borrow_mut()
@@ -382,8 +348,7 @@ fn finish_cue(generation: u64) -> bool {
     }
 }
 
-/// One step of the spare's preroll `generation`: answers whether it still has a step to come. A spare that fails
-/// is dropped, with its reason in the log; the join it was for is then a reload, as every join was before it.
+/// A spare that fails is dropped with its reason in the log; its join then reloads.
 fn finish_spare(generation: u64) -> bool {
     let stepped = SPARE.with(|slot| {
         let mut slot = slot.borrow_mut();
@@ -406,9 +371,8 @@ fn finish_spare(generation: u64) -> bool {
     }
 }
 
-/// F2.2 S5: preroll the spare pipeline at `at_secs` of `file`, held paused with its first frame decoded and its sound
-/// silenced from `silence` (that file's second) on. Asked every tick while a jump is within the lead; a spare already
-/// sitting on this file and second (or on its way there) is left alone. A new ask drops the previous spare.
+/// F2.2 S5: preroll the spare at `at_secs` of `file`, paused, its sound silenced from `silence`. Asked every tick
+/// within the lead: a spare already on this file and second is left alone; a new ask drops the old one.
 pub fn preroll(file: &str, at_secs: f64, silence: Option<f64>) -> Result<(), String> {
     let same = SPARE.with(|slot| {
         slot.borrow().as_ref().is_some_and(|spare| {
@@ -457,7 +421,6 @@ pub fn preroll(file: &str, at_secs: f64, silence: Option<f64>) -> Result<(), Str
     Ok(())
 }
 
-/// Is a spare sitting prerolled at `at_secs` of `file`, ready to be swapped in?
 pub fn spare_ready(file: &str, at_secs: f64) -> bool {
     SPARE.with(|slot| {
         slot.borrow().as_ref().is_some_and(|spare| {
@@ -468,9 +431,8 @@ pub fn spare_ready(file: &str, at_secs: f64) -> bool {
     })
 }
 
-/// The join: the spare prerolled at `at_secs` of `file` becomes the playing pipeline, silenced from `silence` on and
-/// set playing, and the one that was playing goes down. The picture is not re-pointed here (`cut_picture::show_video`
-/// does that, as after any cue). Answers whether there was a spare to swap; `false` means cue as usual.
+/// The join: the spare becomes the playing pipeline and the old one goes down (`cut_picture::show_video` re-points
+/// the picture). `false` means no spare: cue as usual.
 pub fn swap_in(file: &str, at_secs: f64, silence: Option<f64>) -> bool {
     if !spare_ready(file, at_secs) {
         // Say why the join reloads: the one line that tells a held spare apart from none at all.
@@ -528,7 +490,6 @@ pub fn swap_in(file: &str, at_secs: f64, silence: Option<f64>) -> bool {
     true
 }
 
-/// Drop the spare, if one is held: paused, playing on, or the cut changed under it.
 pub fn drop_spare() -> bool {
     match SPARE.with(|slot| slot.borrow_mut().take()) {
         Some(spare) => {
@@ -539,7 +500,6 @@ pub fn drop_spare() -> bool {
     }
 }
 
-/// How many joins a swap crossed since the process started. Test-only evidence that the join did not reload.
 pub fn swapped_for_test() -> u64 {
     SWAPPED.with(|cell| cell.get())
 }
@@ -613,7 +573,6 @@ pub fn stop() {
     crate::play_shift::drop_sound();
 }
 
-/// Is it playing right now?
 pub fn playing() -> bool {
     with_pipe(|pipe| match pipe.pending {
         Some(pending) => pending.play,
@@ -622,12 +581,11 @@ pub fn playing() -> bool {
     .unwrap_or(false)
 }
 
-/// The file it holds, if any.
 pub fn file() -> Option<String> {
     with_pipe(|pipe| (!pipe.file.is_empty()).then(|| pipe.file.clone())).flatten()
 }
 
-/// Where it stands in its file, in seconds; also reads the bus, so an end of stream is noticed here.
+/// In seconds of its file; also reads the bus, so an end of stream is noticed here.
 pub fn position() -> Option<f64> {
     with_pipe(|pipe| {
         drain(pipe);
@@ -641,7 +599,6 @@ pub fn position() -> Option<f64> {
     .flatten()
 }
 
-/// Did the file run out since the last cue?
 pub fn ended() -> bool {
     with_pipe(|pipe| {
         drain(pipe);
@@ -650,8 +607,7 @@ pub fn ended() -> bool {
     .unwrap_or(false)
 }
 
-/// The playbin's own loudness (F2.5 S6: muted and levelled by property, never by stopping). Answers whether a
-/// pipeline was there to ask.
+/// F2.5 S6: muted and levelled by property, never by stopping; answers whether a pipeline was there.
 pub fn set_volume(gain: f64) -> bool {
     let done = with_pipe(|pipe| {
         if pipe.file.is_empty() {
@@ -662,17 +618,15 @@ pub fn set_volume(gain: f64) -> bool {
         true
     })
     .unwrap_or(false);
-    // The shifted sound takes the same loudness (`play_shift`).
     crate::play_shift::follow();
     done
 }
 
-/// The playbin's volume property as it stands; test evidence that a gain reached the sound.
 pub fn volume_for_test() -> Option<f64> {
     with_pipe(|pipe| pipe.playbin.property::<f64>("volume"))
 }
 
-/// The sink's paintable, for the preview's picture to show. `None` before the first cue.
+/// `None` before the first cue.
 pub fn paintable() -> Option<gst::glib::Object> {
     with_pipe(|pipe| pipe.sink.property::<gst::glib::Object>("paintable"))
 }
@@ -683,19 +637,14 @@ pub(crate) struct Main {
     pub file: String,
     /// A cue is still on its way (prerolling or seeking): the picture's position is not yet the cued second.
     pub pending: bool,
-    /// Bumped by every cue, so a new cue is told apart from playing on.
     pub generation: u64,
-    /// Bumped by every seek, a rate change's included.
     pub seeks: u64,
-    /// The file second the stream starts at after its latest seek (the cued second while a cue is on its way): the
-    /// picture's running time 0.
+    /// The file second at the picture's running time 0 (the cued second while a cue is on its way).
     pub start: f64,
     pub rate: f64,
-    /// The file second the picture's own sound is silenced from (▶✂), if any.
     pub silence: Option<f64>,
 }
 
-/// The playing pipeline as the shifted sound needs it; `None` with no file held.
 pub(crate) fn main_for_shift() -> Option<Main> {
     with_pipe(|pipe| {
         drain(pipe);
@@ -720,7 +669,6 @@ pub(crate) fn main_for_shift() -> Option<Main> {
     .flatten()
 }
 
-/// The sound filter for a pipeline of the player's own making, reading its silence second from `own`.
 pub(crate) fn silencer_for(own: Arc<AtomicU64>) -> Result<gst::Element, String> {
     silencer_reading(Some(own), false)
 }

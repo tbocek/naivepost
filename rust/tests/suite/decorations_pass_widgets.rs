@@ -1,18 +1,6 @@
-// F3.11 Decorations proposed by the model — the WIRE: the pass's own door reaches the rules in
-// `naivepost::cut_effects_pass`, and what they answer lands on the cut, the lane,
-// the status line and the log instead of staying inside a callback. The trigger is §S2b's:
-// `cut_suggest_land` → `cut_suggest_passes::run_after_cut` asks this door LAST after the cut lands, filtered
-// by P.policy.decorationsPass — F3.11 names no control.
-//
-// `rust/tests/suite/cut_effects_proposed.rs` proves the rules themselves (the one-call brief that names the captions
-// and the rates, the whole-reply rejection for a clip outside the list, the per-call skip of an unknown kind or
-// an empty span, the app's defaults per kind, gain 1 ignored / 0 kept, the two lines and the two-round budget);
-// this file proves the Cut page can actually reach them. Before this round `grep -rn cut_effects_pass src/ui/`
-// returned nothing at all: the module was complete and unreachable, which is what a green logic suite cannot see.
-//
-// The window trick is copied from `speeds_pass_widgets.rs`, which is the shape that terminates here: a window per
-// block, closed and drained between blocks, and a `settle()` that never blocks. A closed GTK window is not
-// destroyed, so `release_last_window()` drops the previous one before the next build takes the widget names.
+// F3.11 Decorations proposed by the model — the wire: the pass's own door (`run_effects_pass`, `run_after_cut`)
+// reaches `naivepost::cut_effects_pass`, and its answer lands on the cut, the lane, the status line and the log.
+// A window per block, closed and drained between blocks; `release_last_window()` frees the widget names.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,11 +19,7 @@ static RAN_UNDO: AtomicBool = AtomicBool::new(false);
 static RAN_GATE: AtomicBool = AtomicBool::new(false);
 static RAN_NO_ANSWER: AtomicBool = AtomicBool::new(false);
 
-// F3.11 has no control to find by name any more: the passes are jobs of the run after the cut, so each block
-// drives the program's own door (`run_effects_pass`, `run_after_cut`) instead of emitting a click.
-
-/// One `add_effect` call as §3.7's tool receives it: a clip number, a kind, two offsets inside that clip, and
-/// volume's gain when it has one.
+/// One `add_effect` call as §3.7's tool receives it: clip number, kind, two offsets in the clip, volume's gain.
 fn call(clip: u32, kind: &str, start: f64, end: f64, gain: Option<f64>) -> Call {
     Call {
         clip,
@@ -47,18 +31,12 @@ fn call(clip: u32, kind: &str, start: f64, end: f64, gain: Option<f64>) -> Call 
     }
 }
 
-/// Every fx of `kind` in a cut, so a count can be read without caring where each landed.
 fn kinds<'a>(cut_: &'a Cut, kind: &str) -> Vec<&'a Fx> {
     cut_.fx.iter().filter(|fx| fx.kind == kind).collect()
 }
 
-// --- the round ----------------------------------------------------------------------------------------
-
 fn decorations_round(app: &adw::Application) {
-    // --- (2) the pass answers, and invents nothing when no model was dialled ----------------------
-    // A page with no endpoint wired makes NO calls, and "nothing was proposed" is a USABLE reply
-    // (`Reply::usable()` true, no fault), so the honest line is the empty-result one; `pass::no_answer()`
-    // belongs to block (6), where a reply actually faults twice.
+    // (2) No endpoint wired makes no calls; "nothing was proposed" is a usable reply, not a fault.
     let window = cut_page(app, &common::three_clips_cut());
     let before = ui::window_preview::newest_review_cut().fx.len();
     let said = ui::run_effects_pass(&window);
@@ -80,9 +58,7 @@ fn decorations_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) a scripted reply lands with the app's defaults, and the skips are SAID --------------
-    // A 3 s zoom on clip 1 (§F3.11's 2–4 s), a stop on clip 2, a ducking volume on clip 3, plus a volume
-    // whose gain means "no change" and a kind this build does not know.
+    // (3) A zoom, a stop and a ducking volume land with the app's defaults, plus a gain of 1 and an unknown kind.
     let window = cut_page(app, &common::three_clips_cut());
     let before = ui::window_preview::newest_review_cut().fx.len();
     let said = ui::run_effects_pass_with_reply(
@@ -101,7 +77,7 @@ fn decorations_round(app: &adw::Application) {
         said.starts_with(&placed_line),
         "three decorations landed and the door said so -- got {said:?}"
     );
-    // The skipped calls ride on the SAME line: a user counting bars should see why there are three, not five.
+    // The skipped calls ride on the same line.
     assert!(
         said.len() > placed_line.len(),
         "the skipped gain-1 / unknown-kind calls are SAID, not silently dropped -- got {said:?}"
@@ -152,7 +128,7 @@ fn decorations_round(app: &adw::Application) {
         (stops[0].trans - pass::stop_fade(2.0)).abs() < 1e-9,
         "the stop carries S4's fade"
     );
-    // S4/S5: the gain the model sent is the gain that lands; gain 1 wrote nothing at all.
+    // S4/S5: gain 1 writes nothing.
     let vols = kinds(&cut_after, "volume");
     assert_eq!(
         vols.len(),
@@ -170,7 +146,7 @@ fn decorations_round(app: &adw::Application) {
     RAN_PLACED.store(true, Ordering::SeqCst);
     eprintln!("DECO block 3 (placed) done");
 
-    // --- (4) the lane drew them ---------------------------------------------------------------
+    // (4) the lane drew them
     let drawn = common::effects_on_band(&window);
     assert!(
         !drawn.is_empty(),
@@ -181,7 +157,7 @@ fn decorations_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (5) one ↶ takes the whole pass back ---------------------------------------------------
+    // (5) one ↶ takes the whole pass back
     let window = cut_page(app, &common::three_clips_cut());
     let said = ui::run_effects_pass_with_reply(&window, &[call(1, "zoom", 2.0, 5.0, None)]);
     settle();
@@ -206,9 +182,7 @@ fn decorations_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (6) the gate: decorationsPass off makes the pass refuse and place nothing ----------------
-    // No control greys out any more — F3.11 is a job of the run after the cut, not a button — so what the
-    // switch owns is the refusal itself, the same predicate `cut_suggest_passes::order` filters on.
+    // (6) decorationsPass off: the pass refuses, the same predicate `cut_suggest_passes::order` filters on.
     let window = cut_page(app, &common::three_clips_cut());
     ui::set_decorations_pass_for_test(false);
     let refused = ui::run_effects_pass(&window);
@@ -221,7 +195,6 @@ fn decorations_round(app: &adw::Application) {
         0,
         "a gated pass writes nothing at all"
     );
-    // The gate sits in the shared body, so the scripted-reply door cannot get around it either.
     let still_refused =
         ui::run_effects_pass_with_reply(&window, &[call(1, "zoom", 1.0, 4.0, None)]);
     assert!(
@@ -239,7 +212,7 @@ fn decorations_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (7) a clip outside the batch loses the WHOLE reply, twice and no more ------------------
+    // (7) a clip outside the batch loses the whole reply, twice and no more
     let window = cut_page(app, &common::three_clips_cut());
     let said = ui::run_effects_pass_with_reply(
         &window,
@@ -263,7 +236,7 @@ fn decorations_round(app: &adw::Application) {
         0,
         "not even the good clip 1 zoom survived the rejected reply"
     );
-    // The retry budget is F3.9's: one rejection owes one retry, a third ask never happens.
+    // F3.9's budget: one rejection owes one retry.
     assert!(
         pass::rejected("x").starts_with(">>> effects rejected:"),
         "the between-rounds line exists"
@@ -280,9 +253,7 @@ fn decorations_round(app: &adw::Application) {
 
 #[test]
 fn f3_11_widget_the_decorations_pass_door_places_what_it_is_answered() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd first: the press resolves the project through `current_dir()`, and rust/ would get a stray session.
     let root = std::env::temp_dir().join(format!("np-deco-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

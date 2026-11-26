@@ -1,11 +1,5 @@
-//! §06-effects#6-parameters-used, the wire: the ceiling `fx_record::gain_ceiling()` sets is read by
-//! the form a hand actually types into. The logic side lives in `sec_06_effects_6_parameters.rs`
-//! (`…_s3_max_gain_bounds_the_filter`); this proves the same number reaches the widget — 🔊 Volume's
-//! Percent field tops out at the ceiling ×100, and an ask past it lands back on the ceiling rather
-//! than becoming a gain nothing downstream would honour.
-//!
-//! One application, one `connect_activate`, exactly one `#[test]`: the checks mutate process state
-//! (cwd, the last window), so they run in order inside a single GTK round like `volume_form_widgets`.
+//! §06-effects#6-parameters-used, the wire: 🔊 Volume's Percent field tops out at `fx_record::gain_ceiling()` ×100,
+//! and an ask past it lands on the ceiling. One `#[test]`, checks in order inside one GTK round.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,8 +16,7 @@ use common::{click, cut_page, entry, release_last_window, settle, status_text};
 
 static RAN_CEILING: AtomicBool = AtomicBool::new(false);
 
-/// Mark a stretch on the selection band, which is what the volume press reads when it decides where
-/// to put its record — the same seam a drag leaves behind.
+/// Mark a stretch on the selection band, where the volume press puts its record (as a drag would).
 fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(window, Surface::SelectionBand, None, from, to);
     assert!(band.is_some(), "the band was drawn");
@@ -40,7 +33,7 @@ fn percent_field(window: &adw::ApplicationWindow) -> String {
 }
 
 fn ceiling_round(app: &adw::Application) {
-    // --- the ceiling the s3 logic test reads is the ceiling the field enforces ------------------
+    // The ceiling the s3 logic test reads is the ceiling the field enforces.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 4.0, 9.0);
@@ -60,8 +53,7 @@ fn ceiling_round(app: &adw::Application) {
             "the field's own help states the ceiling: {tip}"
         );
 
-        // An ask PAST the ceiling: the answer must land on the ceiling, never above it (F3.8 S5: it lands
-        // after the typing pause, no Apply).
+        // An ask past the ceiling lands on it after the typing pause (F3.8 S5: no Apply).
         type_percent(&window, "2500");
         common::wait_until("the typed percent landed", || {
             !ui::window_preview::newest_review_cut().fx.is_empty()
@@ -77,7 +69,7 @@ fn ceiling_round(app: &adw::Application) {
             "the paused preview hears exactly the ceiling, the same number s3 reads: {heard}"
         );
     }
-    // --- and a legal ask under it is stored untouched -------------------------------------------
+    // A legal ask under it is stored untouched.
     {
         let window = cut_page(app, &Cut::default());
         mark_band(&window, 4.0, 9.0);

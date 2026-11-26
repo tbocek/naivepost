@@ -1,9 +1,4 @@
-// F4.4 Speak a line (TTS) — spec/07-narrate.md F4.4, steps S1–S6 and every branch of its flowchart.
-// One line in, one wav out: the reference has to be on disk, the server healthy and able to clone, the
-// reference uploaded again for this line, one POST whose options carry the emotion as eight floats or as
-// words for the judge, and a reply that is only a take if it is a 200 of at least 1000 bytes. Every rule is
-// a plain function in naivepost::narrate_tts, so nothing here opens a socket or needs a display — the two
-// tests that touch a folder use a throwaway one.
+// F4.4 Speak a line (TTS), spec/07-narrate.md F4.4: the rules in naivepost::narrate_tts, no socket or display.
 
 use crate::common::TakeWav;
 use std::path::{Path, PathBuf};
@@ -54,13 +49,11 @@ fn keys(body: &serde_json::Value) -> Vec<&str> {
     some
 }
 
-/// S1: nothing is asked of a server before there is a voice to clone.
 #[test]
 fn f4_4_s1_the_reference_must_be_on_disk_before_anything_is_asked() {
     let (root, tree) = temp_tree("s1");
     let problem = tts::reference_problem(&tree).expect("a project with no reference cannot speak");
     assert!(problem.contains("narrate/voice_ref.wav"), "{problem}");
-    // And where to go: the file is F4.6's to build, not this call's to invent.
     assert!(problem.contains("F4.6"), "{problem}");
 
     std::fs::create_dir_all(
@@ -79,22 +72,17 @@ fn f4_4_s1_the_reference_must_be_on_disk_before_anything_is_asked() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S2: two questions in order — is anything answering `/health`, and can what it serves clone a voice.
 #[test]
 fn f4_4_s2_health_first_then_a_model_that_can_clone() {
-    // Unhealthy: the model list is nobody's business yet, so that is the only thing said.
     let down = tts::server_problem(false, &[model("index-tts2", "index_tts2", "clon")])
         .expect("a server that never answered is a failure");
     assert!(down.contains("/health"), "{down}");
     assert!(down.contains(&checks::HEALTH_SECONDS.to_string()), "{down}");
 
-    // Healthy and serving nothing.
     let empty = tts::server_problem(true, &[]).expect("nothing served cannot narrate");
     assert!(empty.contains("serving no models"), "{empty}");
 
-    // The interesting one: a server on the right port serving only step-1 models answers every request and
-    // still cannot narrate. This is the same verdict the Settings row gives (checks::tts_endpoint_verdict),
-    // so the two can never disagree about whether a box will speak.
+    // Step-1 models on the right port still cannot narrate; same verdict as Settings' `checks::tts_endpoint_verdict`.
     let step1 = [model("step1-tts", "step1", "tts")];
     let refused = tts::server_problem(true, &step1).expect("step-1 cannot clone");
     assert!(refused.contains("clone"), "{refused}");
@@ -123,7 +111,6 @@ fn f4_4_s3_the_reference_goes_up_again_for_every_line() {
         sent, "/srv/uploads/voice_ref.wav",
         "the path the upload returned: {sent}"
     );
-    // Never a local path, and never a remembered one dressed up as a server path.
     assert!(
         !sent.contains("narrate/"),
         "{sent} is a folder on this machine"
@@ -131,7 +118,6 @@ fn f4_4_s3_the_reference_goes_up_again_for_every_line() {
     assert_ne!(sent, "narrate/voice_ref.wav");
 }
 
-/// S4: the five keys, the language, and the emotion riding inside `options` — never at the top level.
 #[test]
 fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() {
     // P.policy.ttsLanguage
@@ -141,8 +127,7 @@ fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() 
         ["input", "language", "model", "options", "voice_ref"]
     );
 
-    // The project's language, the same one ASR and alignment send: a model told to speak English reads
-    // Polish words as English spelling.
+    // The project's language, as ASR and alignment send: a model told English reads Polish words as English.
     assert_eq!(body["language"], "pl");
     assert_ne!(
         body["language"], "en",
@@ -157,7 +142,6 @@ fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() 
     // The seed makes a take re-speakable, and it rides inside options as a string.
     assert_eq!(body["options"]["seed"], "12345");
 
-    // A weighted tag whose names are all known becomes eight floats at full strength.
     let vector = body["options"]["emotion_vector"]
         .as_str()
         .expect("a vector");
@@ -176,7 +160,6 @@ fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() 
     );
     assert_eq!(body["options"].get("emotion_text"), None);
 
-    // A bare word and an unknown one both go to the judge, at the judge's alpha.
     for tag in ["angry", "smug"] {
         let options = tts::options(tag, 3);
         assert_eq!(options["use_emotion_text"], "true", "{tag}");
@@ -185,7 +168,6 @@ fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() 
         assert_eq!(options.get("emotion_vector"), None, "{tag}");
     }
 
-    // No emotion at all: neither branch, just the alpha and the seed.
     let plain = tts::options("", 9);
     assert_eq!(plain["emotion_alpha"], tts::EMOTION_ALPHA);
     assert_eq!(plain["seed"], "9");
@@ -196,7 +178,6 @@ fn f4_4_s4_the_request_carries_the_five_keys_and_the_emotion_rides_in_options() 
     assert_eq!(body.get("seed"), None, "{body}");
 }
 
-/// S5: a take is a 200 of at least 1000 bytes; everything else is named and nothing is filed as audio.
 #[test]
 fn f4_4_s5_only_a_real_wav_is_a_take() {
     assert_eq!(tts::MIN_WAV_BYTES, 1000);
@@ -215,7 +196,6 @@ fn f4_4_s5_only_a_real_wav_is_a_take() {
     assert!(broken.contains("500"), "{broken}");
     assert!(broken.contains("model exploded"), "{broken}");
 
-    // The body is quoted as far as it is useful and no further.
     let long = tts::reply_problem(500, &vec![b'x'; 400]).expect("a 500 is a failure");
     let quoted = long.rsplit(": ").next().expect("the quoted body");
     assert_eq!(quoted.chars().count(), 300, "{quoted}");
@@ -264,12 +244,10 @@ fn f4_4_s5_only_a_real_wav_is_a_take() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S6: eight bases with their kin, 21 named blends, weights 0..1 — and an unknown name is a route, not an error.
 #[test]
 fn f4_4_s6_the_vocabulary_is_eight_bases_their_kin_and_21_blends_and_nothing_is_an_error() {
     assert_eq!(tts::BLENDS.len(), 21);
 
-    // Every base names its own axis, and one base alone lights only that one.
     for (index, base) in EMOTIONS.iter().enumerate() {
         assert_eq!(tts::base(base), Some(index), "{base} is axis {index}");
         let vector = tts::emotion_vector(&format!("{base}=1"))
@@ -283,7 +261,6 @@ fn f4_4_s6_the_vocabulary_is_eight_bases_their_kin_and_21_blends_and_nothing_is_
         }
     }
 
-    // A kin word is one of the eight, and a blend is a recipe over them rather than a synonym.
     assert_eq!(
         tts::base("FURIOUS "),
         Some(1),
@@ -298,12 +275,10 @@ fn f4_4_s6_the_vocabulary_is_eight_bases_their_kin_and_21_blends_and_nothing_is_
     assert!(tts::blend("excited").is_some());
     assert!(tts::blend("banana").is_none());
 
-    // Weights are 0..1: a tag that shouts is not louder than the loudest ask, and one that inverts is not
-    // the opposite emotion. Clamped to nothing, it asks for nothing — and then the judge reads the line.
+    // Weights clamp to 0..1; a tag clamped to nothing asks for nothing, and then the judge reads the line.
     assert_eq!(tts::emotion_vector("angry=2").map(|v| v[1]), Some(1.0));
     assert_eq!(tts::emotion_vector("angry=-1"), None);
 
-    // Named twice: the louder ask wins.
     assert_eq!(
         tts::emotion_vector("sad=0.3, sad=0.8").map(|v| v[2]),
         Some(0.8)
@@ -320,8 +295,7 @@ fn f4_4_s6_the_vocabulary_is_eight_bases_their_kin_and_21_blends_and_nothing_is_
         assert!(decimals <= 3, "{axis} has more than three decimals");
     }
 
-    // Every one of these is the judge's branch rather than an error: S6 says unknown names go to the judge
-    // as words, never that a line goes unsaid.
+    // All the judge's branch rather than an error (S6).
     assert_eq!(tts::emotion_vector(""), None);
     assert_eq!(tts::emotion_vector("banana=0.5"), None);
     assert_eq!(
@@ -340,13 +314,10 @@ fn f4_4_s6_the_vocabulary_is_eight_bases_their_kin_and_21_blends_and_nothing_is_
         "an unweighted word goes through the judge anyway"
     );
 
-    // The judge sees the tag with the weights taken off, so a name this client does not know still arrives as
-    // a word it can score.
+    // The judge sees the names without weights, so an unknown name still arrives as a word it can score.
     assert_eq!(tts::emotion_text("wistful=1, smug=0.3"), "wistful, smug");
     assert_eq!(tts::emotion_text("deadpan"), "deadpan");
 }
-
-// --- the flow itself: `speak_line` runs S1-S5 in order and stops at the first refusal ---------------
 
 /// A reference on disk, so S1 passes and the later steps are the ones being tested.
 fn with_reference(tree: &Tree) {
@@ -412,11 +383,8 @@ fn run(
     (outcome, calls, captured)
 }
 
-/// S7: the refusal ORDER. A missing reference stops before the server is touched at all; an unhealthy
-/// server stops before the request goes out. Each step's own sentence is what comes back.
 #[test]
 fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
-    // No reference on disk: not even the upload runs, though the server would have said yes.
     let (_root, tree) = temp_tree("s7-no-ref");
     let (outcome, calls, body) = run(
         &tree,
@@ -440,7 +408,6 @@ fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
     );
     assert_eq!(outcome.wav(), None, "no take from a refusal");
 
-    // Reference present but the server is down: still no upload, no request.
     with_reference(&tree);
     let (outcome, calls, _body) = run(
         &tree,
@@ -466,7 +433,6 @@ fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
         "{why} must name the probe that failed"
     );
 
-    // Healthy but serving nothing that can clone: same short-circuit, different sentence.
     let (outcome, calls, _body) = run(
         &tree,
         "calm",
@@ -490,8 +456,6 @@ fn f4_4_s7_the_steps_run_in_order_and_a_refusal_touches_nothing_after_it() {
     let _ = std::fs::remove_dir_all(_root);
 }
 
-/// S3: the reference goes up again for EVERY line. Nothing caches a server path across calls, because a
-/// restart forgets it and a remembered path names nothing.
 #[test]
 fn f4_4_s8_the_reference_is_uploaded_for_every_single_line() {
     let (root, tree) = temp_tree("s8-reupload");
@@ -526,16 +490,13 @@ fn f4_4_s8_the_reference_is_uploaded_for_every_single_line() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S4: the body that reaches the wire is `request`'s shape, the emotion rides inside `options`, and the
-/// language is the project's own.
 #[test]
 fn f4_4_s9_the_body_that_reaches_the_wire_is_the_request_shape() {
     // P.policy.ttsLanguage
     let (root, tree) = temp_tree("s9-body");
     with_reference(&tree);
 
-    // A known weighted tag: eight floats, alpha 1 (alpha is a multiplier over the weights, so a vector
-    // arriving at 0.85 would not be the weight that was written).
+    // Alpha 1: alpha multiplies the weights, so 0.85 would not be the weight written.
     let (_o, _c, body) = run(
         &tree,
         "angry=1, happy=0.4",
@@ -584,7 +545,6 @@ fn f4_4_s9_the_body_that_reaches_the_wire_is_the_request_shape() {
         "the two branches are never both sent: {options:?}"
     );
 
-    // An unknown word: the judge gets it as words, at EMOTION_ALPHA.
     let (_o, _c, body) = run(
         &tree,
         "deadpan",
@@ -622,13 +582,11 @@ fn f4_4_s9_the_body_that_reaches_the_wire_is_the_request_shape() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S5: only a 200 of at least MIN_WAV_BYTES is a take, and the file lands where `take_path` says.
 #[test]
 fn f4_4_s10_only_a_real_reply_becomes_a_file_and_it_lands_where_take_path_says() {
     let (root, tree) = temp_tree("s10-reply");
     with_reference(&tree);
 
-    // A 200 one byte short of the floor: refused, and nothing written.
     let (outcome, _calls, _b) = run(
         &tree,
         "calm",
@@ -647,7 +605,6 @@ fn f4_4_s10_only_a_real_reply_becomes_a_file_and_it_lands_where_take_path_says()
         "a refused reply leaves no file behind"
     );
 
-    // A 500 with plenty of bytes: still refused, still nothing written.
     let (outcome, _calls, _b) = run(
         &tree,
         "calm",
@@ -666,7 +623,6 @@ fn f4_4_s10_only_a_real_reply_becomes_a_file_and_it_lands_where_take_path_says()
         "the error page was not filed as audio"
     );
 
-    // A real reply: the take exists at exactly the path `take_path` names, with the bytes it carried.
     let bytes = vec![9_u8; tts::MIN_WAV_BYTES + 500];
     let key = "key|calm|en".to_string();
     let seed = narration::tts_seed(&key);
@@ -701,8 +657,7 @@ fn f4_4_s10_only_a_real_reply_becomes_a_file_and_it_lands_where_take_path_says()
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// How many wavs sit in the take folder. Its path is derived from a real take rather than by rebuilding
-/// `narrate/tts/` here, because `Tree::narrate_dir` is private and this test should not need it.
+/// How many wavs sit in the take folder (found from a real take: `Tree::narrate_dir` is private).
 fn count_takes(tree: &Tree) -> usize {
     let sample = tts::take_path(tree, "count-probe");
     let folder = sample.parent().expect("a take path has a folder");
@@ -711,7 +666,6 @@ fn count_takes(tree: &Tree) -> usize {
         .unwrap_or(0)
 }
 
-/// S3's failure leg: an upload that does not answer is the end of the line — no speech call, no file.
 #[test]
 fn f4_4_s11_a_refused_upload_never_reaches_the_speech_call() {
     let (root, tree) = temp_tree("s11-upload-fail");

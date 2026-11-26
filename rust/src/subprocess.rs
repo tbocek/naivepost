@@ -1,4 +1,4 @@
-//! Running a tool and saying so (§03-shell#8-details-confirmed-against-the-code-verification-pass).
+//! Running a tool and saying so (§03-shell §8).
 
 use std::process::{Command, Stdio};
 
@@ -19,7 +19,6 @@ pub fn quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', "'\\''"))
 }
 
-/// The command as a shell would take it.
 pub fn shown(program: &str, args: &[&str]) -> String {
     let mut line = quote(program);
     for arg in args {
@@ -29,8 +28,7 @@ pub fn shown(program: &str, args: &[&str]) -> String {
     line
 }
 
-/// One line of an ffmpeg concat list, `file '…'`, its quotes escaped as the demuxer reads them (`'` closes, `\'` is a
-/// quote, `'` reopens), so a project folder with a quote in its name still joins. The one door all three lists use.
+/// `file '…'` with quotes escaped as the demuxer reads them, so a folder with a quote in its name still joins.
 pub fn concat_entry(path: &str) -> String {
     format!("file '{}'", path.replace('\'', "'\\''"))
 }
@@ -39,7 +37,6 @@ pub fn log_line(program: &str, args: &[&str]) -> String {
     format!("    {}", shown(program, args))
 }
 
-/// The last `max_chars` characters, marked with an ellipsis when it had to cut.
 pub fn tail_of(output: &str, max_chars: usize) -> String {
     let chars: Vec<char> = output.chars().collect();
     if chars.len() <= max_chars {
@@ -97,8 +94,7 @@ pub fn run_listed<F: FnMut(&str)>(
     Err(failure(program, args, &combined))
 }
 
-/// [`run_listed`], with the seconds a running ffmpeg says it has written handed to `on_time` as it goes: the `time=`
-/// of the stats line it rewrites on stderr (ended by a carriage return, not a newline) every half second.
+/// `on_time` hears the `time=` of ffmpeg's stats line, which it rewrites on stderr ending with a CR.
 pub fn run_listed_timed<F: FnMut(&str), T: FnMut(f64)>(
     program: &str,
     args: &[&str],
@@ -153,7 +149,6 @@ pub fn run_listed_timed<F: FnMut(&str), T: FnMut(f64)>(
     Err(failure(program, args, &combined))
 }
 
-/// The seconds in an ffmpeg stats line's `time=HH:MM:SS.ss`; None for any other line, and for `time=N/A`.
 pub fn stats_time(line: &str) -> Option<f64> {
     let at = line.find("time=")? + "time=".len();
     let field = line[at..].split_whitespace().next()?;
@@ -165,7 +160,6 @@ pub fn stats_time(line: &str) -> Option<f64> {
     Some(if negative { 0.0 } else { t })
 }
 
-/// Spawn a tool with piped stdio and hand back the still-running child.
 pub fn spawn_piped(program: &str, args: &[&str]) -> Result<std::process::Child, std::io::Error> {
     std::process::Command::new(program)
         .args(args)

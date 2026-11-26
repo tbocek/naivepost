@@ -1,10 +1,5 @@
-//! F1.10's second look: where a join's answer goes against the person's rules in a way only a reading can settle,
-//! the model is asked once more with the reason, and that answer stands. And a stretch said twice may be taken from
-//! INSIDE BEFORE, the rest of BEFORE standing.
-//!
-//! The joins are 11-scaling's (2026-11-20), as the requests showed them. The person's rules, in their words: "if the
-//! sentence reads well, keep it" (a word said once in front of a restart), and "if I restart in the middle, then remove
-//! the duplicate words; the result should be a cut with a sentence that reads well".
+//! F1.10's second look: an answer against the person's rules is asked about once more with the reason, and that
+//! answer stands; a stretch said twice may be taken from inside BEFORE.
 
 use naivepost::joins::{self, Outcome};
 use naivepost::tools::textedit::Join;
@@ -60,7 +55,6 @@ fn way(
             after,
             leave,
         },
-        // In the prompt's own order, `drop_before` first.
         reply: format!(
             "{{\"drop_before\":{},\"drop_after\":{}}}",
             serde_json::to_string(drop_before).unwrap(),
@@ -121,7 +115,6 @@ fn f1_10_a_word_said_once_in_front_of_the_restart_is_asked_about_with_both_readi
         "{reason}"
     );
     assert!(!first.usable(), "an answer asked about again is not filed");
-    // The pick, marked as a second look, stands as it is.
     assert_eq!(
         answer(&before, &after, &second(&choices[0].reply)),
         choices[0].outcome
@@ -177,7 +170,7 @@ fn f1_10_the_later_saying_taken_out_of_after_is_asked_about_with_the_hand_cut_fi
         reason.contains("Dafür verlangt er eine Gebühr Das ist dieselbe Idee wie bei den Bridges mit Solvency. Und sie müssen ihnen vertrauen."),
         "the hole is read with what stands around it: {reason}"
     );
-    // Either pick lands as offered: the second (only the words said twice) takes a stretch from inside BEFORE.
+    // Either pick lands as offered; the second takes a stretch from inside BEFORE.
     assert_eq!(
         answer(&before, &after, &second(&choices[0].reply)),
         choices[0].outcome

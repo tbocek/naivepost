@@ -1,4 +1,4 @@
-//! 05 F2.14 S2b (new): after a full stop the cut waits a beat before it leaves, where the recording has it.
+//! 05 F2.14 S2b: after a full stop the cut waits a beat before it leaves, where the recording has it.
 
 use naivepost::suggest::{self, StopWord};
 use naivepost::word_list::Word;

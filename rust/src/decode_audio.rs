@@ -1,9 +1,5 @@
-//! F1.3 S1 — the decode every other Prepare step reads: `voice16k.wav`, mono 16 kHz.
-//!
-//! Nothing else writes that file: the ASR, aligner, diarizer and both transcripts count samples of THIS file ([`crate::transcribe::SAMPLE_RATE`] is the rate its word times are divided by). It is the first leg of the pass, on the same
-//! subprocess door as every ffmpeg call ([`crate::subprocess::run`], which logs the argv first, §8).
-//!
-//! The output is a real wav (`pcm_s16le`), not the headerless stream separation decodes to: ffprobe reads a duration from a wav header, which is how the pass knows the take's length first (S2's short-take test).
+//! F1.3 S1 — the decode every other Prepare step reads: `voice16k.wav`, mono 16 kHz, a real wav so ffprobe reads
+//! the take's length off its header.
 
 use std::path::{Path, PathBuf};
 
@@ -11,15 +7,11 @@ use crate::layout::Tree;
 use crate::separate_media;
 use crate::transcribe;
 
-/// S1's arguments: no picture, 16 kHz, one channel, signed 16-bit samples in a wav.
-///
-/// The rate is [`transcribe::SAMPLE_RATE`], not a literal: it turns sample numbers into seconds everywhere after, and a drifted rate would shift every word time by a percentage instead of breaking loudly.
+/// The rate is [`transcribe::SAMPLE_RATE`], not a literal: a drifted rate would shift every word time silently.
 pub fn decode_plan() -> Vec<String> {
     vec![
         "-vn".into(),
-        // On the recording's own clock: a sound track that starts after the picture keeps that lead as silence, so
-        // sample 0 is the file's second 0, the second Produce and ▶ seek to (first rewrite: OBS writes its sound 22 ms
-        // after the picture, and every word time, cut edge and envelope sat 21 ms ahead of what the render cut).
+        // On the recording's own clock: a late sound track keeps its lead as silence, so sample 0 is second 0.
         "-af".into(),
         CLOCK_FILTER.into(),
         "-ar".into(),
@@ -31,26 +23,20 @@ pub fn decode_plan() -> Vec<String> {
     ]
 }
 
-/// The filter that keeps a late sound track's lead: silence up to its first sample.
 pub const CLOCK_FILTER: &str = "aresample=async=1:first_pts=0";
 
-/// The file beside `voice16k.wav` saying it was decoded on the recording's own clock ([`CLOCK_FILTER`]). A decode
-/// without it is an older one, moved over once by [`ensure`].
+/// Marks a decode on the recording's own clock ([`CLOCK_FILTER`]); one without it is moved over by [`ensure`].
 pub fn clock_mark(tree: &Tree, lane: &str) -> PathBuf {
     tree.voice16k_wav(lane).with_file_name("voice16k.clock")
 }
 
-/// The longest lead an older decode is moved over by; past it the times are made again.
 const MOST_LEAD_SAMPLES: usize = transcribe::SAMPLE_RATE as usize;
 
-/// S1's resume rule: the decode happens unless the file is already there. Existence is the marker, not size (an empty recording decodes to a header-only wav).
+/// Existence is the marker, not size (an empty recording decodes to a header-only wav).
 pub fn already_decoded(tree: &Tree, lane: &str) -> bool {
     tree.voice16k_wav(lane).exists()
 }
 
-/// Decode `source` into `out`. Every failure names a path (§Failure-is-specific).
-///
-/// A source with no audio stream fails with ffmpeg's own sentence: the tool that reads it decides whether a file has sound.
 pub fn decode(
     configured_ffmpeg: &str,
     source: &Path,
@@ -68,7 +54,6 @@ pub fn decode(
     args.extend(decode_plan());
     args.push(out.display().to_string());
     let owned: Vec<&str> = args.iter().map(String::as_str).collect();
-    // Same rule as every other ffmpeg call site: the configured box when the settings name one.
     crate::subprocess::run(&separate_media::program(configured_ffmpeg), &owned, log)
         .map_err(|err| format!("{}: {err}", out.display()))?;
     if out.exists() {
@@ -77,9 +62,7 @@ pub fn decode(
     Err(format!("{}: the decode produced nothing", out.display()))
 }
 
-/// The decoded audio this row needs, making it first if absent. Returns the path every later step reads ([`Tree::voice16k_wav`]).
-///
-/// `source` is the recording, resolved by the caller through the one path rule; `lane` is the row's own lane, not the file's stem as it sits on disk.
+/// `lane` is the row's own lane, not the file's stem on disk.
 pub fn ensure(
     tree: &Tree,
     lane: &str,
@@ -117,11 +100,8 @@ pub fn ensure(
     Ok(out)
 }
 
-/// An older decode (made before [`CLOCK_FILTER`]) is decoded again, and everything timed on it moves later by the lead
-/// the new decode put in front: the new file is the old one behind that much silence, sample for sample (measured on
-/// 09-account: 336 samples, the rest identical but for one sample off by one). Words, aligned words, ASR pieces,
-/// speaker turns and the cleaned lines move; the envelope and the session word list are made again from the new file.
-/// A lead that is negative or over a second is no lead: those times are thrown away and Prepare makes them again.
+/// An older decode (before [`CLOCK_FILTER`]) is made again and every time on it moves later by the new lead; a
+/// lead negative or over a second is no lead: those times are thrown away and made again.
 fn move_to_the_recordings_clock(
     tree: &Tree,
     lane: &str,
@@ -169,15 +149,11 @@ pub fn moved_log(lane: &str, lead: u64) -> String {
     )
 }
 
-/// The move's journal beside the decode: the lead, then the name of each file already moved by it. A move cut short
-/// (a file that would not read or write) leaves it, and the next try moves only the files not named: each time
-/// moves once. First rewrite: the retry moved every file again, so the ones moved before the failure drifted 21 ms
-/// further each time.
+/// The lead, then each file already moved: a retry after a failure moves only the files not named.
 pub fn moving_journal(tree: &Tree, lane: &str) -> PathBuf {
     tree.voice16k_wav(lane).with_file_name("voice16k.moving")
 }
 
-/// Every time the older decode gave this lane, `lead` samples later, each file once ([`moving_journal`]).
 fn shift_times(tree: &Tree, lane: &str, lead: u64, journal: &Path) -> Result<(), String> {
     use crate::requests;
     let held = std::fs::read_to_string(journal).unwrap_or_default();

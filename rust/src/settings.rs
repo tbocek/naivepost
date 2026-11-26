@@ -2,15 +2,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Where this machine's naivepost files live.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     pub config_dir: PathBuf,
-    /// `~/.local/share/naivepost` — the voice library when there is no other.
     pub data_dir: PathBuf,
 }
 
-/// The two folders, from the environment variables a caller read for us.
 fn absolute(v: Option<&str>) -> Option<&str> {
     v.filter(|v| Path::new(v).is_absolute())
 }
@@ -45,7 +42,6 @@ pub fn from_environment() -> Option<Paths> {
 }
 
 impl Paths {
-    /// `llm.conf` — the one settings file, and the state that goes with it.
     pub fn conf_path(&self) -> PathBuf {
         self.config_dir.join("llm.conf")
     }
@@ -58,79 +54,64 @@ impl Paths {
         self.config_dir.join("prompts")
     }
 
-    /// A prompt edited on this machine, which exists only while it differs from the
-    /// shipped text (§7).
+    /// Exists only while the prompt differs from the shipped text (§7).
     pub fn prompt_file(&self, key: &str) -> PathBuf {
         self.prompts_dir().join(format!("{key}.txt"))
     }
 
-    /// A watchdog dump beside the settings (§7): `hang-*.txt`, one per hang, so a second
-    /// stall never overwrites the record of the first.
+    /// One `hang-*.txt` per hang, so a second stall never overwrites the first (§7).
     pub fn hang_path(&self, stamp: &str) -> PathBuf {
         self.config_dir.join(hang_file(stamp))
     }
 
-    /// The desktop entry, under `$XDG_DATA_HOME/applications` (§7).
     pub fn desktop_file(&self) -> PathBuf {
         self.data_dir
             .join("applications/ch.bocek.naivepost.desktop")
     }
 
-    /// Whether a dump with this stamp is already there. §7 names the file `hang-*.txt`, and one
-    /// stall must be one file: two dumps in the same second would bury the first.
+    /// One stall must be one file: two dumps in the same second would bury the first.
     pub fn has_hang_dump(&self, stamp: &str) -> bool {
         self.hang_path(stamp).exists()
     }
 
-    /// The MIME package declaring the project type (§7).
     pub fn mime_package(&self) -> PathBuf {
         self.data_dir.join("mime/packages/ch.bocek.naivepost.xml")
     }
 }
 
-/// The endpoints, the local tools and the remembered state, as `llm.conf` holds them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conf {
     pub server: String,
     pub model: String,
-    /// A credential: this is why the file is 0600.
     pub key: String,
     pub audio_server: String,
     pub audio_key: String,
-    /// The voice library — the one folder read outside a project (§7).
     pub voices: String,
     pub asr_model: String,
     pub diar_model: String,
     pub tts_model: String,
     pub sep_model: String,
     pub align_model: String,
-    /// The speech recognizer that times a word again where the aligner squeezed it at a cut edge (04 F1.11,
-    /// [`crate::retime`]). Empty = any served Parakeet-TDT model; `none` = no timing check.
+    /// Re-times a word the aligner squeezed at a cut edge (04 F1.11). Empty = any Parakeet-TDT; `none` = off.
     pub timing_model: String,
     pub ffmpeg: String,
     pub firefox: String,
     pub sd_server: String,
     pub sd_key: String,
-    /// The model that answers Prepare's small yes/no questions about frames (§F1.6 S6, the text gate): a fast
-    /// vision model on the same server. Empty = the main model answers them ([`Conf::decider`]).
+    /// Prepare's yes/no frame questions (§F1.6 S6). Empty = the main model ([`Conf::decider`]).
     pub decision_model: String,
-    /// §5 Video (optional): the frame-interpolation service Prepare sends a choppy recording to (04 F1.17).
     pub video_server: String,
     pub video_key: String,
-    /// §5's "Write the full log to a file": "on" while every log line also goes to `naivepost.log` in the
-    /// open project folder; anything else is off.
+    /// "on" while every log line also goes to `naivepost.log` in the project folder (§5).
     pub log_file: String,
-    /// The `code:tag:name` list of 00-principles.md §6.
     pub subtitle_languages: String,
-    /// Keys this build does not know, kept in file order so a read-modify-write cannot
-    /// erase a setting a newer build put here.
+    /// Kept in file order so a read-modify-write cannot erase a newer build's setting.
     unknown: Vec<(String, String)>,
     pub projects: BTreeMap<String, String>,
 }
 
 impl Conf {
-    /// The model that judges the text gate (§F1.6 S6): the decision model when one is set, else the main one,
-    /// which describes the same frames anyway. The gate always runs, so there is no "no gate" to fall to.
+    /// The decision model when one is set, else the main one; the gate always runs (§F1.6 S6).
     pub fn decider(&self) -> String {
         let decision = self.decision_model.trim();
         if decision.is_empty() {
@@ -141,7 +122,6 @@ impl Conf {
     }
 }
 
-/// One `llm.conf` key and how to read its value off a [`Conf`].
 type KeyReader = (&'static str, fn(&Conf) -> &str);
 
 impl Conf {
@@ -171,7 +151,6 @@ impl Conf {
         Self::KEYS.iter().map(|(key, _)| *key).collect()
     }
 
-    /// The remembered projects, as numbered pairs (§7).
     pub fn remembered(&self) -> String {
         if self.projects.is_empty() {
             return String::new();
@@ -195,25 +174,21 @@ impl Conf {
     }
 }
 
-/// The whole file: bash-sourceable `KEY="value"` lines.
 pub fn render(conf: &Conf) -> String {
     let mut out = String::from(
         "# Endpoints and local tools used by the pipeline (written by the settings dialog).\n\
          # Bash-sourceable -- keep this file chmod 600, the key is a credential.\n",
     );
     for (key, get) in Conf::KEYS {
-        // A cleared box is written back as the shipped default for five keys only;
-        // everything else goes out as typed, empty included (§8).
+        // A cleared box is written back as the shipped default for five keys only (§8).
         let value = written_value(key, get(conf), shipped_default(key));
         out.push_str(&format!("{key}={}\n", quote(&value)));
     }
-    // Always written: an empty list is a setting the user can clear on the dialog, and a key
-    // that vanished would read as "never asked about".
+    // Always written: a vanished key would read as "never asked about".
     out.push_str(&format!(
         "SUBTITLE_LANGUAGES={}\n",
         quote(&conf.subtitle_languages)
     ));
-    // Not one of the sixteen (a server, a model, a folder, a binary): a switch, written only while on.
     if !conf.log_file.is_empty() {
         out.push_str(&format!("LOG_FILE={}\n", quote(&conf.log_file)));
     }
@@ -224,8 +199,7 @@ pub fn render(conf: &Conf) -> String {
     out
 }
 
-/// Quote one value for a double-quoted bash string: backslash, the quote itself, `$`, a
-/// backtick, a carriage return and a newline — and nothing else.
+/// Escapes backslash, `"`, `$`, backtick, CR and LF, and nothing else.
 pub fn quote(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
@@ -324,7 +298,6 @@ enum Which {
     File,
 }
 
-/// `PROJECT_12_ROOT` to `(12, Root)`.
 fn pair_key(key: &str) -> Option<(u32, Which)> {
     let rest = key.strip_prefix("PROJECT_")?;
     if let Some(number) = rest.strip_suffix("_ROOT") {
@@ -334,10 +307,8 @@ fn pair_key(key: &str) -> Option<(u32, Which)> {
     Some((number.parse().ok()?, Which::File))
 }
 
-/// Assign one of the named settings. True when the key was one of ours.
 pub fn set_key(conf: &mut Conf, key: &str, value: &str) -> bool {
-    // The keys 03-shell.md §6 lists as belonging to this file. A key that is NOT here is a
-    // newer build's setting and goes to `Conf::unknown` untouched.
+    // 03-shell.md §6's keys; any other is a newer build's and goes to `Conf::unknown` untouched.
     let field = match key {
         "LLM_SERVER" => &mut conf.server,
         "LLM_MODEL" => &mut conf.model,
@@ -365,7 +336,6 @@ pub fn set_key(conf: &mut Conf, key: &str, value: &str) -> bool {
     true
 }
 
-/// One named setting's value (`LLM_SERVER`, `AUDIOCPP_API_KEY`, ...), `None` for a name this file does not hold.
 pub fn value_named<'a>(conf: &'a Conf, key: &str) -> Option<&'a str> {
     Conf::KEYS
         .iter()
@@ -373,7 +343,6 @@ pub fn value_named<'a>(conf: &'a Conf, key: &str) -> Option<&'a str> {
         .map(|(_, get)| get(conf))
 }
 
-/// Read `llm.conf`. No file is no settings — a machine that has never opened the dialog.
 pub fn read(paths: &Paths) -> Result<Conf, String> {
     let path = paths.conf_path();
     let text = match fs::read_to_string(&path) {
@@ -384,7 +353,7 @@ pub fn read(paths: &Paths) -> Result<Conf, String> {
     parse(&text).map_err(|err| format!("{}: {err}", path.display()))
 }
 
-/// Write the whole file at 0600 in a directory at 0700, and say whether anything changed.
+/// Whole file at 0600 in a 0700 directory; says whether anything changed.
 pub fn save(paths: &Paths, conf: &Conf) -> Result<bool, String> {
     let path = paths.conf_path();
     let body = render(conf);
@@ -456,14 +425,12 @@ pub const IGNORED_KEYS: [&str; 4] = [
 
 pub const LEGACY_MODELS: &str = "AUDIOCPP_MODELS";
 
-/// Whether this key belongs to an older build: one of the four named ones, or any
-/// `PROMPT_*` — the per-step prompt overrides §7 keeps as files instead.
+/// One of the four named keys, or any `PROMPT_*` (now files, §7).
 fn legacy_key(key: &str) -> bool {
     IGNORED_KEYS.contains(&key) || key.starts_with("PROMPT_") || RETIRED_SLOT_KEYS.contains(&key)
 }
 
-/// The per-model request counts an earlier build wrote (`LLM_SLOTS` and the rest). Requests now go one at a
-/// time per server (02-services.md §1), so these are read and dropped.
+/// Read and dropped: requests go one at a time per server (02-services.md §1).
 pub const RETIRED_SLOT_KEYS: [&str; 7] = [
     "LLM_SLOTS",
     "AUDIOCPP_ASR_SLOTS",
@@ -482,8 +449,6 @@ pub const DEFAULTED_WHEN_CLEARED: [&str; 5] = [
     "AUDIOCPP_SEP_MODEL",
 ];
 
-/// What one settings box writes. `shipped_default` is what this build means by an
-/// empty box for that key; every other key passes its own text straight through.
 pub fn written_value(key: &str, typed: &str, shipped_default: &str) -> String {
     if typed.is_empty() && DEFAULTED_WHEN_CLEARED.contains(&key) {
         return shipped_default.to_string();
@@ -491,8 +456,6 @@ pub fn written_value(key: &str, typed: &str, shipped_default: &str) -> String {
     typed.to_string()
 }
 
-/// The shipped default behind one settings key, so the write path can name what an
-/// empty box means without a second list beside it.
 fn shipped_default(key: &str) -> &'static str {
     match key {
         "AUDIOCPP_ASR_MODEL" => crate::services::ASR_MODEL,
@@ -503,8 +466,6 @@ fn shipped_default(key: &str) -> &'static str {
     }
 }
 
-/// The five cleared boxes' shipped default, named here so the write path and §7's
-/// reader agree on what an empty value means.
 pub const DEFAULT_VOICES: &str = "/mnt/models/audiocpp/voices";
 
 pub fn voices_folder(
@@ -525,8 +486,7 @@ pub fn voices_folder(
     PathBuf::from(DEFAULT_VOICES)
 }
 
-/// Create the voices folder at 0700 and leave an existing one alone. Nothing reads it
-/// through a settings box (§7), so this is the only place its mode is set.
+/// At 0700, an existing folder left alone: the only place its mode is set (§7).
 pub fn ensure_voices_folder(folder: &Path) -> Result<(), String> {
     write_mode(folder, 0o700)
 }
@@ -554,7 +514,6 @@ pub fn prompt_file_ok(key: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The prompt to send: the open project's profile section for the step, else the shipped wording.
 pub fn prompt_text(paths: &Paths, key: &str, shipped: &str) -> Result<String, String> {
     Ok(crate::profile::active_section(paths, key).unwrap_or_else(|| shipped.to_string()))
 }
@@ -586,7 +545,6 @@ pub fn stored_prompt(paths: &Paths, key: &str) -> Result<Option<String>, String>
     Ok(None)
 }
 
-/// Drop an override so the shipped text applies again — the User Dialog's reset button.
 pub fn clear_prompt(paths: &Paths, key: &str) -> Result<bool, String> {
     match fs::remove_file(paths.prompt_file(key)) {
         Ok(()) => Ok(true),
@@ -595,7 +553,6 @@ pub fn clear_prompt(paths: &Paths, key: &str) -> Result<bool, String> {
     }
 }
 
-/// A dump's file name (§7: `hang-*.txt`).
 pub fn hang_file(stamp: &str) -> String {
     format!("hang-{stamp}.txt")
 }
@@ -615,15 +572,13 @@ pub fn write_hang_dump(
         "naivepost: {component} has not answered for {} (pid {pid}), stamp {stamp}\n\n",
         seconds_for(unresponsive)
     );
-    // 0600 beside the settings file (§1's exception list).
     write_mode(&paths.config_dir, 0o700)?;
     let path = paths.hang_path(stamp);
     write_bytes(&path, body.as_bytes(), 0o600)?;
     Ok(path)
 }
 
-/// Write one watchdog dump that CARRIES THE STACKS — §1's GUI hang watchdog, as opposed to
-/// [`write_hang_dump`], which names a stalled server-side component and has no stack of its own.
+/// The GUI hang watchdog's dump, with the stacks (§1); [`write_hang_dump`] names a stalled server instead.
 pub fn write_stack_dump(paths: &Paths, body: &str, stamp: &str) -> Result<PathBuf, String> {
     write_mode(&paths.config_dir, 0o700)?;
     let path = paths.hang_path(stamp);
@@ -631,7 +586,6 @@ pub fn write_stack_dump(paths: &Paths, body: &str, stamp: &str) -> Result<PathBu
     Ok(path)
 }
 
-/// How long a component had been unresponsive, printed the way Go prints a duration.
 pub(crate) fn seconds_for(wait: std::time::Duration) -> String {
     let ms = wait.as_millis();
     if ms.is_multiple_of(1000) {
@@ -648,8 +602,7 @@ pub fn wants_desktop_file(exe: &Path, flatpak: bool, build_cache: bool) -> bool 
     exe.is_file()
 }
 
-/// Quote one value for a desktop entry's key: a space or a quote in an install path would
-/// otherwise end the token.
+/// A space or a quote in an install path would otherwise end the token.
 fn desktop_quote(value: &str) -> String {
     if value.contains([' ', '"', '\\']) {
         format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
@@ -658,8 +611,7 @@ fn desktop_quote(value: &str) -> String {
     }
 }
 
-/// The desktop entry, pointing at the real launcher (§7). `MimeType` names the project type
-/// so a file manager offers naivepost for it.
+/// `MimeType` names the project type so a file manager offers naivepost for it (§7).
 pub fn desktop_file(exe: &Path) -> String {
     let exec = desktop_quote(&exe.display().to_string());
     format!(
@@ -670,7 +622,6 @@ pub fn desktop_file(exe: &Path) -> String {
     )
 }
 
-/// The MIME package: one type, whose glob is the project folder's own suffix (§7).
 pub fn mime_package() -> String {
     String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -681,8 +632,6 @@ pub fn mime_package() -> String {
     )
 }
 
-/// Write the desktop entry at 0644 (§1's ordinary file mode). The caller decides *whether* —
-/// see [`wants_desktop_file`].
 pub fn install_desktop_file(paths: &Paths, exe: &Path) -> Result<(), String> {
     write_bytes(&paths.desktop_file(), desktop_file(exe).as_bytes(), 0o644)
 }
@@ -706,9 +655,7 @@ fn write_bytes(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| format!("{}: {err}", parent.display()))?;
     }
-    // Atomic: the bytes go to a sibling made with the file's own mode, then take its name in one step, so a crash or
-    // a full disk mid-write leaves the old settings whole, and a key is never on disk at a wider mode (first
-    // rewrite: written in place, then chmod-ed).
+    // Atomic: a sibling made with the file's own mode takes the name in one step, so a crash leaves the old file whole.
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

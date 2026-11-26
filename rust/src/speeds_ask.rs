@@ -7,15 +7,13 @@ use crate::settings::Conf;
 use crate::tools::Tool;
 use std::path::PathBuf;
 
-/// The step name this job's cache entries and timed rows carry.
 pub const STEP: &str = "speed";
 
 pub fn speeds_system(context: &str) -> String {
     clip_pass_ask::system(STEP, context)
 }
 
-/// §9 (`With more than one camera row the cut brief names the rows`): the
-/// speed ask with the session's camera rows named above the clip list.
+/// With more than one camera row the brief names them above the clip list (§9).
 pub fn user_message_over(
     clips: &[(u32, f64)],
     captioned: &[(u32, usize)],
@@ -58,7 +56,6 @@ pub fn parse_speeds(reply: &str) -> Vec<Call> {
     clip_pass_ask::parse(reply, Tool::SetClipSpeed, "speeds", &call_of_args)
 }
 
-/// One `{clip, rate}` pair, from either spelling.
 pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
     Some(Call {
         clip: clip_pass_ask::clip_number(value)?,
@@ -68,8 +65,6 @@ pub fn call_of_args(value: &serde_json::Value) -> Option<Call> {
 
 pub type Asked = clip_pass_ask::Asked<Call>;
 
-/// [`ask`] with the session's camera rows named in the brief (§9: the passes
-/// know nothing of cameras until there is more than one to tell apart).
 #[allow(clippy::too_many_arguments)] // the ask carries the brief's rows beside its clips
 pub fn ask_named(
     tree: &Tree,
@@ -88,8 +83,6 @@ pub fn ask_named(
     }
 }
 
-/// The ask with the settings already read, for a caller that resolved them itself; the session's camera rows
-/// named in the brief (§9).
 #[allow(clippy::too_many_arguments)] // as [`ask_named`]: the brief's rows ride along
 pub fn ask_at_over(
     tree: &Tree,
@@ -105,7 +98,7 @@ pub fn ask_at_over(
         return Asked::answered(Vec::new());
     }
     let total: f64 = clips.iter().map(|(_, length)| length).sum();
-    // The refusal a captioned clip earns comes back as the tool's own sentence, so it has to be REACHED.
+    // A captioned clip's refusal is the tool's own sentence, so the tool must be reached.
     let mut batch = crate::clip_rules_tools_leg::batch_of(clips);
     for (clip, count) in captioned {
         for index in 0..*count {

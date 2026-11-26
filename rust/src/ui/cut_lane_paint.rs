@@ -1,4 +1,4 @@
-//! §06-effects#2-the-lane-and-the-preview — the INK on a lane bar.
+//! §06-effects#2-the-lane-and-the-preview — the ink on a lane bar.
 
 use crate::cut::{EffectKind, Fx};
 use crate::cut_speed;
@@ -10,13 +10,11 @@ use crate::fx_volume;
 #[derive(Debug, Clone, PartialEq)]
 pub struct BarView {
     pub kind: EffectKind,
-    /// A reframing that holds: §2's other colour, and the only kind that has one.
+    /// §2's other colour, and the only kind that has one.
     pub staying: bool,
     pub width: f64,
     pub height: f64,
-    /// The short line the bar prints — see [`caption_of`].
     pub text: String,
-    /// The kind's glyph at the bar's left edge — see [`mark_of`].
     pub mark: &'static str,
 }
 
@@ -55,8 +53,7 @@ pub fn caption_of(effect: &Fx) -> String {
             format!("{:.1}s", effect.dur)
         }
         Some(EffectKind::Speed) => {
-            // §A.3's lane column verbatim: "" nothing, "pitched", "· sound 1\u{00d7}", the scene's longer tail,
-            // "silent". A rate of nought has no sound answer (§A.2's cost note says so), so it says none either.
+            // §A.3's lane column verbatim; a rate of nought has no sound answer (§A.2), so it says none either.
             let suffix = match effect.snd.as_str() {
                 "" | "mute" if !effect.snd.is_empty() && effect.rate > 0.0 => " silent",
                 "pitch" => " pitched",
@@ -78,7 +75,6 @@ pub fn caption_of(effect: &Fx) -> String {
             .chars()
             .take(crate::fx_label::NAME_MAX_CHARS)
             .collect(),
-        // F3.13: the signed shift, and how far it reaches when that is more than its scene.
         Some(EffectKind::AudioShift) => crate::fx_audio_shift::caption(effect),
         None => String::new(),
     }
@@ -107,8 +103,7 @@ const INK: [f64; 3] = [1.0, 1.0, 1.0];
 
 const GRIP_TICK_PX: f64 = 2.0;
 
-/// §06-effects#2: an effect too short for a bar at the band's scale is a round BADGE on the band, like the lens and
-/// speaker badges (`cut_band_marks`): a disc of the kind's colour with the kind's mark centred on it.
+/// §06-effects#2: an effect too short for a bar is a round badge, a disc of the kind's colour with its mark.
 pub fn paint_badge(cr: &cairo::Context, effect: &Fx, cx: f64, cy: f64, radius: f64) {
     let view = view_for(effect, radius * 2.0, radius * 2.0);
     let (r, g, b) = fx_lane::bar_colour(view.kind, view.staying);
@@ -131,8 +126,7 @@ pub fn paint_bar(cr: &cairo::Context, view: &BarView) {
     let (w, h) = (view.width.max(1.0), view.height.max(1.0));
 
     if view.kind == EffectKind::Label {
-        // §A.7: a TAG, not a block — a narrow filled stub with a tick and a dashed line across the rest, because a
-        // label changes nothing in the video and a full bar would claim otherwise.
+        // §A.7: a tag, not a block — a label changes nothing in the video and a full bar would claim otherwise.
         cr.set_source_rgba(r, g, b, alpha);
         cr.rectangle(0.0, 0.0, w.min(LABEL_TAG_PX), h);
         let _ = cr.fill();
@@ -147,26 +141,21 @@ pub fn paint_bar(cr: &cairo::Context, view: &BarView) {
         cr.set_source_rgba(r, g, b, alpha);
         cr.rectangle(0.0, 0.0, w, h);
         let _ = cr.fill();
-        // The bar's own edge, a shade darker than its fill: these are the pixels a press takes as a grip
-        // (`fx_band::grab_at` reads the same width the box was sized with), so the border marks where the grab
-        // begins instead of leaving a soft wash with no visible start or end.
+        // A darker edge marks where the grip begins (`fx_band::grab_at` reads the same width the box was sized with).
         cr.set_source_rgba(r * 0.6, g * 0.6, b * 0.6, 1.0);
         cr.set_line_width(1.0);
         cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0);
         let _ = cr.stroke();
     }
 
-    // The mark at the left, then the caption after it. Under `fx_band::GRIP_MIN_PX` there is no room for both —
-    // the same threshold the grip rule uses, so the ink cannot promise text the bar has no pixels for — and a bar
-    // that narrow prints its glyph alone.
+    // Under `fx_band::GRIP_MIN_PX` (the grip rule's threshold) there is no room for the caption: the glyph alone.
     let mut x = 3.0;
     if !view.mark.is_empty() {
         draw_text(cr, view.mark, x, h, MARK_SIZE);
         x += text_width(cr, view.mark, MARK_SIZE) + 4.0;
     }
     if !view.text.is_empty() && w >= fx_band::GRIP_MIN_PX {
-        // The caption stops short of the round ✕ the band stands at the bar's right end (`cut_band_marks`,
-        // `Mark::EffectCross`), so the words never run under it.
+        // The caption stops short of the round ✕ at the bar's right end (`Mark::EffectCross`).
         let room = if fx_band::kill_open(w) {
             w - crate::ui::cut_band_marks::CROSS_ROOM_PX
         } else {
@@ -192,8 +181,7 @@ pub fn paint_bar(cr: &cairo::Context, view: &BarView) {
 
 pub const LABEL_TAG_PX: f64 = 14.0;
 
-/// A layout of `words` in the lane's bold face at `size` px, through Pango so a glyph the UI font lacks (every
-/// kind's mark) comes from a font that has it; cairo's own text call has no such fallback and drew empty boxes.
+/// Through Pango, so a glyph the UI font lacks (every kind's mark) comes from a font that has it.
 pub(crate) fn layout(cr: &cairo::Context, words: &str, size: f64) -> gtk4::pango::Layout {
     let layout = pangocairo::functions::create_layout(cr);
     let mut font = gtk4::pango::FontDescription::from_string("Sans Bold");
@@ -211,7 +199,6 @@ fn draw_text(cr: &cairo::Context, words: &str, x: f64, height: f64, size: f64) {
     pangocairo::functions::show_layout(cr, &layout);
 }
 
-/// Width `words` takes at `size`. Used only to place the caption after the mark.
 fn text_width(cr: &cairo::Context, words: &str, size: f64) -> f64 {
     let (_, logical) = layout(cr, words, size).pixel_extents();
     f64::from(logical.width())

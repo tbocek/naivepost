@@ -1,9 +1,8 @@
-//! The shell's log expander: the two rules that decide what it CLAIMS, kept out of `window.rs`.
+//! The shell's log expander: the two rules that decide what it claims.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// Keep a collapsed expander from being charged its undrawn body.
 pub fn hide_body_while_collapsed(log: &gtk::Expander, body: &gtk::Widget) {
     log.connect_expanded_notify({
         let open_body = body.clone();

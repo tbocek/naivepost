@@ -1,8 +1,5 @@
-//! F5.4 S3: a subtitle language from Settings' list (`SUBTITLE_LANGUAGES`, code:tag:name) is asked for by the
-//! list's name, as a prompt reads a language; only a code nobody names is sent as it stands. (First rewrite: only
-//! the built-in three had names, so a listed `pl:pol:Polish` was asked for as "pl".)
-//!
-//! A file of its own: it sets this process's settings folder.
+//! F5.4 S3: a subtitle language from Settings' list (`SUBTITLE_LANGUAGES`, code:tag:name) is asked for by the list's
+//! name; only a code nobody names is sent as it stands. Its own file: it sets this process's settings folder.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

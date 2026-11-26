@@ -1,8 +1,6 @@
-//! F3.11 over a socket (2026-11-20): a model that only LOOKS in its first answer (`get_frames`) is answered and asked
-//! on until it places its zooms or calls `finish` — the interview's decorations model did exactly that, and the pass
-//! ended with nothing placed. The User Context reaches it at the top of the brief, a zoom repeated in its answer is
-//! placed once, and what the loop gathered is cached so the next identical ask opens no socket. One scenario per
-//! binary (`XDG_CONFIG_HOME`/cwd are process-wide) — see `captions_wire_harness.rs`.
+//! F3.11 over a socket: a model that only looks first (`get_frames`) is answered and asked on until it places its
+//! zooms or calls `finish`; the User Context tops the brief, a repeated zoom is placed once, and the loop's answer is
+//! cached. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 

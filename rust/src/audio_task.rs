@@ -60,7 +60,6 @@ fn joined(words: &[Word]) -> String {
         .join(" ")
 }
 
-/// Diarization's answer: speaker turns as samples.
 pub fn diar_answer(body: &Value) -> Result<Vec<Turn>, String> {
     let reply = answer(body);
     let Some(list) = ["speaker_turns", "turns", "speakers", "diarization"]
@@ -113,8 +112,7 @@ fn turn(entry: &Value) -> Option<Turn> {
     })
 }
 
-/// A time in samples, whichever unit the entry carried. Same rule [`crate::align`] applies to words:
-/// the keys say their own unit, and a bare number too small to be samples at 16 kHz is seconds.
+/// A time in samples, whichever unit the entry carried; a bare number too small to be samples at 16 kHz is seconds.
 fn sample(entry: &Value, keys: &[&str]) -> Option<u64> {
     let rate = crate::transcribe::SAMPLE_RATE as f64;
     for key in keys {
@@ -150,8 +148,6 @@ pub fn task_body(
     }
 }
 
-/// The three things `POST /v1/tasks/run` is asked to do. Names the `bodies` builder to use and the
-/// task word the missing-model sentence names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     Asr,
@@ -160,7 +156,6 @@ pub enum Task {
 }
 
 impl Task {
-    /// §1's task word for this kind, the one `Need::task` carries.
     pub fn task(self) -> &'static str {
         match self {
             Self::Asr => "asr",
@@ -169,7 +164,6 @@ impl Task {
         }
     }
 
-    /// Which step asks for this kind, in the words §1's model-role table uses.
     pub fn step(self) -> &'static str {
         match self {
             Self::Asr => "Prepare",
@@ -179,7 +173,6 @@ impl Task {
     }
 }
 
-/// Send one task envelope and bring back the reply body.
 pub fn dial(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -190,9 +183,7 @@ pub fn dial(
     let endpoint = services::endpoint_for(paths, Server::Audio, |name| std::env::var(name).ok());
     let envelope = envelope.to_string();
     let cancelled = crate::cancel_leg::cancel_check_now();
-    // §1: one request at a time per server. Taken BEFORE the socket and released when the reply is in, so
-    // the wait sits outside the measured call and lands in the row's own wait column instead of inflating its
-    // time on the wire.
+    // §1: one request at a time per server, taken before the socket so the wait lands in the row's wait column.
     let (slot, waited) = match crate::slot_gate::hold(&endpoint.url, ask.step, &cancelled) {
         Ok(got) => got,
         Err(crate::slot_gate::Wait::Cancelled) => {
@@ -202,8 +193,7 @@ pub fn dial(
             ))
         }
     };
-    // §4 holds the slot across the HTTP call only. `call_dialed` reads the reply inside its own call, so the
-    // guard lives until it returns; dropping it here is the release.
+    // The guard lives until `call_dialed` has read the reply; dropping it is the release (§4).
     let _slot_hold = slot;
     let base = server_leg::base_row(
         Server::Audio,
@@ -213,8 +203,7 @@ pub fn dial(
         ask.step,
         ask.job,
     );
-    // The wait goes in as milliseconds beside the request, not on `base`: `call_dialed` builds every timing
-    // column itself and would drop a field it did not measure (see its `waited_ms`).
+    // Milliseconds beside the request, not on `base`: `call_dialed` drops timing fields it did not measure.
     let waited_ms = (waited * 1000.0).round() as i64;
     let reply = match tree {
         Some(tree) => {
@@ -247,7 +236,7 @@ pub fn dial(
             &cancelled,
         ),
     }?;
-    // Given back before the answer is read through: §4's hold covers the call, not the caller's thinking.
+    // Released before the answer is read through: §4's hold covers the call only.
     drop(_slot_hold);
     if reply.ok() {
         return Ok(reply.body);
@@ -291,13 +280,9 @@ fn says_missing(status: &u16, body: &str, model: &str) -> bool {
         .any(|phrase| lower.contains(phrase))
 }
 
-/// The server's own model list, for the message that names what it does serve.
-/// How long one model list answers the recordings of a run ([`catalog_for_run`]). A Prepare over many recordings asks for
-/// the list once a stretch instead of once a recording (first rewrite: 132 model-list requests in one Prepare of
-/// 10-api, 2026-11-22, each a `requests.tsv` row). P.eng.catalogReuseSeconds
+/// How long one model list serves a run's recordings ([`catalog_for_run`]). P.eng.catalogReuseSeconds
 pub const CATALOG_REUSE: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// The model lists [`catalog_for_run`] holds: by server address, when each was asked and what it answered.
 type HeldCatalogs = std::sync::Mutex<
     std::collections::HashMap<String, (std::time::Instant, Vec<services::AudioModel>)>,
 >;
@@ -307,8 +292,7 @@ fn held_catalogs() -> &'static HeldCatalogs {
     HELD.get_or_init(Default::default)
 }
 
-/// [`catalog`] for a stage that asks once per recording: a list the same server gave within [`CATALOG_REUSE`] is
-/// used again. Only an answer is kept; a failure is asked again next time.
+/// [`catalog`], reusing a list the same server gave within [`CATALOG_REUSE`]; a failure is not kept.
 pub fn catalog_for_run(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -331,8 +315,7 @@ pub fn catalog_for_run(
     Ok(models)
 }
 
-/// Whether `line` is news: not said within [`CATALOG_REUSE`]. A refusal the run's every recording would repeat (the
-/// configured aligner not served) is said once a stretch, not once a recording.
+/// Whether `line` went unsaid within [`CATALOG_REUSE`]: a refusal every recording repeats is said once a stretch.
 pub fn first_saying(line: &str) -> bool {
     static SAID: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
@@ -390,7 +373,7 @@ pub fn catalog(
     Ok(services::parse_models(&reply.body))
 }
 
-/// The `ask` [`crate::asr::run`] wants: one chunk's file name in, that chunk's text and word times out.
+/// The `ask` [`crate::asr::run`] wants: one chunk's file name in, its text and word times out.
 pub fn asr_ask<'a>(
     tree: &'a Option<Tree>,
     paths: &'a crate::settings::Paths,
@@ -400,14 +383,12 @@ pub fn asr_ask<'a>(
 ) -> impl FnMut(&str) -> Result<crate::asr::Answer, String> + 'a {
     move |file: &str| {
         let (plan, _) = read_scratch(tree, source, file)?;
-        // The chunk goes where its note is: `asr::make_scratch` writes `asr/cNN.wav.plan`, so cutting to
-        // any other folder splits a failed chunk from the note that explains it (§F1.4 S2).
+        // Cut into `asr/` beside its `.plan` note, so a failed chunk keeps the note that explains it (§F1.4 S2).
         let out = scratch_folder(tree, |tree| tree.asr_scratch(source)).join(file);
         if let Some(dir) = out.parent() {
             std::fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
         }
-        // The recording this chunk comes from is the decoded pcm the stage wrote first (§F1.3 S1); naming it
-        // is the door's job because `cut_plan` gives only the seek arguments.
+        // The input is the decoded pcm the stage wrote first (§F1.3 S1); `cut_plan` gives only the seek.
         let input = tree
             .as_ref()
             .map(|tree| tree.voice16k_wav(source))
@@ -499,7 +480,6 @@ fn align_plan(tree: &Option<Tree>, source: &str, clip: &str) -> Result<Vec<Strin
     Ok(plan)
 }
 
-/// The diarization scan [`crate::transcribe::run`] wants: nothing in but this source's turns out.
 pub fn diar_scan<'a>(
     tree: &'a Option<Tree>,
     paths: &'a crate::settings::Paths,
@@ -531,8 +511,7 @@ pub fn diar_scan<'a>(
     }
 }
 
-/// One ask that may meet a server with no memory left: the models of the steps before it (the recogniser, the
-/// aligner) are still loaded beside the LLM's. Every audio model is unloaded and the ask made once more.
+/// One ask that may meet a server out of memory (earlier steps' models still loaded): unload them, ask once more.
 fn with_room<T>(
     tree: &Option<Tree>,
     source: &str,
@@ -551,8 +530,7 @@ fn with_room<T>(
     }
 }
 
-/// Unload every audio model and wait for the answer, so the next ask finds the memory free. Best effort: a failed unload
-/// leaves the next ask to fail with the server's own words.
+/// Unload every audio model and wait, so the next ask finds the memory free; best effort.
 fn unload_now(tree: &Option<Tree>) {
     let conf = crate::settings::from_environment()
         .and_then(|paths| crate::settings::read(&paths).ok())
@@ -587,8 +565,7 @@ pub fn placement_ask(
     diar_file_ask(tree, paths, source, model, &chunk, &joined_plan(&pieces))
 }
 
-/// ffmpeg's arguments for one file made of `pieces` of the input, in order: the input split once per piece,
-/// each piece trimmed to its seconds and restarted at zero, and the pieces concatenated with nothing between.
+/// ffmpeg's arguments for one file of `pieces` of the input, each trimmed, restarted at zero, and concatenated.
 fn joined_plan(pieces: &[(f64, f64)]) -> Vec<String> {
     let labels: String = (0..pieces.len()).map(|i| format!("[s{i}]")).collect();
     let mut graph = format!("[0:a]asplit={}{labels}", pieces.len());
@@ -607,7 +584,6 @@ fn joined_plan(pieces: &[(f64, f64)]) -> Vec<String> {
     ]
 }
 
-/// The diarization turns [`crate::transcribe::run`] wants: nothing in but this source's turns out.
 pub fn diar_window_ask<'a>(
     tree: &'a Option<Tree>,
     paths: &'a crate::settings::Paths,
@@ -624,8 +600,7 @@ pub fn diar_window_ask<'a>(
             &chunk,
             &crate::asr::cut_plan(from, to),
         )?;
-        // A window's answer is in that window's own seconds; the ladder's arithmetic is all on the
-        // recording's clock, so every turn is moved back before anyone looks at it.
+        // A window's turns are on its own clock; they move onto the recording's before anyone looks.
         Ok(turns
             .into_iter()
             .map(|turn| Turn {
@@ -637,8 +612,7 @@ pub fn diar_window_ask<'a>(
     }
 }
 
-/// One diarization request: `chunk` cut from this source's `voice16k.wav` with ffmpeg's `plan`, uploaded, and
-/// asked about. The turns are on the cut file's own clock; the caller says where that file sits.
+/// One diarization request: `chunk` cut with `plan`, uploaded, asked about; the turns are on the cut's own clock.
 fn diar_file_ask(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -648,8 +622,7 @@ fn diar_file_ask(
     plan: &[String],
 ) -> Result<Vec<Turn>, String> {
     let note = serde_json::json!({ "audio": chunk, "language": "" });
-    // The diarizer's windows live in `diar/`, not beside the ASR's chunks: `asr::run` clears `asr/`
-    // when it succeeds, so a window left in there would outlive every stage's cleanup.
+    // Windows live in `diar/`: `asr::run` clears `asr/` on success, so one left there would outlive every cleanup.
     let dir = match tree {
         Some(tree) => tree.diar_scratch(source),
         None => scratch_dir(),
@@ -681,8 +654,7 @@ fn diar_file_ask(
     diar_answer(&parse_json(&body)?)
 }
 
-/// A recording's quiet stretches (`separate_media::spans`), measured the first time they are asked and kept for the
-/// second asker; never measured when nothing asks.
+/// A recording's quiet stretches, measured on the first ask and kept for the second; never when nothing asks.
 pub struct QuietStretches {
     program: String,
     wav: std::path::PathBuf,
@@ -705,7 +677,6 @@ impl QuietStretches {
     }
 }
 
-/// The `asr` [`crate::transcribe::run`] wants: this source's `words.json` document out.
 #[allow(clippy::too_many_arguments)]
 pub fn transcribe_asr<'a, L>(
     tree: &'a Option<Tree>,
@@ -734,8 +705,7 @@ where
         for line in &outcome.logs {
             log(line);
         }
-        // §F1.4 S3's per-chunk progress ("recognising speech i/n") is recorded the same way and goes to
-        // the same sink: a run that cut four pieces has to say so four times, or the bar looks stuck.
+        // §F1.4 S3: every chunk's progress line reaches the sink, or the bar looks stuck.
         for line in &outcome.steps {
             log(line);
         }
@@ -763,14 +733,12 @@ pub struct ChunkStems {
     pub rests: Vec<ServerPath>,
 }
 
-/// Read one chunk's stems out of a tasks-run reply, however the model spelled them.
 pub fn chunk_stems(body: &Value) -> Result<ChunkStems, String> {
     let reply = answer(body);
     let mut voices: Vec<ServerPath> = Vec::new();
     let mut rests: Vec<ServerPath> = Vec::new();
     let mut voice_index: Option<usize> = None;
-    // An explicit failure is reported before anything is parsed: `answer` keeps the whole body for
-    // exactly this case, so the sentence the server wrote is what reaches the log.
+    // An explicit failure first, so the server's own sentence reaches the log.
     if reply.get("ok").and_then(Value::as_bool) == Some(false) {
         let why = reply
             .get("error")
@@ -850,7 +818,6 @@ pub fn chunk_stems(body: &Value) -> Result<ChunkStems, String> {
     })
 }
 
-/// One JSON value's server paths: a single string or an array of them, ignoring anything else.
 fn push_paths(value: &Value, into: &mut Vec<ServerPath>) {
     match value {
         Value::String(text) => {
@@ -867,8 +834,7 @@ fn push_paths(value: &Value, into: &mut Vec<ServerPath>) {
     }
 }
 
-/// Upload one file's bytes and read back the server path, through the same door as everything else:
-/// the timed row, §1's bearer rule, and the refusal that names the start-up flag.
+/// Upload one file and read back the server path through the same door: the timed row and §1's bearer rule.
 pub fn upload_bytes(
     tree: &Option<Tree>,
     paths: &crate::settings::Paths,
@@ -928,7 +894,6 @@ pub fn upload_bytes(
         .ok_or_else(|| format!("the upload named {path:?}, which is not a server path"))
 }
 
-/// The scratch folder this door's chunks and uploads live in, under the session when one is open.
 fn scratch_dir() -> std::path::PathBuf {
     std::env::current_dir().unwrap_or_default().join("scratch")
 }
@@ -994,8 +959,7 @@ fn cut_from(
     args.push("-y".to_string());
     args.push(out.to_string_lossy().into_owned());
     let shown: Vec<&str> = args.iter().map(String::as_str).collect();
-    // The tool is the one Settings names, exactly as `run_stages::dial_task` resolves ffprobe through
-    // `services::ffprobe_for`: an empty box means the plain name off PATH (§ "What it needs").
+    // The ffmpeg Settings names; an empty box means the plain name off PATH.
     let program = ffmpeg_program(paths);
     crate::subprocess::run(&program, &shown, |_| ())?;
     out.exists()
@@ -1003,8 +967,7 @@ fn cut_from(
         .ok_or_else(|| format!("{program} produced no chunk file at {}", out.display()))
 }
 
-/// Which ffmpeg this session cuts with: the configured path when the box holds one, the bare name
-/// otherwise. Read per request like every other settings value, so a re-typed box takes effect at once.
+/// The configured ffmpeg or the bare name, read per request so a re-typed box takes effect at once.
 pub fn ffmpeg_program(paths: &crate::settings::Paths) -> String {
     let configured = crate::settings::read(paths).unwrap_or_default().ffmpeg;
     let trimmed = configured.trim();
@@ -1036,21 +999,15 @@ pub fn transcribe_source(
             Vec::new()
         }
     };
-    // align's and the diarizer's own sentences are collected in their closures and appended to
-    // `Passage.logs` at the end, so they stay in their own order instead of being printed before they ran.
+    // align's and the diarizer's lines join `Passage.logs` at the end, so they keep the order they ran in.
     let align_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     let diar_lines: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
-    // §F1.4 S2/§F1.5 S2: the quiet stretches of THIS recording, measured once and handed to both
-    // chunking steps so one definition of "quiet" moves both the ASR's cuts and the aligner's windows. Measured
-    // only when one of them runs: a recording whose words are on disk asks neither (review Prepare #11; first
-    // rewrite: every recording was read through silencedetect on every ▶).
+    // §F1.4 S2/§F1.5 S2: one measure of quiet moves both the ASR's cuts and the aligner's windows, taken if one runs.
     let silences = QuietStretches::new(
         crate::separate_media::program(&conf.ffmpeg),
         tree.voice16k_wav(source),
     );
     let held = Some(tree.clone());
-    // Borrowed, not moved: the aligner's closure and the ASR's both need them, and `transcribe::run`
-    // calls the ASR first, so whichever were moved would leave the other holding nothing.
     let silences_ref = &silences;
     let held_ref = &held;
     let align = |doc: &crate::requests::WordsDoc| match aligners.first() {
@@ -1095,9 +1052,7 @@ pub fn transcribe_source(
     Ok(passage)
 }
 
-/// The lane a source's work is filed under: its file name without its extension (the glossary's rule, up to
-/// the LAST dot), so `lecture.split-voice.wav` and `lecture.split-novoice.mkv` keep folders of their own. A
-/// name whose only dot is first (`.hidden`) is a whole name. The one rule: every writer and reader asks here.
+/// The lane a source's work is filed under: its file name up to the LAST dot (`.hidden` is a whole name).
 pub fn source_lane(path: &str) -> String {
     let base = path.rsplit('/').next().unwrap_or(path);
     match base.rfind('.') {
@@ -1106,7 +1061,6 @@ pub fn source_lane(path: &str) -> String {
     }
 }
 
-/// The server path a task is asked about, from the file name the flow module chose.
 fn parse_json(body: &str) -> Result<Value, String> {
     serde_json::from_str(body).map_err(|_| {
         format!(
@@ -1116,7 +1070,6 @@ fn parse_json(body: &str) -> Result<Value, String> {
     })
 }
 
-/// Enough of a server's sentence to put in a log line.
 fn trim(body: &str) -> String {
     let flat = body.trim().replace('\n', " ");
     if flat.len() > 200 {

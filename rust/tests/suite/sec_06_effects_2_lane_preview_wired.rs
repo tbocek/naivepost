@@ -1,17 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview — the WIRED half: the Cut page's painted frame, its playing mask and
-// titles, the dashed debt tail and the lane's seat, reached through the doors the widgets fire.
-//
-// `cut_six_lane_preview.rs` and `lane_preview_surfaces.rs` pin §2's rules against the single function that
-// answers each one. This file proves the page actually calls them: the panel carries a painted surface that
-// describes the same cut, the playing half is titles plus a zoom's mask, only a stop borrows the scene's
-// camera, a scene-end sound earns the dashed tail on its bar, and the lane sits directly beneath the frame.
-// Nothing here re-asserts an alpha or a colour the logic tests already pin — every check reads the answer the
-// page's own door gives for a real cut.
-//
-// One application, one `connect_activate`, exactly one `Application::run` (`g_application_run` refuses a second
-// claimant), so every check lives inside that single activate and closes its window before the next is built.
-// cwd is pinned to our own temp root BEFORE the run because the presses resolve the project through
-// `startup::session_dir(current_dir())`. No sleeps: `settle()` pumps the glib context.
+// §06-effects §2, the wired half: the Cut page's painted frame, its playing mask and titles, the dashed debt
+// tail and the lane's seat, read through the doors the widgets fire. One `Application::run`, every check inside.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -39,19 +27,12 @@ static RAN_TAIL: AtomicBool = AtomicBool::new(false);
 static RAN_SEAT: AtomicBool = AtomicBool::new(false);
 static RAN_TICK: AtomicBool = AtomicBool::new(false);
 static RAN_PAIR: AtomicBool = AtomicBool::new(false);
-/// Why the activation stopped, if it did: a panic inside the single `app.run()` is not unwinding (GTK runs the
-/// activate on its own stack), so without this a broken check aborts the process and every entry test reports
-/// only "never ran". Carried into the first entry test's assert instead.
+/// Why the activation stopped, if it did: a panic inside `app.run()` does not unwind, so it is reported here.
 static STOP_REASON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
 
-// Each check is bounded only against a PANIC. A step cannot be put on a worker thread instead: the checks
-// drive GTK widgets, whose handles are not `Send`, and the page's own slots are thread-locals — so a hung
-// check is caught by the timeout on the test RUN, not by a thread this binary could legally join.
-// A panic inside GTK's activate is non-unwinding, which is an abort with no message worth reading, so `step!`
-// below catches it and records the reason instead.
-/// Run one check inside its budget and remember why it stopped, rather than letting a panic or a hang take the
-/// whole binary down with an unhelpful "never ran".
+/// Run one check and record why it stopped: a panic in GTK's activate aborts the process, and the widget handles
+/// are not `Send`, so a hang is left to the test run's timeout.
 macro_rules! step {
     ($which:expr, $body:expr) => {{
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body)).is_err() {
@@ -61,7 +42,6 @@ macro_rules! step {
     }};
 }
 
-/// The file's key for a kind — the record stores a string and §06#1 is what types it.
 fn name(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Zoom => "zoom",
@@ -118,12 +98,7 @@ fn caption(at: f64, words: &str) -> Fx {
     }
 }
 
-// The page's own answers for one frame, read the way the page's draw func reads them: `describe` /
-// `held_frame` / `live_of` take the window, and a window is not `Sync`, so a check keeps them inline.
-
-/// §2 (`Preview (paused)`): the panel carries a painted surface, and what that surface paints is
-/// `fx_lane::paused_scene`'s answer for the SAME cut the page holds — after a caption arrives through the
-/// caption form's own typed answers and the line moves through the page's line door.
+/// §2 "Preview (paused)": the panel paints `fx_lane::paused_scene`'s answer for the cut the page holds.
 fn the_frame_paints_the_paused_scene(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     tape();
@@ -132,7 +107,7 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
         "the preview panel carries a painted surface, not four CSS plates"
     );
 
-    // Land a caption the way the widget does: arm ❝ Text, drop a box, type (the answers land, F3.8 S5).
+    // Land a caption the way the widget does: arm ❝ Text, drop a box, type (F3.8 S5).
     ui::note_place(true);
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     click(&window, "effect-item-text");
@@ -145,9 +120,7 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
         .downcast::<gtk::TextView>()
         .expect("the words field");
     view.buffer().insert_at_cursor("one lecture");
-    // Ask for a 2 s fade-in through the form's OWN field, the way the stepper writes it: `fx_text::apply`
-    // defaults `trans` to 0.3 s, and a caption that finishes fading in 0.3 s after it starts has nothing
-    // mid-fade a whole second in — the alpha would be a flat 1.0 and the assert below could never hold.
+    // A 2 s fade-in through the form's own field: the 0.3 s default leaves nothing mid-fade a second in.
     if let Some(fade) = widget_in(&window, "text-field-fade-in") {
         if let Ok(entry) = fade.downcast::<gtk::Entry>() {
             entry.set_text("2.0");
@@ -158,19 +131,13 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
         cut_.fx.len() == 1 && (cut_.fx[0].trans - 2.0).abs() < 1e-9
     });
 
-    // Stand the line ONE second into a caption that fades in over two (t 12.0, trans 2.0), so its own alpha
-    // is halfway up. `paused_scene` is asked at the SAME seconds the painter reads off the page (13.0), or
-    // the two answers cannot agree — the line at 12.0 is the record's first second (alpha 0) and at 14.0 the
-    // fade is finished (alpha 1), so neither of those ever produced a mid-fade number to compare.
+    // The line one second into a 2 s fade-in (t 12.0) puts the alpha halfway; `paused_scene` is asked at 13.0 too.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 13.0 });
     let cut = ui::window_preview::newest_review_cut();
     let held = cut_preview_frame::held_frame(&cut, None);
     let fit = cut_preview_frame::fit_size_of(FIT.0, FIT.1);
     let frame = cut_preview_frame::describe(fit, &held);
     let seen = cut_preview_frame::observe(&frame, None);
-    // The line stands one second INTO a caption that fades in over two (t 12.0, trans 2.0), so its own alpha
-    // is halfway up. `paused_scene` is asked at the SAME seconds the painter reads off the page (13.0), or the
-    // two answers cannot agree -- asking it at 12.0 gives alpha 0 and at 14.0 gives 1.0, neither mid-fade.
     let expected = lane::paused_scene(&cut.fx, 13.0, None, false);
     assert_eq!(
         seen.held.dim_alpha, expected.dim_alpha,
@@ -204,8 +171,7 @@ fn the_frame_paints_the_paused_scene(app: &adw::Application) {
     app.quit();
 }
 
-/// §2 (`the held one full with a dashed violet outline`): the record in hand is the overlay painted at full
-/// alpha with the outline, and only while it is in hand.
+/// §2 "the held one full with a dashed violet outline", only while it is in hand.
 fn the_held_overlay_is_full_and_outlined(app: &adw::Application) {
     let mut seeded = Cut::default();
     seeded.fx.push(caption(10.0, "first"));
@@ -215,7 +181,7 @@ fn the_held_overlay_is_full_and_outlined(app: &adw::Application) {
     tape();
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 12.0 });
     let cut = ui::window_preview::newest_review_cut();
-    // Hold the SECOND caption — the index must be the record's own position in this cut, not the first match.
+    // Hold the second caption: the index is the record's own position, not the first match.
     ui::set_held_effect(Some(caption(20.0, "second")));
     let held = cut_preview_frame::held_frame(&cut, None);
     assert_eq!(
@@ -237,7 +203,6 @@ fn the_held_overlay_is_full_and_outlined(app: &adw::Application) {
         held.box_px.is_none(),
         "nothing is armed, so no box is under the hand"
     );
-    // Put it down the way the app does and the full-alpha answer goes with it.
     ui::press_fx_lane(&window);
     let after = cut_preview_frame::held_frame(&ui::window_preview::newest_review_cut(), None);
     assert_eq!(after.index, None, "the lane took the effect out of hand");
@@ -263,7 +228,6 @@ fn the_box_is_dashed_only_while_armed(app: &adw::Application) {
     );
     let seen = cut_preview_frame::observe(&cut_preview_frame::describe(FIT, &armed), None);
     assert!(seen.held.box_dashed, "an unfinished box is dashed (§2)");
-    // A second deliberate press disarms; the box is no longer anyone's to draw.
     click(&window, "effect-item-zoom");
     assert!(!ui::zoom_armed(), "the same entry again disarms");
     assert_eq!(
@@ -276,9 +240,7 @@ fn the_box_is_dashed_only_while_armed(app: &adw::Application) {
     settle();
 }
 
-/// §2 (`Playing: only the black mask over what the finished frame hides, plus titles; camera layer on the
-/// smoothed live clock`): the playing half is `playing_scene`'s titles, a zoom is the only mask, and the
-/// camera reads the smoothed clock rather than the line.
+/// §2 "Playing": titles from `playing_scene`, a zoom the only mask, the camera on the smoothed clock.
 fn the_playing_half_is_mask_plus_titles(app: &adw::Application) {
     let mut seeded = Cut::default();
     seeded.fx.push(fx(EffectKind::Text, 1.0, 4.0));
@@ -319,7 +281,6 @@ fn the_playing_half_is_mask_plus_titles(app: &adw::Application) {
         seen.titles.iter().all(|(_, _, alpha)| *alpha > 0.0),
         "each title keeps the alpha its fades give it"
     );
-    // The camera rides the smoothed clock while playing and the line while paused.
     assert!(lane::camera_clock_is_smoothed());
     assert_eq!(
         cut_preview_frame::camera_clock(true, Some(3.7), 3.0),
@@ -331,7 +292,6 @@ fn the_playing_half_is_mask_plus_titles(app: &adw::Application) {
         3.0,
         "paused: the line"
     );
-    // A settled camera hides nothing, so there is no mask to lay down.
     assert!(
         cut_preview_frame::playing_mask_px(&fx_zoom::SETTLED, FIT).is_empty(),
         "no zoom in place means nothing hidden and no bands painted"
@@ -350,8 +310,7 @@ fn the_playing_half_is_mask_plus_titles(app: &adw::Application) {
     settle();
 }
 
-/// §2 (`A stop's still: rendered from the scene's own camera, fitted on the footage's transform`): the still
-/// borrows the framing already standing there and never invents one.
+/// §2 "A stop's still": rendered from the scene's own camera, never an invented one.
 fn a_stops_still_borrows_the_scene_camera(app: &adw::Application) {
     let mut stop = fx(EffectKind::Speed, 5.0, 2.0);
     stop.rate = 0.0;
@@ -362,16 +321,12 @@ fn a_stops_still_borrows_the_scene_camera(app: &adw::Application) {
         z.cx = Some(0.3);
         z.cy = Some(0.6);
         z.hf = Some(0.4);
-        // The defaults (§F3.1 S3: `trans`/`tout` default to 1 s) make t 6.0 the GLIDE's halfway point, where
-        // `camera_at` mixes the box with the settled frame; that mix happened to land on the whole source here,
-        // so the stop's framing was indistinguishable from it. Fades off is a legitimate record — a hard cut to
-        // the new framing — and it is the one that actually holds the box on the stop's seconds.
+        // Fades off (a hard cut), so the box holds on the stop's seconds instead of mixing at the glide's halfway.
         z.trans = 0.0;
         z.tout = 0.0;
         z
     };
     let effects = vec![zoomed.clone(), stop.clone()];
-    // Inside the stop: the camera standing there, in the footage's fitted px.
     let inside = cut_preview_frame::stop_px(&effects, 6.0, FIT);
     assert_eq!(
         inside,
@@ -386,10 +341,7 @@ fn a_stops_still_borrows_the_scene_camera(app: &adw::Application) {
         Some(cut_preview_frame::camera_rect_px(&fx_zoom::SETTLED, FIT)),
         "and that framing is the zoom's, not the whole source"
     );
-    // A rate that is not 0 is not a still, so nothing borrows a camera and no box is asked for. It has to be
-    // asked of a list where the ZOOM is still there (`plain`): `stop_px` answers `None` both when no stop
-    // covers the second and when no camera is worth borrowing, and a list with no zoom at all would pass the
-    // first way for reasons that have nothing to do with the rate.
+    // A non-zero rate borrows nothing; asked of a list that still has the zoom, since `stop_px` is `None` without one.
     let mut not_a_stop = stop.clone();
     not_a_stop.rate = 1.0;
     let plain = vec![zoomed.clone(), not_a_stop];
@@ -397,8 +349,7 @@ fn a_stops_still_borrows_the_scene_camera(app: &adw::Application) {
         cut_preview_frame::stop_px(&plain, 6.0, FIT).is_none(),
         "rate 1 is not a still"
     );
-    // The stop is 5.0 – 7.0, so this asks at a second inside it (the old `1.0` read the first second of a
-    // different stop and passed for the wrong reason).
+    // The stop is 5.0–7.0, so the second asked is inside it.
     assert!(
         cut_preview_frame::stop_px(&[stop.clone()], 6.0, FIT).is_some(),
         "inside its seconds the still has a box"
@@ -417,23 +368,19 @@ fn window_close(_app: &adw::Application) {
     settle();
 }
 
-/// §2 (`Only "1× to the scene's end" draws the dashed debt tail`) through the page's own door
-/// (`cut_debt_tail::tail_open`, which asks `effect_details::read_head_open`): the bar gets the dashed class for
-/// a scene-end sound with a debt worth a line, and does not for an effect-end one, a debt too small, a card,
-/// or a clip on ground nothing filmed.
+/// §2 "Only '1× to the scene's end' draws the dashed debt tail", through `cut_debt_tail::tail_open`: not for an
+/// effect-end sound, a small debt, a card, or ground nothing filmed.
 fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
     let mut scene_snd = fx(EffectKind::Speed, 10.0, 5.0);
     scene_snd.snd = "scene".into();
-    // The rate has to be WRITTEN DOWN: `Fx::rate` defaults to 1.0 and a record that says nothing about speed
-    // still answers `rate_under` with 1×, which is what §2's "preview runs speed at one flat rate" means here.
+    // The rate is written down: an unset `Fx::rate` still answers 1×.
     scene_snd.rate = 1.0;
     let mut own_snd = scene_snd.clone();
     own_snd.snd = "own".into();
     let mut tiny = scene_snd.clone();
     tiny.dur = 2.05; // 2.0 s run by the line at 12.0: a rounding difference, not a debt
 
-    // The clip must outlive the record's last frame or the tail would point past the cut (`scene_runs_on`
-    // asks exactly that), so this footage stops at 60 rather than running the whole 0-120 tape.
+    // The footage stops at 60 so the clip outlives the record's last frame (`scene_runs_on`).
     let mut cut = Cut {
         segs: vec![Seg {
             s: 0.0,
@@ -503,7 +450,6 @@ fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
     );
     tape();
 
-    // And the page paints that answer on the bar: a real window, a real scene-end record, the refresh run.
     let mut seeded = Cut {
         segs: footage(),
         ..Default::default()
@@ -531,13 +477,11 @@ fn only_the_scene_end_sound_gets_a_tail(app: &adw::Application) {
     settle();
 }
 
-/// The page's own debt-tail door, named short so each case above reads as the assertion, not the plumbing.
 fn cut_preview_frame_tail(cut: &Cut, index: usize, t: f64, tape: &[Recording]) -> bool {
     naivepost::ui::cut_debt_tail::tail_open(cut, index, t, tape)
 }
 
-/// §2 (2026-11-20): nothing is packed under the preview panel any more — the strip of effect bars that stood there
-/// is gone, and every effect is on the band's effects lane.
+/// §2: nothing is packed under the preview panel; every effect is on the band's effects lane.
 fn the_lane_sits_under_the_panel(app: &adw::Application) {
     let window = cut_page(app, &Cut::default());
     tape();
@@ -550,14 +494,10 @@ fn the_lane_sits_under_the_panel(app: &adw::Application) {
     settle();
 }
 
-/// §2's playing half needs a live clock, not a one-off value handed to `observe`: the preview tick writes the
-/// playhead through `ui::set_playhead`, and what the painted surface reads at paint time is `live_of` — the
-/// same door `install_draw`'s draw func goes through. Proven against the page's own player, so a tick that
-/// never reached the surface would fail here.
+/// §2's playing half reads the live clock the preview tick writes (`live_of`), against the page's own player.
 fn the_playing_half_rides_the_pages_tick(app: &adw::Application) {
     let mut seeded = Cut::default();
-    // A hard-cut zoom (no glides) so the framing under the mask is the box and not a mid-glide mix, and one
-    // caption so the playing frame has a title as well as a mask.
+    // A hard-cut zoom, so the framing under the mask is the box, and one caption for a title.
     let mut zoom = fx(EffectKind::Zoom, 2.0, 8.0);
     zoom.cx = Some(0.3);
     zoom.cy = Some(0.6);
@@ -583,7 +523,6 @@ fn the_playing_half_rides_the_pages_tick(app: &adw::Application) {
         4.0,
         "paused reads the line"
     );
-    // ▶ through the page's own door, then a tick's worth of playhead through the door the tick uses.
     ui::set_preview_state(
         false,
         false,
@@ -612,7 +551,6 @@ fn the_playing_half_rides_the_pages_tick(app: &adw::Application) {
         4.0,
         "paused still reads the line"
     );
-    // The frame the draw func builds rides the same answers: playing, and its camera is the one at the clock.
     let held = cut_preview_frame::held_frame(&ui::window_preview::newest_review_cut(), None);
     let frame = cut_preview_frame::describe(FIT, &held);
     assert!(frame.playing, "the transport the page holds says playing");
@@ -662,9 +600,8 @@ fn the_playing_half_rides_the_pages_tick(app: &adw::Application) {
     settle();
 }
 
-/// §2's per-bar question, answered by the page and worn by the bar: the scene-end record keeps its dashed
-/// tail while the debt lasts, its effect-end neighbour never gets one, and the class comes OFF the same bar
-/// when the line runs the debt down — the add-and-remove rule, seen through the widget rather than the door.
+/// §2's tail on the bar widget: the scene-end record wears it while the debt lasts and loses it when the line
+/// runs the debt down; its effect-end neighbour never does.
 fn the_two_sounds_wear_different_tails(app: &adw::Application) {
     let mut scene_snd = fx(EffectKind::Speed, 10.0, 5.0);
     scene_snd.snd = "scene".into();
@@ -696,7 +633,6 @@ fn the_two_sounds_wear_different_tails(app: &adw::Application) {
         !tails.contains(&1),
         "the effect-end neighbour never does: its sound closes on the record's last frame (§2)"
     );
-    // Walk the line to the record's last frame: the debt is gone, so the tail has to go with it.
     ui::set_line_position(&window, naivepost::cut_line::LinePos { t: 15.0 });
     ui::refresh_effects_lane(&window);
     settle();
@@ -743,13 +679,10 @@ fn round(app: &adw::Application) {
         "the debt-tail check",
         only_the_scene_end_sound_gets_a_tail(app)
     );
-    // `app.run()` only returns when the application quits, and a window left open by a check that returned
-    // early would keep the activation alive forever. The quit belongs to the run, not to one check.
+    // `app.run()` returns only when the application quits; the quit belongs to the run, not to one check.
     app.quit();
 }
 
-/// The reason the activation stopped, if it stopped early: a check that panicked says so here rather than
-/// aborting the process and leaving every entry test reporting the same empty "never ran".
 fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
@@ -800,8 +733,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s16_the_lane_sits_directly_under_th
     assert!(RAN_SEAT.load(Ordering::SeqCst), "the seat check never ran");
 }
 
-/// §2 (`camera layer on the smoothed live clock`): the surface reads the clock the preview TICK writes, so the
-/// mask and the camera cannot freeze between ticks. `run_once` already ran every check in this binary.
+/// §2 "camera layer on the smoothed live clock": the surface reads the clock the preview tick writes.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s17_the_playing_half_rides_the_pages_tick() {
     run_once();
@@ -812,9 +744,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s17_the_playing_half_rides_the_page
     );
 }
 
-/// §2 (`Only "1× to the scene's end" draws the dashed debt tail`), through the bar widget the page drew: the
-/// scene-end record wears the class, its effect-end neighbour does not, and the class is removed when the
-/// debt is walked away.
+/// §2's debt tail through the bar widget the page drew.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s18_the_two_sounds_wear_different_tails() {
     run_once();
@@ -825,25 +755,18 @@ fn sec_06_effects_2_the_lane_and_the_preview_s18_the_two_sounds_wear_different_t
     );
 }
 
-/// One application, one run, for every check in this binary — but ONE entry test only, for the reason the
-/// sibling widget files give: `g_application_run` blocks until the app quits, and a second entry test driving
-/// the same `Once` would block on an activation that already ended. Each check closes its own window before the
-/// next is built, so a thread-local never reads a previous block's page.
+/// One run for every check and one entry test: `g_application_run` blocks until the app quits.
 fn run_once() {
     let root = std::env::temp_dir().join(format!("np-sec06-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        // A panic raised inside GTK's `connect_activate` is non-unwinding: without a hook the process aborts
-        // mid-activation, prints nothing the harness can report, and `cargo test` waits out its whole timeout
-        // on a binary that already died. The hook turns that into a message in `STOP_REASON`, which the entry
-        // test then names — a broken check reports itself instead of hanging the suite.
+        // A panic in `connect_activate` does not unwind; the hook puts it in `STOP_REASON` for the entry test.
         let reason = STOP_REASON.clone();
         std::panic::set_hook(Box::new(move |info| {
             let text = format!("panic: {info}");
-            // The default hook's stderr output is swallowed when libtest captures this binary's stdout, so the
-            // message goes to the log file as well: a check that dies says which line killed it.
+            // libtest captures stderr, so the message goes to the log file as well.
             if let Ok(mut f) = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)

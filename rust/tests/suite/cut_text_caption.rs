@@ -1,29 +1,20 @@
-//! F3.4 Text (caption) by hand — `spec/06-effects.md` F3.4, steps S1–S5.
-//!
-//! One rule per test, named after the step it belongs to. Every assertion is a string compared against the spec's
-//! wording or a number the spec gives; nothing here draws, and no test re-derives what another module already owns
-//! (the fades' `clampFades` arithmetic is [`crate::cut_speed`]'s, the camera layer's pause-and-draw rule is
-//! [`crate::fx_lane`]'s, §06#1's "no box means this default" is [`crate::fx_record`]'s).
+//! F3.4 Text (caption) by hand — 06-effects F3.4 S1–S5: strings against the spec's wording, numbers it gives;
+//! nothing here draws or re-derives what [`crate::cut_speed`], [`crate::fx_lane`] or [`crate::fx_record`] own.
 
 use naivepost::cut::Fx;
 use naivepost::fx_text::{self, BoxChoice, Form, LOWER_THIRD};
 use naivepost::fx_zoom;
 use naivepost::tools;
 
-/// The preview is a 640 × 360 window on a 1920 × 1080 finished frame throughout: the box's fractions are always of
-/// the FINISHED frame (§06#1), while the hand drags in PREVIEW pixels. Keeping the two sizes apart in every test is
-/// what stops an assertion passing for the wrong reason.
+/// The box's fractions are of the finished frame (§06#1) while the hand drags in preview pixels.
 const FRAME: (f64, f64) = (640.0, 360.0);
 
 fn lower_third_box() -> naivepost::fx_text::Box_ {
     LOWER_THIRD
 }
 
-/// A box 256 × 57.6 at (192, 252) — a fifth of the frame's width instead of the lower third's four fifths. The lower
-/// third cannot demonstrate a horizontal snap: [`fx_text::Box_::clamp`] holds it inside the picture, which leaves it
-/// only 0…128 px of legal x against its own 64, so any snap landing past 128 is slid back and what a test would then
-/// measure is the clamp, not the rule. At this width the legal range is 0…384 in x and 0…302.4 in y, which every
-/// snap below stays inside.
+/// A fifth of the frame wide: the lower third's clamp leaves only 0…128 px of legal x, so a snap past it would
+/// measure the clamp. Here the legal range is 0…384 in x and 0…302.4 in y.
 const NARROW: naivepost::fx_text::Box_ = naivepost::fx_text::Box_ {
     cx: 0.5,
     cy: 0.78,
@@ -31,41 +22,32 @@ const NARROW: naivepost::fx_text::Box_ = naivepost::fx_text::Box_ {
     hf: 0.16,
 };
 
-// --- S1: press ❝ Text -------------------------------------------------------------------------------------------
-
-/// S1: pressing it arms the gesture and says what the gesture is — this flow's own words, then the shared tail that
-/// names the start and the length. The tail is ⊕ Zoom's ([`fx_zoom::arm_tail`]), so the test asserts both halves and
-/// that neither has drifted from what §F3.4 quotes.
+/// S1: arming says this flow's own words, then ⊕ Zoom's shared tail ([`fx_zoom::arm_tail`]).
 #[test]
 fn f3_4_s1_pressing_text_arms_the_gesture() {
     assert_eq!(fx_text::arm(false), fx_text::Press::Armed);
-    // The quoted sentence, exactly — the em dash and the two spaces either side of it are in the spec's text.
+    // The em dash and the two spaces either side of it are in the spec's text.
     assert_eq!(
         fx_text::ARM_WORDS,
         "Drag the box the words go in \u{2014} anywhere on the picture, any shape. \
          A click puts one across the lower third. "
     );
-    // The tail is ⊕ Zoom's, so it is asserted through the function that owns it rather than re-typed here: with no
-    // marked stretch it offers 3 s from the red line, and names the stretch when there is one.
+    // With no marked stretch the tail offers 3 s from the red line, and names the stretch when there is one.
     assert_eq!(
         fx_text::arm_words(None),
         format!("{}{}", fx_text::ARM_WORDS, fx_zoom::arm_tail(None))
     );
     let marked = fx_text::arm_words(Some((12.0, 42.0)));
     assert!(marked.starts_with(fx_text::ARM_WORDS), "{marked}");
-    // §A.4 quotes the arm in full; the stretch it names is spelled with the app's own seconds-and-length words.
+    // §A.4 quotes the arm in full.
     assert!(marked.contains("00:12 \u{2013} 00:42, 30.0 s"), "{marked}");
 
-    // S1's other branch: the dropdown entry is a toggle, so a second press puts the arm down.
+    // The dropdown entry is a toggle, so a second press puts the arm down.
     assert_eq!(fx_text::arm(true), fx_text::Press::Disarmed);
 }
 
-// --- S2: drag or click ------------------------------------------------------------------------------------------
-
-/// S2 (`a click takes the lower third`): a press that did not travel gets the default box, and it is the box §06#1
-/// says a text with no box means — `{0.5, 0.78, 0.8, 0.16}` — written into the record so the file carries what was
-/// used. Length comes from the selection if there is one, else 3 s from the red line ([`fx_zoom::DEFAULT_SECONDS`],
-/// P.policy.effectDefaultSeconds), and both fades are 0.3 (P.policy.effectDefaultFades).
+/// S2: a press that did not travel gets §06#1's no-box default `{0.5, 0.78, 0.8, 0.16}`, written into the record;
+/// length from the selection, else 3 s (P.policy.effectDefaultSeconds), fades 0.3 (P.policy.effectDefaultFades).
 #[test]
 fn f3_4_s2_a_click_takes_the_lower_third() {
     let fx = fx_text::place(BoxChoice::Click, Some(12.0), None, FRAME).expect("a line is enough");
@@ -89,14 +71,12 @@ fn f3_4_s2_a_click_takes_the_lower_third() {
         (0.5, 0.78, 0.8, 0.16)
     );
 
-    // A marked stretch is the length instead of the default; the box is still the one §S2 called the default.
     let stretched =
         fx_text::place(BoxChoice::Click, Some(12.0), Some((30.0, 47.5)), FRAME).unwrap();
     assert_eq!((stretched.t, stretched.dur), (30.0, 17.5));
     assert_eq!(stretched.wf, Some(0.8));
 
-    // §06#1's no-box default and this box are the same box: `Fx::centre` answers {0.5, 0.78} for a text that stored
-    // nothing, which is where a caption from before the box existed still lands.
+    // `Fx::centre` answers {0.5, 0.78} for a text that stored nothing: a caption from before the box lands there.
     let bare = Fx {
         kind: "text".into(),
         ..Default::default()
@@ -104,12 +84,10 @@ fn f3_4_s2_a_click_takes_the_lower_third() {
     assert_eq!(bare.centre(), (LOWER_THIRD.cx, LOWER_THIRD.cy));
 }
 
-/// S2 (`Drag or click`): a drag keeps what the hand drew — preview pixels converted to fractions of the FINISHED
-/// frame, so the same box at 1920 × 1080 sits where it was drawn at 640 × 360. A drag narrower or shorter than the
-/// tiny-drag floor (§F's "tiny drag 12", shared with ⊕ Zoom) is a click after all, and takes the lower third.
+/// S2: preview pixels become fractions of the finished frame; under the tiny-drag floor (§F's 12) it is a click.
 #[test]
 fn f3_4_s2_a_drag_keeps_the_box_and_tiny_drag_is_a_click() {
-    // A box from (64, 240), 512 × 60 preview px on a 640 × 360 preview: centre (0.5, 0.75), size (0.8, 0.166…).
+    // From (64, 240), 512 × 60 on a 640 × 360 preview: centre (0.5, 0.75), size (0.8, 0.166…).
     let dragged = fx_text::place(
         BoxChoice::Dragged {
             x: 64.0,
@@ -126,7 +104,7 @@ fn f3_4_s2_a_drag_keeps_the_box_and_tiny_drag_is_a_click() {
     assert_eq!(dragged.cy.unwrap(), (240.0 + 30.0) / 360.0);
     assert_eq!(dragged.hf.unwrap(), 60.0 / 360.0);
 
-    // The same box measured on a 1920 × 1080 preview lands on the same fractions — the frame cancels out.
+    // On a 1920 × 1080 preview the frame cancels out.
     let bigger = fx_text::place(
         BoxChoice::Dragged {
             x: 192.0,
@@ -148,7 +126,6 @@ fn f3_4_s2_a_drag_keeps_the_box_and_tiny_drag_is_a_click() {
         (dragged.wf.unwrap(), dragged.hf.unwrap())
     );
 
-    // 11 px of travel is not a box; it is the press that did not move.
     let tiny = fx_text::place(
         BoxChoice::Dragged {
             x: 300.0,
@@ -164,17 +141,11 @@ fn f3_4_s2_a_drag_keeps_the_box_and_tiny_drag_is_a_click() {
     assert_eq!(tiny.wf.unwrap(), LOWER_THIRD.wf);
     assert_eq!(tiny.cy.unwrap(), LOWER_THIRD.cy);
 
-    // With neither a selection nor a red line there is no second to place it at: nothing is placed.
     assert_eq!(fx_text::place(BoxChoice::Click, None, None, FRAME), None);
 }
 
-// --- S3: the form -----------------------------------------------------------------------------------------------
-
-/// S3 (`Form "Text at m:ss"`): titled by the second it belongs to — `mm_ss` gives the minutes-and-seconds spelling
-/// every other readout in the app uses.
 #[test]
 fn f3_4_s3_the_form_is_titled_by_its_second() {
-    // `mm_ss` is the app's one spelling of a second, so the title is asserted through it rather than re-typed.
     assert_eq!(
         fx_text::form_title(75.0),
         format!("Text at {}", tools::mm_ss(75.0))
@@ -186,8 +157,7 @@ fn f3_4_s3_the_form_is_titled_by_its_second() {
     assert!(fx_text::form_title(75.0).ends_with(&tools::mm_ss(75.0)));
 }
 
-/// S3 (`the words (3-line box; Enter = new line), Length, Fade in, Fade out, Curve`): the fields and their order,
-/// plus the two help sentences §S3 quotes. The words come first because they are what the caption is.
+/// S3: the fields and their order, the words first as they are what the caption is, plus §S3's two help sentences.
 #[test]
 fn f3_4_s3_the_form_asks_for_the_words_first() {
     assert_eq!(
@@ -206,13 +176,11 @@ fn f3_4_s3_the_form_asks_for_the_words_first() {
         "what is written over the picture. The words are fitted to the box you drew \u{2014} a longer line comes out \
          smaller, and Enter starts a new line."
     );
-    // One sentence for both fades, because it says the same thing about each of them.
     assert_eq!(fx_text::FADES_HELP, "0 cuts them straight on|off");
 }
 
-/// S3 (`Empty words not placed ("type the words and they go on the picture — the form applies as you type it")`):
-/// nothing to place is refused with those words; a length under 0.3 s (the §6 forms' floor for text/svg) names its
-/// bound; and a valid form writes the box, the typed newlines and the curve.
+/// S3: empty words are refused with §S3's sentence, a length under 0.3 s names its bound, and a valid form writes
+/// the box, the typed newlines and the curve.
 #[test]
 fn f3_4_s3_empty_words_are_not_placed() {
     let base = Form {
@@ -241,7 +209,7 @@ fn f3_4_s3_empty_words_are_not_placed() {
         "type the words and they go on the picture \u{2014} the form applies as you type it"
     );
 
-    // length ≥ 0.3: the floor itself is taken, a hundredth under it is not.
+    // length ≥ 0.3
     assert!(fx_text::apply(&Form {
         dur: 0.3,
         ..base.clone()
@@ -261,7 +229,7 @@ fn f3_4_s3_empty_words_are_not_placed() {
     })
     .unwrap();
     assert_eq!(written.kind, "text");
-    // Typed newlines survive: §S4 breaks on them rather than re-deciding where the lines fall.
+    // §S4 breaks on typed newlines rather than re-deciding where the lines fall.
     assert_eq!(written.text, "one\ntwo");
     assert_eq!(
         (
@@ -272,7 +240,7 @@ fn f3_4_s3_empty_words_are_not_placed() {
         ),
         (0.5, 0.78, 0.8, 0.16)
     );
-    // Linear stays unwritten (§06#1: an empty ease is what makes a byte-identical re-save), Glide is named.
+    // Linear stays unwritten (§06#1: byte-identical re-save), Glide is named.
     assert_eq!(written.ease, fx_zoom::curve_stored("Glide"));
     assert_eq!(
         fx_text::apply(&Form {
@@ -285,9 +253,7 @@ fn f3_4_s3_empty_words_are_not_placed() {
     );
 }
 
-/// S3's fades go through §A.2's `clampFades` — the function zoom and speed already use, so an overrunning pair is
-/// shared out one way for every effect rather than three. Asserted here because it is this form that has to do that
-/// arithmetic on 0.3-second defaults: two of them over a 0.3 s band leave each other a seventh of the band.
+/// S3's fades go through §A.2's `clampFades`, the function zoom and speed use, on this form's 0.3 s defaults.
 #[test]
 fn f3_4_s3_two_overrunning_fades_are_shared_once() {
     let base = Form {
@@ -301,12 +267,10 @@ fn f3_4_s3_two_overrunning_fades_are_shared_once() {
     };
     let fx = fx_text::apply(&base).unwrap();
     assert!(fx.trans + fx.tout <= fx.dur);
-    // Equal asks share equally: 0.3 + 0.3 over a 0.3 s band leaves each half of it, which is what §A.2's `share`
-    // computes and what this form must not work out differently.
+    // Equal asks share equally (§A.2's `share`).
     assert_eq!((fx.trans, fx.tout), (0.15, 0.15));
 
-    // A one-sided overrun is the same rule with different numbers: the fade that asked for more keeps the larger
-    // share of the band, and neither goes negative. 3.0 + 0.5 over a 1 s band shares it in that same 6:1 ratio.
+    // 3.0 + 0.5 over a 1 s band shares it in that 6:1 ratio, and neither goes negative.
     let one_sided = fx_text::apply(&Form {
         dur: 1.0,
         trans: 3.0,
@@ -319,50 +283,41 @@ fn f3_4_s3_two_overrunning_fades_are_shared_once() {
     assert_eq!((one_sided.trans, one_sided.tout), (6.0 / 7.0, 1.0 / 7.0));
 }
 
-// --- S4: fitting -------------------------------------------------------------------------------------------------
-
-/// S4 (`the words are fitted to the box`: `≤ 12 lines of 0.58 em per character fit the box (min 7 pt)`, with
-/// `lines·size·1.25 ≤ boxH`): the largest size that fits, and what it takes to get there — a line too long wraps
-/// between words, one word too long for the width is hard-split, an explicit newline breaks, and past twelve lines
-/// the floor holds so the box overflows visibly instead of shrinking to nothing.
+/// S4: `≤ 12 lines of 0.58 em per character (min 7 pt)` with `lines·size·1.25 ≤ boxH`: wrap between words, hard-split
+/// a long word, break on newlines, and past twelve lines the floor holds so the box overflows visibly.
 #[test]
 fn f3_4_s4_the_words_are_fitted_to_the_box() {
-    // One short word in a wide box: height is the limit — one line of 1.25 sizes in a 60-unit box.
+    // One short word in a wide box: height is the limit, one line of 1.25 sizes in a 60-unit box.
     let (size, lines) = fx_text::fit("hi", 400.0, 60.0);
     assert_eq!(lines, vec!["hi".to_string()]);
     assert_eq!(size, 60.0 / fx_text::LINE_HEIGHT_EM);
 
-    // Widening the box buys nothing while one line still has to fit its height; doubling the height does.
     let (wider, _) = fx_text::fit("hi", 800.0, 60.0);
     assert_eq!(wider, size);
     let (taller, taller_lines) = fx_text::fit("hi", 400.0, 120.0);
     assert_eq!(taller, 120.0 / fx_text::LINE_HEIGHT_EM);
     assert_eq!(taller_lines.len(), 1);
 
-    // A longer line comes out smaller: same box, more characters per line than the width holds at that size.
     let (small, wrapped) = fx_text::fit("one two three four five six seven", 200.0, 60.0);
     assert!(small < size, "{small} vs {size}");
     assert!(wrapped.len() > 1, "{wrapped:?}");
-    // 0.58 em per character: at this size the width holds this many, and no line exceeds it.
     let per_line = (200.0 / (small * fx_text::CHAR_ADVANCE_EM)).floor() as usize;
     assert!(per_line >= 2);
     for line in &wrapped {
         assert!(line.chars().count() <= per_line, "{line} of {per_line}");
     }
 
-    // Explicit newlines break; a blank typed line survives as an empty line.
+    // A blank typed line survives as an empty line.
     let (own_size, own) = fx_text::fit("a\n\nb", 400.0, 200.0);
     assert!(own_size > 0.0);
     assert_eq!(own, vec!["a".to_string(), String::new(), "b".to_string()]);
 
-    // A word longer than the line is hard-split rather than left to run out of the box.
     let (_, split) = fx_text::fit("supercalifragilisticexpialidocious", 40.0, 200.0);
     assert!(split.len() > 1, "{split:?}");
     let longest = split.iter().map(|l| l.chars().count()).max().unwrap();
     let room = (40.0 / (fx_text::MIN_POINTS * fx_text::CHAR_ADVANCE_EM)).floor() as usize;
     assert!(longest <= room.max(1), "{split:?} against {room}");
 
-    // ≤ 12 lines, and then the floor: a paragraph in a small box stops shrinking at 7 pt and overflows.
     let paragraph = "word ".repeat(400);
     let (floored, many) = fx_text::fit(&paragraph, 200.0, 60.0);
     assert_eq!(floored, fx_text::MIN_POINTS);
@@ -371,39 +326,33 @@ fn f3_4_s4_the_words_are_fitted_to_the_box() {
     assert_eq!(fx_text::CHAR_ADVANCE_EM, 0.58);
     assert_eq!(fx_text::LINE_HEIGHT_EM, 1.25);
 
-    // Nothing to say: no size and no lines, so no drawer has to guard against a zero-sized draw.
+    // No size and no lines, so no drawer has to guard against a zero-sized draw.
     assert_eq!(fx_text::fit("   ", 400.0, 60.0), (0.0, Vec::new()));
 }
 
-/// S4 (`baselines from 0.95`, `block centred`): where the lines sit. The block is centred in the box and each
-/// baseline is 0.95 of a size under the top of its line; with one line taller than the box there is nothing to
-/// centre, so it starts at the top rather than being pulled above it.
+/// S4 (`baselines from 0.95`, `block centred`): a block taller than the box starts at the top, not above it.
 #[test]
 fn f3_4_s4_the_baselines_are_centred() {
     let y = 100.0;
     let (size, n) = (20.0, 2);
     let lines = fx_text::baselines(y, 100.0, size, n);
-    // block = 2 × 20 × 1.25 = 50 in a 100-high box → 25 of air above; first baseline 19 below that.
+    // block = 2 × 20 × 1.25 = 50 in a 100-high box: 25 of air above, first baseline 19 below that.
     assert_eq!(lines, vec![y + 44.0, y + 69.0]);
 
-    // Three lines fill exactly: no air left over, so the top stays put.
     let filled = fx_text::baselines(y, 75.0, size, 3);
     assert_eq!(filled[0], y + size * fx_text::ASCENT_EM);
     let step = filled[1] - filled[0];
     assert_eq!(step, size * fx_text::LINE_HEIGHT_EM);
 
-    // A block taller than the box is not centred off the top of it.
     let over = fx_text::baselines(y, 10.0, size, 4);
     assert_eq!(over[0], y + size * fx_text::ASCENT_EM);
     assert_eq!(fx_text::ASCENT_EM, 0.95);
 
-    // No lines: no baselines for the drawer to place.
     assert_eq!(fx_text::baselines(y, 100.0, size, 0), Vec::<f64>::new());
 }
 
-/// S4 (`a dark dilated edge (radius 0.08 em, alpha 0.85, 16 directions)`): the halo's three numbers, and the pair
-/// that keeps the preview and the video agreeing — the preview dilates by the radius, the render strokes at twice it
-/// because a stroke straddles its path. Never under a pixel, or small type loses the edge between samples.
+/// S4: the halo's three numbers; the render strokes at twice the preview's radius as a stroke straddles its path,
+/// and never under a pixel.
 #[test]
 fn f3_4_s4_the_edge_is_a_dark_dilation() {
     assert_eq!(fx_text::EDGE_RADIUS_EM, 0.08);
@@ -412,21 +361,14 @@ fn f3_4_s4_the_edge_is_a_dark_dilation() {
 
     assert_eq!(fx_text::edge_radius(50.0), 4.0);
     assert_eq!(fx_text::render_stroke_width(50.0), 8.0);
-    // A caption fitted to 7 pt still has an edge: it just stops scaling and takes the whole pixel.
     assert_eq!(fx_text::edge_radius(fx_text::MIN_POINTS), 1.0);
     assert_eq!(fx_text::render_stroke_width(fx_text::MIN_POINTS), 2.0);
 }
 
-// --- S5: moving and sizing on the preview --------------------------------------------------------------------------
-
-/// S5 (`On the preview a box moves — snapping within 10 px to the finished frame's left edge, centre, right edge
-/// (and top, middle, bottom); a moved box offers all three of its own lines`): a drag lands on a line inside the
-/// reach and stays where the hand left it outside it. The same three lines serve both axes, and which of the box's
-/// three arrives at them depends on how far the box was thrown — that is what "offers all three" buys.
+/// S5: a moved box snaps within 10 px to the frame's three lines on either axis, whichever of its own three is near.
 #[test]
 fn f3_4_s5_a_moved_box_snaps_to_the_frame_lines() {
     assert_eq!(fx_text::SNAP_PX, 10.0);
-    // The frame's own lines, and the box's three that a move is aimed with.
     assert_eq!(fx_text::frame_lines(640.0), [0.0, 320.0, 640.0]);
     assert_eq!(fx_text::move_lines(100.0, 200.0), [100.0, 200.0, 300.0]);
 
@@ -434,18 +376,13 @@ fn f3_4_s5_a_moved_box_snaps_to_the_frame_lines() {
     let (x, _y, _w, _h) = box_.to_px(FRAME.0, FRAME.1);
     assert_eq!(x, 64.0);
 
-    // Its LEFT edge is 7 px off the CENTRE line: of its three lines (327, 455, 583) only that one has a frame line in
-    // reach — 320 − 327 = −7, while 455 is 135 from the right edge and 583 is 263 from it. So the shift is −7 and the
-    // box lands with its left edge on 320, still 256 wide.
+    // Its left edge (327) is 7 px off the centre line, the only line in reach: lands with left on 320, 256 wide.
     let left_on_centre = fx_text::move_box(NARROW, (135.0, 0.0), FRAME);
     let (lx, _, lw, _) = left_on_centre.to_px(FRAME.0, FRAME.1);
     assert!((lx - 320.0).abs() < 1e-9, "{lx}");
     assert!((lw - 256.0).abs() < 1e-9, "{lw}");
 
-    // Its RIGHT edge is the one near a line here: at 380, 508 and 636 only 640 − 636 = +4 is in reach (380 sits 60 off
-    // the centre line, 508 is 132 short of the right edge), so the box slides to x=384 with its right edge on 640. The
-    // rule works off whichever of the box's own lines is close, not off where the hand let go — and a move never
-    // resizes, so it comes back 256 × 57.6 as it went in.
+    // Only its right edge (636) is in reach of 640: it slides to x=384, and a move never resizes.
     let right_on_frame = fx_text::move_box(NARROW, (188.0, 0.0), FRAME);
     let (rx, _, rw, rh) = right_on_frame.to_px(FRAME.0, FRAME.1);
     assert!((rx - 384.0).abs() < 1e-9, "{rx}");
@@ -453,27 +390,22 @@ fn f3_4_s5_a_moved_box_snaps_to_the_frame_lines() {
     assert!((rw - 256.0).abs() < 1e-9, "{rw}");
     assert!((rh - 57.6).abs() < 1e-9, "{rh}");
 
-    // Nothing of the box is near a line: at 292, 420 and 548 the nearest gaps are 28 (its left edge to the centre),
-    // 100 and 92 — none within 10 — so the hand's position stands unimproved at 292.
+    // At 292, 420 and 548 nothing is within 10, so the hand's 292 stands.
     let free = fx_text::move_box(NARROW, (100.0, 0.0), FRAME);
     assert!((free.to_px(FRAME.0, FRAME.1).0 - 292.0).abs() < 1e-9);
 
-    // Down the same rule runs: at 300, 328.8 and 357.6 only 360 − 357.6 = +2.4 is in reach (300 is 60 off the middle
-    // line, 328.8 is 31.2 off it), so its bottom edge lands on the frame's bottom at y=302.4.
+    // Down: only the bottom (357.6) is in reach of 360, landing at y=302.4.
     let low = fx_text::move_box(NARROW, (0.0, 48.0), FRAME);
     let (_, ly, _, lh) = low.to_px(FRAME.0, FRAME.1);
     assert!((ly - 302.4).abs() < 1e-9, "{ly}");
     assert!((ly + lh - FRAME.1).abs() < 1e-9, "{}", ly + lh);
 
-    // Thrown off the picture, its lines are at 652, 680.8 and 709.6 — no pair anywhere near in reach, so this is not
-    // the snap saving it but [`fx_text::Box_::clamp`]: the box is held on the frame rather than lost off it, bottom
-    // edge on 360 and still findable by the hand that put it there.
+    // Thrown off the picture, no line is in reach: [`fx_text::Box_::clamp`] holds the box on the frame.
     let off_screen = fx_text::move_box(NARROW, (0.0, 400.0), FRAME);
     let (_, oy, _, oh) = off_screen.to_px(FRAME.0, FRAME.1);
     assert!((oy + oh - FRAME.1).abs() < 1e-9, "{}", oy + oh);
 
-    // Snapping on its own: within reach it takes the nearest line, beyond the reach nothing is snapped. The bound is
-    // inclusive (`<=`), which 310 shows and 309 — one pixel further out — does not.
+    // The bound is inclusive (`<=`): 310 snaps, 309 does not.
     assert_eq!(
         fx_text::snap_to(324.0, &fx_text::frame_lines(640.0), fx_text::SNAP_PX),
         320.0

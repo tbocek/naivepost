@@ -1,9 +1,5 @@
-//! §08-produce#1-screen **7**: every box on the thumbnail is edited where it is seen, the title band included
-//! (the prototype's `textOverlay`): the pointer names what a press would do, a drag from a box's middle moves
-//! it and a drag on its border resizes it, the box follows the hand while the drag lasts, the title's ✎ rewords
-//! the line printed on the picture, and every edit is printed onto `thumbnail.png` at once, with no run. The
-//! first rewrite drew the dashed borders but every press on them drew a new box: nothing could be moved,
-//! resized or reworded, and the title had no ✎ at all.
+//! §08-produce#1-screen 7: every thumbnail box, the title band included, is moved, resized and reworded where it
+//! is seen, and each edit is printed onto `thumbnail.png` at once, with no run.
 
 use std::path::{Path, PathBuf};
 
@@ -79,8 +75,7 @@ fn sec_08_produce_1_screen_a_box_is_moved_resized_and_reworded_on_the_picture() 
         );
         let at = |fx: f64, fy: f64| (px + fx * pw, py + fy * ph);
 
-        // The pointer says what a press does: the move hand in the title's middle, the side arrows on the
-        // marked text's right border, nothing special clear of every box.
+        // The pointer names what a press does: move hand mid-title, side arrows on the right border, else nothing.
         let motion = plate
             .observe_controllers()
             .into_iter()
@@ -170,10 +165,10 @@ fn sec_08_produce_1_screen_a_box_is_moved_resized_and_reworded_on_the_picture() 
             "its height, place and words are as they were: {mark:?}"
         );
 
-        // Every edit is printed onto the thumbnail the export and the upload take, without a run.
+        // Printed onto the thumbnail the export and the upload take, without a run.
         common::wait_until("the words printed onto thumbnail.png", || printed.is_file());
 
-        // The title's ✎ rewords the line ON THE PICTURE; the video's title stays as it is.
+        // The title's ✎ rewords the line on the picture; the video's title stays as it is.
         let chip = common::widget_in(&window, "words-chip-title")
             .and_then(|w| w.downcast::<gtk::Button>().ok())
             .expect("the title wears a ✎");

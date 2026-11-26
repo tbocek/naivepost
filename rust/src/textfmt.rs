@@ -1,10 +1,9 @@
-//! The row-oriented text formats of spec/01-project-and-files.md §6: the transcripts,
-//! the merged timeline, the event log, the marks and the finished words.
+//! The row-oriented text formats of 01-project-and-files §6: transcripts, timeline, events, marks, final words.
 
 use std::fs;
 use std::path::Path;
 
-/// One line of `transcript.tsv` / `transcript.fixed.tsv`: `start`, `end`, speaker, text.
+/// `transcript.tsv` / `transcript.fixed.tsv`: `start`, `end`, speaker, text.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
     pub start: f64,
@@ -29,7 +28,6 @@ pub struct FrameEvent {
     pub text: String,
 }
 
-/// One mark of `retakes.tsv`: a stretch said twice.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Retake {
     /// The abandoned words.
@@ -42,7 +40,6 @@ pub struct Retake {
     pub whole: String,
 }
 
-/// `%.2f`, which is what every time in these files is written with.
 fn secs(v: f64) -> String {
     format!("{v:.2}")
 }
@@ -91,7 +88,6 @@ pub(crate) fn write_rows_or_none(path: &Path, text: &str) -> Result<(), String> 
     }
 }
 
-/// One row per line of a TSV, blank lines skipped.
 fn rows(text: &str) -> impl Iterator<Item = &str> {
     text.lines().filter(|line| !line.trim().is_empty())
 }
@@ -117,8 +113,7 @@ pub fn read_lines(path: &Path) -> Result<Vec<Line>, String> {
     let mut out = Vec::new();
     for row in rows(&text) {
         let fields: Vec<&str> = row.splitn(4, '\t').collect();
-        // splitn(4) keeps a tab inside the text with the text, which is why the count is
-        // tested as "at least" rather than equal.
+        // splitn(4) keeps a tab inside the text with the text, so the count is "at least".
         let [start, end, speaker, text] =
             <[&str; 4]>::try_from(fields.as_slice()).map_err(|_| {
                 format!(
@@ -178,7 +173,6 @@ pub fn read_session(path: &Path) -> Result<Vec<SessionLine>, String> {
 }
 
 impl SessionLine {
-    /// Is this row something that happened on screen rather than something said?
     pub fn is_event(&self) -> bool {
         self.who == "EVENT"
     }
@@ -217,8 +211,7 @@ pub fn read_events(path: &Path) -> Result<Vec<FrameEvent>, String> {
             None => start,
         };
         if is_same(text) {
-            // Nothing to extend before the first event: a file that opens on a frame
-            // where nothing changed has not yet said what it was the same as.
+            // Nothing to extend before the first event.
             if let Some(last) = out.last_mut() {
                 last.end = end;
             }
@@ -280,8 +273,7 @@ pub fn read_retakes(path: &Path) -> Result<Vec<Retake>, String> {
         match f.len() {
             3 => {}
             4 => mark.text = f[3].to_string(),
-            // A fifth column is where the removal ends; a file with four was written
-            // before the edges were placed, and removes the words alone.
+            // A fifth column is where the removal ends; with four (an older file) only the words go.
             _ => {
                 if let Ok(to) = f[3].parse::<f64>() {
                     if to > 0.0 {
@@ -317,7 +309,6 @@ pub fn cut_marker(gone: usize, whole: bool) -> String {
     }
 }
 
-/// The words of the finished video as written, with a marker at every join (§6).
 pub fn write_final(words: &[String], joins: &[usize]) -> String {
     let mut out = String::new();
     for (n, word) in words.iter().enumerate() {
@@ -357,7 +348,6 @@ pub fn read_final(text: &str) -> (Vec<String>, Vec<usize>) {
 fn marker_len(text: &str) -> Option<usize> {
     let after = text.strip_prefix('|')?;
     let rest = after.strip_prefix("cut")?;
-    // `|cut N|`: a space, a count, a closing pipe.
     if let Some(inner) = rest.strip_prefix(' ') {
         let end = inner.find('|')?;
         return inner[..end]
@@ -366,9 +356,7 @@ fn marker_len(text: &str) -> Option<usize> {
             .ok()
             .map(|_| "|cut ".len() + end + 1);
     }
-    // `|cut|`, and every further field glued to it without a space. A field runs from its
-    // opening pipe to the next one, spaces inside included — which is exactly why the words
-    // of the longer mark are not words.
+    // `|cut|`, then any field glued to it: a field runs pipe to pipe, spaces included.
     let mut end = "|cut|".len();
     let mut tail = rest.strip_prefix('|')?;
     while !tail.is_empty() && !tail.starts_with([' ', '\t', '\n']) {
@@ -391,7 +379,6 @@ fn cut_count(marker: &str) -> usize {
         .unwrap_or(0)
 }
 
-/// A time column: a number, or an error naming the file and the row.
 fn number(field: &str, path: &Path, row: &str) -> Result<f64, String> {
     field
         .parse::<f64>()

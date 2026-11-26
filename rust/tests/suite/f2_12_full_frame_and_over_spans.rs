@@ -1,13 +1,6 @@
-// F2.12 S5 (2026-11-19, second rewrite) — the rules under the user's four asks ("only the box around the text, not the
-// whole violet; the borders able to resize; the box able to go over sections; the violet part has a green marking,
-// but this is not a section"):
-//
-// - an opaque still is a full-frame ▨ Image effect (`fill`: black around it), so it cuts no scene; an older cut that
-//   holds one as a scene laid OVER the footage is read that way, its footage given back and joined up again — the
-//   user's own cut.json neighbourhood is the case;
-// - the `fill` key is written only when set, so older files load and save unchanged;
-// - an insert that stays a scene laid over (a video, a card) is ONE span however many scenes it covers, and resizing
-//   it gives the footage it uncovers back instead of dropping it (the user's 45 s, lost to the clip trim).
+// F2.12 S5: an opaque still is a full-frame ▨ Image effect (`fill`, written only when set) and cuts no scene, and an
+// older cut holding one as a scene laid OVER is read that way. An insert laid over is one span however many scenes it
+// covers, and resizing it gives the footage it uncovers back.
 use naivepost::cut::{self, Cut, Fx, Seg};
 use naivepost::cut_insert as ins;
 use naivepost::cut_over_span as span;
@@ -49,7 +42,6 @@ fn footage_only(cut: &Cut) -> Vec<(f64, f64, i32)> {
         .collect()
 }
 
-/// A project tree of our own holding `text` as its cut.json, read back through the loader every page uses.
 fn loaded(tag: &str, text: &str) -> (Cut, Option<String>, naivepost::layout::Tree) {
     let dir = std::env::temp_dir().join(format!(
         "np-full-frame-{tag}-{}.naivepost",
@@ -102,9 +94,8 @@ fn the_fill_flag_is_written_only_when_set() {
     assert!(filled.place.starts_with("overlay=0:0:"), "{}", filled.place);
 }
 
-/// The user's cut.json around 13:31–14:44 (2026-11-19, read from their project, not written): a screenshot laid OVER
-/// the footage as a scene, the footage around it already lost. Read now, it is a full-frame image over the same
-/// seconds and camera 1's footage is back under it; nothing else moves.
+/// An older cut.json with a screenshot laid OVER as a scene reads as a full-frame image over the same seconds, camera
+/// 1's footage back under it; nothing else moves.
 #[test]
 fn the_users_still_scene_reads_as_a_full_frame_image_over_its_own_seconds() {
     let shot = "/mnt/rec/Screenshot From 2026-11-19 20-41-21.png";
@@ -159,17 +150,14 @@ fn the_users_still_scene_reads_as_a_full_frame_image_over_its_own_seconds() {
              spans scenes on the effects lane"
         )
     );
-    // Saved, it reads back as it is, with nothing left to convert.
     cut::save(&cut, &tree).expect("saved");
     let (again, note) = cut::load_noted(&tree).expect("read again");
     assert_eq!((again, note), (cut.clone(), None));
-    // `load` (every other reader: Narrate, Produce) sees the same cut.
     assert_eq!(cut::load(&tree).unwrap(), cut);
 }
 
-/// Where the still's scene touched footage of its camera, the footage joins up: no section boundary is left where it
-/// began or ended. Pieces of one still across a scene boundary are ONE effect; a silenced still keeps the camera
-/// silent; a spliced still and a video laid over are left alone.
+/// Where the still's scene touched footage of its camera, the footage joins up; pieces across a scene boundary are one
+/// effect; a silenced still keeps the camera silent; a spliced still and a video laid over are left alone.
 #[test]
 fn a_converted_still_leaves_no_section_boundary_behind() {
     let mut touching = Cut {
@@ -246,8 +234,7 @@ fn a_converted_still_leaves_no_section_boundary_behind() {
     assert_eq!(frame::converted_note(&[]), None);
 }
 
-/// One insert laid over two scenes and a gap is ONE span; dragging its edges lays it over the new seconds and gives
-/// back the footage it uncovers — the cut keeps exactly as many seconds as before, every time.
+/// One insert over two scenes and a gap is one span; dragging its edges keeps the cut's seconds the same every time.
 #[test]
 fn an_over_insert_is_one_span_and_a_resize_gives_its_footage_back() {
     let base = Cut {
@@ -295,7 +282,6 @@ fn an_over_insert_is_one_span_and_a_resize_gives_its_footage_back() {
     );
     assert_eq!(cut, held);
 
-    // And out again: the insert taken out whole gives every second back.
     let last = span::spans(&cut.segs)[0].clone();
     let whole = last.placement(&cut.segs);
     ins::take_placement(&mut cut, &whole).expect("taken out");
@@ -314,8 +300,7 @@ fn an_over_insert_is_one_span_and_a_resize_gives_its_footage_back() {
     assert!(!span::resizable(&heard.segs, &sound));
 }
 
-/// A still written by the one path rule (`project:…`, inside the project) is named by its file once it is an image,
-/// as the ▨ Image chooser names one: the render and the preview open `src` as it stands.
+/// A still under `project:…` is named by its file once it is an image, as the ▨ Image chooser names one.
 #[test]
 fn a_converted_still_inside_the_project_is_named_by_its_file() {
     let (cut, note, tree) = loaded(

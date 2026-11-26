@@ -1,22 +1,17 @@
-//! F5.4 §S4/S5 — what the render WRITES for the subtitles, kept out of `produce_exec` so that
-//! module stays about the order of subprocesses. Three decisions live here and nowhere else:
+//! F5.4 §S4/S5: what the render writes for the subtitles, kept out of `produce_exec`.
 
 use std::path::Path;
 
 use crate::produce_subtitles as subs;
 use crate::project::{Produce, Subtitles};
 
-/// Where each cue in the sheet came from, counted per clip by [`count_cue_source`] and read back by
-/// §S4's sentence.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CueCounts {
     pub from_lines: usize,
     pub from_speech: usize,
 }
 
-/// S1's count, one clip at a time: `build` answers narration lines ONE per line it was given (a line with
-/// no entry to read is dropped there), so exactly-one-cue-per-line is what a clip that had lines looks
-/// like — and anything else the clip put on the sheet came from its own speech.
+/// S1: `build` answers one cue per narration line, so anything more a clip put on the sheet is its own speech.
 pub fn count_cue_source(counts: &mut CueCounts, cues: &[subs::Cue], lines: usize) {
     if cues.is_empty() {
         return;
@@ -28,7 +23,6 @@ pub fn count_cue_source(counts: &mut CueCounts, cues: &[subs::Cue], lines: usize
     }
 }
 
-/// §S4's own sentence: what the sheet holds, in the counts §F5.4's tree draws from.
 pub fn cue_count_log(cues: usize, counts: &CueCounts) -> String {
     format!(
         ">>> subtitles: {cues} cues from {} spoken line(s) and {} clip(s) of their own speech.",
@@ -36,8 +30,7 @@ pub fn cue_count_log(cues: usize, counts: &CueCounts) -> String {
     )
 }
 
-/// The rule, one place: burn-in is a choice about the PICTURE, and only one of §1's three answers
-/// makes it.
+/// Burn-in is a choice about the picture; only one of §1's three answers makes it.
 pub fn burns(settings: &Produce) -> bool {
     settings.subtitles == Subtitles::BurnedIn
 }
@@ -46,8 +39,7 @@ pub fn burn_file_name(index: usize, settings: &Produce) -> Option<String> {
     burns(settings).then(|| format!("c{index:03}.srt"))
 }
 
-/// The burned sheets a run writes, one entry per clip in plan order: the path and the text of a clip with cues, `None`
-/// for one without (it burns nothing). Written by the walk after the scratch folder is cleared.
+/// One per clip in plan order, `None` for a clip without cues; written after the scratch folder is cleared.
 pub fn planned_burns(
     per_clip: &[Vec<subs::Cue>],
     settings: &Produce,
@@ -63,9 +55,7 @@ pub fn planned_burns(
         .collect()
 }
 
-/// A path as ffmpeg's `subtitles=` filter reads it from inside a filter graph: the option level's `\`, `:`, `'` and
-/// `,` escaped, then the whole wrapped in the graph level's single quotes (a quote in the path closed and reopened), so
-/// a project folder with spaces, colons or quotes in its name still names its sheet.
+/// For a `subtitles=` filter in a graph: option-level escapes, then graph-level quotes, so any folder name works.
 pub fn filter_path(path: &Path) -> String {
     let mut option = String::new();
     for c in path.display().to_string().chars() {
@@ -77,12 +67,7 @@ pub fn filter_path(path: &Path) -> String {
     format!("'{}'", option.replace('\'', "'\\''"))
 }
 
-/// §S4 (`stale sidecars beside the video deleted by exact name`): delete every file this run could
-/// leave behind from an earlier one, before anything of this run is written.
-/// §S4: the sidecars of a known language this run does not carry (`final.<code>.srt` / `.vtt` beside the video,
-/// `<code>` among `known` and not among `ticked`) go, as ▶ on the languages alone takes them out; the session's own
-/// `final.srt` is never one, and a sheet no known language names is left alone. First rewrite: a full render left an
-/// unticked language's sheets standing beside a video that no longer had it, and the page listed its track.
+/// §S4: a known language's sidecars this run does not carry go; `final.srt` and unknown sheets stay.
 pub fn clear_unticked_sidecars(video: &Path, known: &[String], ticked: &[String]) -> usize {
     let Some(dir) = video.parent() else {
         return 0;
@@ -102,18 +87,14 @@ pub fn clear_unticked_sidecars(video: &Path, known: &[String], ticked: &[String]
     gone
 }
 
+/// §S4: everything an earlier run could leave behind, deleted by exact name before this run writes.
 pub fn clear_stale_sidecars(video: &Path, keep: &Path, stems: &[String]) -> usize {
-    // The folder beside the finished video is the one §3's sidecars live in.
     let produce_dir = video.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut gone = 0;
-    // One call per track stem this run owns: `final` for the session's language, `final.de` for a translated
-    // one. §3's lister answers both files of each.
     for stem in stems.iter() {
-        // `final` answers `final.srt`/`final.vtt`; a translated stem answers its own pair. §3's
-        // lister is called with no languages, because the STEMS already carry the language.
+        // The stems already carry the language, so the lister gets none.
         for name in crate::produce_render::stale_sidecars(stem, &[]) {
             let victim = produce_dir.join(&name);
-            // The scratch sheet is this run's own output and gets rewritten after this.
             if victim != keep && victim.is_file() {
                 let _ = std::fs::remove_file(&victim);
                 gone += 1;

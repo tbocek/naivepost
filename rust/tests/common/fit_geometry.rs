@@ -1,35 +1,16 @@
-//! The geometry one screen of §03–§09 owes the user: every control of a laid-out page **inside** the
-//! window, with nothing hidden and nothing clipped.
-//!
-//! §03's rule is written at the size §01#1 sets — "every control of the page that is up is ON SCREEN
-//! at 1280×900: the page area does not scroll as a whole (a column that does not fit scrolls **inside
-//! itself**)". §05#4 says the same of the Cut page's three columns, and each page repeats it in its
-//! own §1. This is the one place that wording is turned into a measurement, so every page's test states
-//! the rule once and calls here rather than re-deriving it: one page that stops fitting fails the same
-//! way and says which named widget is off the bottom.
-//!
-//! Test-only on purpose: measuring a widget tree is not app behaviour, so none of this is reachable from
-//! `src/`.
-//!
-//! The page and the bottom band are the two halves of the shell's divider, and the band is what makes
-//! this tight: with the log closed the band is the run bar and the log's header line; at the minimum
-//! 900-px height that leaves the page a little over 340 px. A column that spills is not a bug to fix
-//! by growing the window — at 1280×900 the window is the size §01 says to open it at, so the columns
-//! have to fit inside what is left.
+//! §03 §1, §05#4: every named control of a laid-out page sits inside the 1280×900 window; a column that does not
+//! fit scrolls inside itself. With the log closed, the band leaves the page a little over 340 px.
 
 use gtk4 as gtk;
 use gtk4::prelude::*;
 
-/// The size §01#1 says the app opens at, and the minimum it never goes below — the same pair
-/// `sec_03_shell_1_the_window.rs` measures, and the size a snapshot lays out at.
+/// The size §01#1 opens the app at, and its minimum.
 pub const WINDOW_SIZE: (i32, i32) = (1280, 900);
 
-/// How far past a boundary counts as clipped. A row's last line of text can overrun the box that holds
-/// it by a pixel or two depending on the font; a whole control off screen is far past this.
+/// How far past a boundary counts as clipped: a text line can overrun its box by a pixel or two.
 pub const SLACK_PX: f64 = 4.0;
 
-/// Show a window at the size §01 opens it at and wait until GTK has laid it out there. A window that was
-/// never mapped has the geometry of an empty box, and every measurement below would be vacuous.
+/// Shows `window` at [`WINDOW_SIZE`] and waits for its layout: an unmapped window measures as an empty box.
 pub fn show_and_lay_out(window: &adw::ApplicationWindow) {
     window.set_default_size(WINDOW_SIZE.0, WINDOW_SIZE.1);
     window.present();
@@ -42,9 +23,7 @@ pub fn show_and_lay_out(window: &adw::ApplicationWindow) {
     );
 }
 
-/// Every widget inside `root` that has a name. `widget_name` does not inherit, so this walks the whole
-/// subtree; the tests find one widget by name through `ui::find_source_widget`, and these checks need
-/// every name on a page.
+/// Every named widget under `root`; `widget_name` does not inherit, so the whole subtree is walked.
 pub fn named_inside(root: &gtk4::Widget) -> Vec<(String, gtk4::Widget)> {
     let mut out = Vec::new();
     walk(root, &mut out);
@@ -97,8 +76,7 @@ fn walk(widget: &gtk4::Widget, out: &mut Vec<(String, gtk4::Widget)>) {
     }
 }
 
-/// A widget's box in window coordinates: what is actually on screen, read through `compute_bounds` so a
-/// widget inside a scroller reports where it sits and not where its scrolled content starts.
+/// The on-screen box in window coordinates (`compute_bounds`, so scrolled content reports where it sits).
 pub fn window_box(widget: &gtk4::Widget) -> (f64, f64, f64, f64) {
     widget
         .compute_bounds(&widget.clone().upcast::<gtk4::Widget>())
@@ -120,8 +98,7 @@ pub fn window_box(widget: &gtk4::Widget) -> (f64, f64, f64, f64) {
         )
 }
 
-/// The page `page_name` ("Prepare", "Cut", …): the widget the tab shows. Every page is a `gtk::Box`
-/// added to the shell's ViewStack by name, so this is the box whose children §1's geometry rules talk about.
+/// The box the tab `page_name` ("Prepare", "Cut", …) shows.
 pub fn page_of(window: &adw::ApplicationWindow, page_name: &str) -> gtk4::Widget {
     let stack = find_stack(window.upcast_ref())
         .and_then(|w| w.downcast::<adw::ViewStack>().ok())
@@ -129,9 +106,7 @@ pub fn page_of(window: &adw::ApplicationWindow, page_name: &str) -> gtk4::Widget
     let page = stack
         .child_by_name(page_name)
         .unwrap_or_else(|| panic!("no page named {page_name}"));
-    // The window may be showing another tab: a tab's contents are only laid out while it is the visible
-    // one (that is what `per_tab_stack` buys the shell — each page measured on its own), so a check of
-    // page X has to put the window on page X first.
+    // Only the visible tab is laid out, so page X has to be shown before it is measured.
     if stack.visible_child().as_ref() != Some(page.upcast_ref()) {
         stack.set_visible_child_name(page_name);
         super::wait_for_stable_layout(window);
@@ -139,8 +114,7 @@ pub fn page_of(window: &adw::ApplicationWindow, page_name: &str) -> gtk4::Widget
     page
 }
 
-/// Every direct child of any container, found the only way that works for all of them: the
-/// `gtk_widget_first_child`/`next_sibling` pair, which GTK fills in whatever the container's own kind.
+/// Via `first_child`/`next_sibling`, which works whatever the container's kind.
 fn widget_children(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
     let mut out = Vec::new();
     let mut cursor = gtk4::Widget::first_child(widget);
@@ -151,8 +125,6 @@ fn widget_children(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
     out
 }
 
-/// Depth-first search for the ViewStack: the pages are the stack's children, and the stack is buried
-/// under the header/toolbar/content boxes, so the walk has to know every container the shell builds with.
 fn find_stack(root: &gtk4::Widget) -> Option<gtk4::Widget> {
     if root.downcast_ref::<adw::ViewStack>().is_some() {
         return Some(root.clone());
@@ -188,8 +160,7 @@ fn find_stack(root: &gtk4::Widget) -> Option<gtk4::Widget> {
         .into_iter()
         .flatten()
         .collect();
-        // Buttons and labels on a header bar (New/Open/Save, the tab row) live in its own internal
-        // box, which GTK exposes as the bar's descendants: walk them generically.
+        // A header bar's buttons live in its internal box, exposed as the bar's descendants.
         kids.extend(widget_children(root));
         kids
     };
@@ -201,8 +172,6 @@ fn find_stack(root: &gtk4::Widget) -> Option<gtk4::Widget> {
     None
 }
 
-/// Fail if any named widget of `page` sits outside the window. `page_label` names the page in the
-/// message; the failure names the control.
 pub fn assert_all_inside(page_label: &str, window: &adw::ApplicationWindow, page: &gtk4::Widget) {
     let (_, _, win_w, win_h) = window_box(window.upcast_ref());
     assert!(
@@ -213,9 +182,7 @@ pub fn assert_all_inside(page_label: &str, window: &adw::ApplicationWindow, page
     for (name, widget) in named_inside(page) {
         let (x, y, w, h) = window_box(&widget);
         if w <= 0.0 || h <= 0.0 {
-            // Not drawn at all: §1's "nothing hidden" is about controls the page is showing. A widget
-            // the page deliberately keeps off (a second toolbar row, §06#1) reports 0×0 and is that
-            // page's own rule, checked where that rule is written.
+            // Not drawn (0×0): a widget the page keeps off on purpose is that page's own rule.
             continue;
         }
         if x + SLACK_PX < 0.0
@@ -240,8 +207,7 @@ pub fn assert_all_inside(page_label: &str, window: &adw::ApplicationWindow, page
     );
 }
 
-/// True when some `ScrolledWindow` above `widget` in the tree would scroll it: that is the box §1's
-/// "scrolls inside itself" refers to, and the only reason content past the window's bottom is not lost.
+/// True when some `ScrolledWindow` above `widget` would scroll it (§1's "scrolls inside itself").
 pub fn under_a_scroller(widget: &gtk4::Widget) -> bool {
     widget
         .ancestor(gtk4::ScrolledWindow::static_type())

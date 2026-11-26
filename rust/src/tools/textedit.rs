@@ -9,11 +9,7 @@ pub const SEAM_REACH_WORDS: usize = 140;
 /// Most words one join may remove. P.machine.seamMaxWords
 pub const SEAM_MAX_WORDS: usize = 40;
 
-/// How much of a removal from BEFORE past [`SEAM_MAX_WORDS`] the take after the join must say again, in order: its
-/// content words (three letters or more) found in AFTER's opening as a common subsequence. A first take abandoned whole
-/// is often longer than 40 words, and it is the one place a long removal is right. Measured 2026-11-22 over every join
-/// of the lecture projects: the eight answers the 40-word ceiling refused were restarts said again at 0.58 to 0.75
-/// (one at 0.31), the 164 joins kept whole scored at most 0.48 (99th percentile 0.38). P.machine.seamSaidAgain
+/// Share of a long BEFORE removal AFTER's opening must say again to pass the 40-word ceiling. P.machine.seamSaidAgain
 pub const SEAM_SAID_AGAIN: f64 = 0.55;
 
 /// Most of the words shown that one join may remove. P.machine.seamCeil
@@ -24,25 +20,19 @@ pub const JOIN_REACH_WORDS: usize = 3;
 /// How far back before a cut a restart is looked for, in kept words. P.eng.restartReachWords
 pub const RESTART_REACH_WORDS: usize = 60;
 
-/// Fewest words in a row the take after a cut must open with, said already before it, to count as a restart.
-/// P.eng.restartMinWords. Over the 22 lecture projects even 3 found only the one real restart; 5 keeps the margin.
+/// Fewest words in a row the take after a cut must open with, said already before it. P.eng.restartMinWords
 pub const RESTART_MIN_WORDS: usize = 5;
 
-/// Which side of the join a stretch is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
-    /// The end of the first take.
     Before,
-    /// The start of the second.
     After,
 }
 
-/// One join and what has been taken from it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Join {
     before: Vec<String>,
     after: Vec<String>,
-    /// Words dropped so far, by side — in order, because "which words" is answered from these.
     dropped: Vec<(Side, usize)>,
 }
 
@@ -65,15 +55,12 @@ impl Join {
         }
     }
 
-    /// How many words were shown on this side: the denominator of [`SEAM_CEIL`].
     pub fn shown_count(&self, side: Side) -> usize {
         self.shown(side).len()
     }
 
     pub fn drop_words(&mut self, side: Side, count: usize) -> String {
-        // "The stretch does not touch the join" is what a count of zero says: no words at all are a
-        // stretch away from the seam rather than at it. Refused, because a model that meant
-        // keep_join should say so and get the whole answer for it.
+        // Zero words is a stretch away from the seam: refused, since a model meaning keep_join should say so.
         if count == 0 {
             return crate::tools::error(
                 "no words were named -- an empty stretch is not at the join; send keep_join \
@@ -87,19 +74,13 @@ impl Join {
                 name(side)
             ));
         }
-        // Both ceilings are checked against what has already gone, not just this call: two drops of
-        // 30 words each are 60 words, and a per-call check would let that through.
+        // Ceilings count what already went too: two 30-word drops are 60 words.
         let already = self.dropped_count(side);
-        // Both ceilings count words that were said: an entry the fixed transcript left empty (a word
-        // heard and then written out of the text) is not a word on either side (09-dao, a 34-word
-        // first take with 12 empty entries after it counted 46 and was refused).
+        // Only words that were said count: an entry the fixed transcript left empty is not a word.
         let asked = already + count;
-        // Asked past the end of the side (across calls) still counts every one asked for.
         let total =
             spoken(&self.get_words(side, asked)) + asked.saturating_sub(self.all(side).len());
-        // A removal from BEFORE that AFTER says again is a take abandoned whole: the ceiling is for removals that are
-        // not (first rewrite: a 49-word first take on 10-api, said again from its first words, was refused, and both
-        // takes stayed in the cut).
+        // A BEFORE removal that AFTER says again is a take abandoned whole: the ceiling is for removals that are not.
         let said_again = side == Side::Before
             && said_again_share(&self.get_words(side, asked), &self.after) >= SEAM_SAID_AGAIN;
         if total > SEAM_MAX_WORDS && !said_again {
@@ -123,20 +104,17 @@ impl Join {
         crate::tools::ok(&json!({
             "side": name(side),
             "count": total,
-            // The exact words, in the order they were spoken: a model that sees them cannot have
-            // dropped something it did not mean to.
+            // The exact words in spoken order, so the model sees it dropped only what it meant.
             "words": going,
             "across_the_join": self.sentence(),
         }))
     }
 
-    /// `keep_join` — nothing removed here, and a whole answer: the pass is over.
     pub fn keep_join(&mut self) -> String {
         self.dropped.clear();
         crate::tools::ok(&json!({"kept": true, "removed": 0}))
     }
 
-    /// `get_words(side, count)` — more words than the brief's [`SEAM_REACH_WORDS`] on either side.
     pub fn get_words(&self, side: Side, count: usize) -> Vec<String> {
         let words = self.all(side);
         let kept = count.min(words.len());
@@ -146,7 +124,6 @@ impl Join {
         }
     }
 
-    /// Words dropped so far from one side.
     pub fn dropped_count(&self, side: Side) -> usize {
         self.dropped
             .iter()
@@ -155,7 +132,6 @@ impl Join {
             .sum()
     }
 
-    /// The words that will actually go, in the order they were spoken.
     pub fn words_taken(&self, side: Side) -> Vec<String> {
         let count = self.dropped_count(side);
         if count == 0 {
@@ -185,7 +161,6 @@ impl Join {
         out.join(" ")
     }
 
-    /// The whole of one side, before any cap.
     fn all(&self, side: Side) -> &[String] {
         match side {
             Side::Before => &self.before,
@@ -194,9 +169,7 @@ impl Join {
     }
 }
 
-/// How much of `removed` the take `after` says again: `removed`'s content words (three letters or more, compared bare)
-/// that `after`'s opening holds in the same order, as a share of them. The opening read is twice the removal and 20
-/// words more, room for a restart that rewords.
+/// The share of `removed`'s content words that `after`'s opening (twice the removal plus 20 words) holds in order.
 pub fn said_again_share(removed: &[String], after: &[String]) -> f64 {
     let content = |words: &[String]| -> Vec<String> {
         words
@@ -228,7 +201,6 @@ pub fn said_again_share(removed: &[String], after: &[String]) -> f64 {
     previous[opening.len()] as f64 / gone.len() as f64
 }
 
-/// How many of these entries are words that were said: an empty one (written out of the fixed text) is not.
 fn spoken(words: &[String]) -> usize {
     words
         .iter()
@@ -248,23 +220,42 @@ pub fn dedupe_log_head(note: &str) -> String {
     format!("{} {note}", crate::join_ask::JOIN_PREFIX)
 }
 
-pub fn dedupe_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) -> Vec<String> {
-    let mut notes = Vec::new();
+/// Every join left, `(first dropped word, first kept word after it)`: a run of dropped words with kept words on both
+/// sides, and a change of recording (`seams`) where nothing went, `(seam, seam)`. Found before anything is removed.
+fn joins_left(kept: &[bool], seams: &[usize]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
     // From 1: index 0 has nothing before it, so it can never be the head of a doubled saying.
-    for j in 1..words.len() {
+    for j in 1..kept.len() {
+        if kept[j] && kept[j - 1] {
+            if seams.contains(&j) {
+                out.push((j, j));
+            }
+            continue;
+        }
         if kept[j] || !kept[j - 1] {
             continue; // not the first dropped word of a run
         }
         let mut k = j;
-        while k < words.len() && !kept[k] {
+        while k < kept.len() && !kept[k] {
             k += 1;
         }
-        if k >= words.len() {
+        if k >= kept.len() {
             break; // the drop runs to the end: no far side to duplicate
         }
+        out.push((j, k));
+    }
+    out
+}
 
-        // The kept words nearest the join on each side, at most the reach, ascending. The cap counts
-        // KEPT words and stops at the first dropped one, so neither side offers more than this.
+pub fn dedupe_joins(
+    words: &[String],
+    times: &[(f64, f64)],
+    kept: &mut [bool],
+    seams: &[usize],
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (j, k) in joins_left(kept, seams) {
+        // The kept words nearest the join on each side, at most the reach, stopping at the first dropped one.
         let mut before: Vec<usize> = Vec::new();
         let mut i = j - 1;
         loop {
@@ -286,8 +277,7 @@ pub fn dedupe_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) -
             i += 1;
         }
 
-        // Longest first: the whole doubled tail is what went, and taking the longest match keeps the
-        // later copy whole rather than leaving half of the earlier copy behind.
+        // Longest first, so the later copy stays whole rather than half the earlier one.
         for n in (1..=before.len().min(after.len())).rev() {
             let same = (0..n).all(|x| {
                 prepare_decisions::same_word(&words[before[before.len() - n + x]], &words[after[x]])
@@ -315,26 +305,16 @@ pub fn restart_note(seconds: f64, text: &str) -> String {
     format!("{seconds}: {text:?} started over after the cut -- the first attempt goes")
 }
 
-/// A restart across a cut: the take after the cut opens with [`RESTART_MIN_WORDS`] or more words said already in the
-/// last [`RESTART_REACH_WORDS`] kept words before it. The first attempt begins where those words were said first, and
-/// everything from there to the cut goes; the take after the cut stays whole.
-///
-/// [`dedupe_joins`] only sees a repeat that touches the cut. When the join model trims the first attempt's tail but
-/// not its start, the repeat sits a sentence back: 09-dao, "Und das dritte Problem: Stimmen kann man kaufen. Das beste
-/// Beispiel sind die Curve Wars. Bei Curve entscheiden die Besitzer von" kept, then the new take said it all again.
-pub fn restart_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) -> Vec<String> {
+/// A restart across a cut: the take after opens with [`RESTART_MIN_WORDS`]+ words said in the last
+/// [`RESTART_REACH_WORDS`] kept ones, a repeat [`dedupe_joins`] misses; from their first saying to the cut goes.
+pub fn restart_joins(
+    words: &[String],
+    times: &[(f64, f64)],
+    kept: &mut [bool],
+    seams: &[usize],
+) -> Vec<String> {
     let mut notes = Vec::new();
-    for j in 1..words.len() {
-        if kept[j] || !kept[j - 1] {
-            continue; // not the first dropped word of a run
-        }
-        let mut k = j;
-        while k < words.len() && !kept[k] {
-            k += 1;
-        }
-        if k >= words.len() {
-            break;
-        }
+    for (j, k) in joins_left(kept, seams) {
         let mut before: Vec<usize> = (0..j)
             .rev()
             .filter(|&i| kept[i])
@@ -372,7 +352,6 @@ pub fn restart_joins(words: &[String], times: &[(f64, f64)], kept: &mut [bool]) 
     notes
 }
 
-/// The side's name as the model wrote it in the table.
 fn name(side: Side) -> &'static str {
     match side {
         Side::Before => "before",

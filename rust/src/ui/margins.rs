@@ -2,32 +2,27 @@
 
 use gtk4 as gtk;
 
-/// The gap on each side of a divider, either way (§1: "12 px from each side of a divider").
+/// The gap on each side of a divider, either way.
 pub const DIVIDER_GAP_PX: i32 = 12;
 
 pub const PAGE_EDGE_PX: i32 = 12;
 
-/// Between a text box's frame and its text (§1: "keeps 8 px between its frame and its text").
 pub const TEXT_INSET_PX: i32 = 8;
 
-/// The bottom bar's distance from the window's left, right and bottom edges (§1: "12 px").
+/// The bottom bar's distance from the window's left, right and bottom edges.
 pub const BAR_EDGE_PX: i32 = 12;
 
-/// Above the bottom bar's run row, under the divider (§1: "12 px" from a divider, like everything else).
 pub const BAR_TOP_PX: i32 = 12;
 
-/// Between the run row and the log header under it, and between the run row's controls (§1: "8 px").
+/// Between the run row and the log header under it, and between the run row's controls.
 pub const BAR_GAP_PX: i32 = 8;
 
-/// The bottom bar's margins above and below it. GTK lays margins OUTSIDE a widget's size request, so the
-/// band's request is its height less these, while the divider's handle goes at the height with them.
+/// GTK lays margins outside a widget's size request, so the band's request is its height less these.
 pub const BAR_MARGINS_PX: i32 = BAR_TOP_PX + BAR_EDGE_PX;
 
-/// What the bottom bar's own spacing adds to its two rows: the gap above, between and below them.
 pub const BAR_SPACING_PX: i32 = BAR_MARGINS_PX + BAR_GAP_PX;
 
-/// The stylesheet: the children of every divider, either way, kept off it. The shell's own divider is left out:
-/// its two halves keep [`PAGE_EDGE_PX`] and [`BAR_TOP_PX`] themselves, the same 12 px.
+/// The children of every divider kept off it; the shell's own divider is left out (its halves keep 12 px).
 pub fn css() -> String {
     format!(
         "paned.horizontal > :first-child {{ margin-right: {DIVIDER_GAP_PX}px; }}\n\
@@ -44,7 +39,7 @@ pub fn css() -> String {
     )
 }
 
-/// A text box's text kept [`TEXT_INSET_PX`] off its frame on every side, never less than it already had.
+/// Never less than the text box already had.
 pub fn text_box(view: &gtk::TextView) {
     use gtk::prelude::TextViewExt;
     view.set_left_margin(view.left_margin().max(TEXT_INSET_PX));
@@ -53,7 +48,6 @@ pub fn text_box(view: &gtk::TextView) {
     view.set_bottom_margin(view.bottom_margin().max(TEXT_INSET_PX));
 }
 
-/// Put [`css`] on the display, once per process.
 pub fn install_once() {
     static LOADED: std::sync::Once = std::sync::Once::new();
     LOADED.call_once(|| {

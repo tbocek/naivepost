@@ -1,13 +1,11 @@
-// F3.1 / §06 §4 (2026-11-20, the person: "and why zoom so slow? … do all 3"). A zoom's glide eases in and out
-// (Ease in-out, the default for a new zoom), comes closer evenly (the window's size geometric, its centre in step so
-// the top it keeps stays kept), goes back out the right way round, and the render follows the same curve.
+// F3.1 / §06 §4: a zoom's glide eases in and out (the default for a new zoom), comes closer evenly (the window's size
+// geometric, its centre in step so a kept top stays kept), goes back out the right way round, and the render follows.
 
 use naivepost::cut::Fx;
 use naivepost::fx_zoom::{self as zoom, camera_at, eased, EASE_IN_OUT};
 use naivepost::render_fx;
 
-/// The interview's push-in: from the whole frame to 1.3 closer, the top kept, gliding in over `glide` seconds from 10 s,
-/// held to 20 s, then gliding back out over a second.
+/// 1.3 closer from the whole frame, the top kept, gliding in over `glide` s from 10 s, held to 20 s, out over 1 s.
 fn push_in(ease: &str, glide: f64) -> Fx {
     Fx {
         kind: "zoom".into(),
@@ -65,8 +63,7 @@ fn f3_1_the_glide_comes_closer_evenly_and_keeps_the_top() {
             "the top stays the top at every frame: {camera:?}"
         );
     }
-    // Even: each step of the glide's curve brings the same share closer (geometric), so with a straight time the
-    // closeness ratio between equal steps is constant.
+    // Geometric: with a straight time the closeness ratio between equal steps is constant.
     let linear = [push_in("", 1.5)];
     let at = |s: f64| camera_at(&linear, 10.0 + 1.5 * s).hf;
     let (first, last) = (at(0.1) / at(0.0), at(1.0) / at(0.9));
@@ -175,8 +172,7 @@ fn f3_1_the_render_follows_the_eased_curve() {
         "arrived: {:.1}",
         ys[100]
     );
-    // And holds to the zoom's end, which is the clip's: a zoom held to its end with no glide out is wide only AFTER it
-    // (2026-11-20: the render drew a straight line from "in" to the wide frame at the end second, creeping back out).
+    // And holds to the zoom's end, the clip's: held to its end with no glide out, it is wide only after it.
     assert!(
         (ys[119] - ys[80]).abs() < 0.2,
         "and holds to the end: {:.2} → {:.2}",

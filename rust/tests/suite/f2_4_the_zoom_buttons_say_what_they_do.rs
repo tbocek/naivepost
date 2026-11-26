@@ -1,6 +1,5 @@
-//! §05 Toolbar: the − and + tooltips say what the buttons do, zoom around the red line; and a box too small to zoom
-//! names the floor in numbers. First rewrite: the tooltips promised the view's middle, which the buttons had stopped
-//! doing, and one refusal printed its own format string, "at least {:.0} px".
+//! §05 Toolbar: the − and + tooltips say they zoom around the red line, and a box too small to zoom names the floor in
+//! numbers.
 
 #[test]
 fn f2_4_the_zoom_buttons_say_what_they_do() {

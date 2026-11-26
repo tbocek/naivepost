@@ -1,5 +1,4 @@
-//! §05 F2.11 / §1 scrollbar: the scroll's extent is the tape as the band lays it out, folds taking no width. First
-//! rewrite: the folded seconds still counted, so the view scrolled on past the end of a folded tape.
+//! §05 F2.11 / §1 scrollbar: the scroll's extent is the tape as the band lays it out, folds taking no width.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

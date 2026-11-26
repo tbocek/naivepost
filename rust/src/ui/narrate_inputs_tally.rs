@@ -1,5 +1,4 @@
-//! §07-narrate#1-screen (**22**): the two counts the Inputs row brackets, computed from the
-//! session.
+//! §07-narrate#1-screen (**22**): the two counts the Inputs row brackets, computed from the session.
 
 use crate::cut::Seg;
 use crate::layout::Tree;
@@ -12,8 +11,7 @@ use crate::narration::{Entry, Narration};
 pub struct Tally {
     pub unwritten: usize,
     pub off_cut: usize,
-    /// The page's cut has clips at all — without them the row says "no cut yet" instead of
-    /// counting.
+    /// Without clips the row says "no cut yet" instead of counting.
     pub has_cut: bool,
     pub has_timeline: bool,
 }

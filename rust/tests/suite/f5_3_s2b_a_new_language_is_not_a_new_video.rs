@@ -1,7 +1,6 @@
-// 08 F5.3 S2b (2026-11-20, the person: "I just want a German translation, why did it ask me to overwrite?"). The stamp
-// weighs Translate, so a tick alone made the finished video stale and ▶ offered a full encode. When the stored stamp
-// is these settings' with Translate as the video carries it, only the languages changed: the new ones are translated
-// off `final.srt`, the dropped ones taken out, and the tracks set again with picture and sound copied.
+// 08 F5.3 S2b: when the stored stamp is these settings' with Translate as the video carries it, only the languages
+// changed: new ones are translated off `final.srt`, dropped ones taken out, the tracks set again with picture and
+// sound copied.
 
 use naivepost::produce_subtitles::{parse_srt, srt_text, Cue};
 use naivepost::produce_subtitles_only::{carried, languages_only, run};

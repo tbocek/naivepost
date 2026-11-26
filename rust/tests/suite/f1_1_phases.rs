@@ -1,9 +1,5 @@
-//! F1.1 S6 — the bar's three phase shares, as plain numbers and through a real walk.
-//!
-//! §S6 gives Prepare's progress bar its shape: voice separation 0–10 % when asked, ingest to 30 %,
-//! understand 30–100 %. Those boundaries live in `prepare_run::share`; what this file pins is that
-//! they are the numbers the run actually walks with — which stage gets which slice (`phase_of_stage`),
-//! and that a queue given those slices shows them on its fraction (`runqueue::Queue`, no window).
+//! F1.1 S6 — the bar's phase shares (separation 0–10 % when asked, ingest to 30 %, understand to 100 %), as
+//! plain numbers, per stage (`phase_of_stage`) and through a real walk.
 
 use naivepost::prepare_run::{self, Phase};
 use naivepost::project::{Project, Source};
@@ -32,8 +28,6 @@ fn project(rows: Vec<Source>) -> Project {
     }
 }
 
-/// One task that does nothing but return: `/bin/true` exists everywhere this suite runs, so the walk
-/// is the program's own and only the tool is trivial.
 fn noop_task(label: &str) -> Task {
     Task {
         label: label.to_string(),
@@ -53,9 +47,6 @@ fn stage(name: &'static str, track: usize, kind: &'static str) -> Stage {
     }
 }
 
-// ---- the numbers themselves ---------------------------------------------------
-
-/// §S6's three shares, exactly as the spec writes them, separation asked for.
 #[test]
 fn f1_1_s6_the_bar_slices_prepare_three_ways() {
     assert_eq!(prepare_run::share(Phase::Separate, true), (0.0, 0.10));
@@ -63,17 +54,13 @@ fn f1_1_s6_the_bar_slices_prepare_three_ways() {
     assert_eq!(prepare_run::share(Phase::Understand, true), (0.30, 1.0));
 }
 
-/// Separation not asked: its slice is zero-width, and the other two keep their numbers — the bar moves
-/// straight from 0 into ingest rather than crawling through an empty tenth.
 #[test]
 fn f1_1_s6_a_run_nobody_asked_to_separate_starts_at_ingest() {
     assert_eq!(prepare_run::share(Phase::Separate, false), (0.0, 0.0));
     assert_eq!(prepare_run::share(Phase::Ingest, false), (0.10, 0.30));
     assert_eq!(prepare_run::share(Phase::Understand, false), (0.30, 1.0));
 
-    // Through a real queue: with no separation stage the first news the bar gets is inside ingest's
-    // slice. `Queue::phase` seeds BOTH halves at `base/2` (the two tracks are concurrent, §S6), so one
-    // track a quarter through ingest already reads as base + a quarter of the slice.
+    // `Queue::phase` seeds both concurrent tracks at `base/2`, so one track a quarter through reads base + a quarter.
     let mut queue = Queue::new();
     let (base, share) = prepare_run::share(Phase::Ingest, false);
     queue.phase(base, share);
@@ -93,8 +80,6 @@ fn f1_1_s6_a_run_nobody_asked_to_separate_starts_at_ingest() {
     );
 }
 
-/// The end of a Prepare run reaches the top of the bar: understand's slice tops out at 1.0, so both
-/// tracks done inside it sum to a full bar (§S7's "fraction 1" comes from these same numbers).
 #[test]
 fn f1_1_s6_understand_finished_is_a_full_bar() {
     let mut queue = Queue::new();
@@ -109,10 +94,7 @@ fn f1_1_s6_understand_finished_is_a_full_bar() {
     );
 }
 
-// ---- which stage sits in which slice -----------------------------------------
-
-/// The names `plan(Step::Prepare, …)` builds are the names `phase_of_stage` matches. Asserting the set
-/// first means this test cannot pass quietly against stage names `plan` no longer uses.
+/// The set is asserted first, so this cannot pass quietly against stage names `plan` no longer uses.
 #[test]
 fn f1_1_s6_the_stage_names_map_to_phases() {
     let with_split = project(vec![
@@ -152,8 +134,6 @@ fn f1_1_s6_the_stage_names_map_to_phases() {
     assert_eq!(run_stages::phase_of_stage("align"), None);
 }
 
-/// The slices a plan gets, in walk order: separation first when asked, then both ingest stages, then
-/// understanding — one `(base, share)` per stage, matching `share`'s numbers.
 #[test]
 fn f1_1_s6_a_planned_run_gets_one_slice_per_stage_in_order() {
     let with_split = project(vec![
@@ -167,8 +147,6 @@ fn f1_1_s6_a_planned_run_gets_one_slice_per_stage_in_order() {
         prepare_run::separation_asked(&with_split),
         "a footage row with \u{1f5e3} asks for separation"
     );
-    // Each phase's stages tile its slice in plan order: the first starts where the phase starts, each next one
-    // where the one before ends, and the last ends where the phase ends.
     for phase in [Phase::Separate, Phase::Ingest, Phase::Understand] {
         let (start, end) = prepare_run::share(phase, true);
         let mut at = start;
@@ -191,7 +169,6 @@ fn f1_1_s6_a_planned_run_gets_one_slice_per_stage_in_order() {
             "{phase:?} is filled to its end: {slices:?}"
         );
     }
-    // Without the tick the same plan starts at ingest's slice, because there is no separation stage.
     let plain = project(vec![source("project:sources/lecture.mkv", true, false)]);
     let plain_stages = run_stages::plan(naivepost::run::Step::Prepare, &plain);
     let plain_slices =
@@ -202,10 +179,6 @@ fn f1_1_s6_a_planned_run_gets_one_slice_per_stage_in_order() {
     );
 }
 
-// ---- the walk applies them ----------------------------------------------------
-
-/// The wire inside the driver: walking a Prepare-shaped plan puts the queue in the stage's slice, so
-/// the bar's fraction during the FIRST stage is inside that stage's slice and not a whole bar.
 #[test]
 fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
     let stages = vec![
@@ -215,8 +188,7 @@ fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
     let mut queue = Queue::new();
     let mut procs = Subprocesses::default();
     let slices = run_stages::phase_slices(&stages, true);
-    // `drive_page` is what hands these numbers to the walk; the same list, driven directly here so the
-    // assertion is about the queue rather than about a window.
+    // The list `drive_page` hands the walk, driven directly so the assertion is about the queue, not a window.
     let drive = run_stages::drive_walk_with_slices_for_test(
         &stages,
         &mut queue,
@@ -227,9 +199,7 @@ fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
         &slices,
     );
     assert_eq!(drive, naivepost::run_stages::Drive::Done { ran: 2 });
-    // The last stage walked was frames, whose slice re-seeded the queue at ingest's base; its own half
-    // finished inside that slice, so the bar reads as ingest done — partway up the run, not a full bar.
-    // Ingest's END, 30 %: the first rewrite read the pair as base and width, and this read 40 %.
+    // The last stage, frames, re-seeded the queue at ingest's base and finished inside it: ingest's end, 30 %.
     let (_, expected) = prepare_run::share(Phase::Ingest, true);
     assert!(
         (queue.fraction() - expected).abs() < 1e-9,
@@ -243,10 +213,6 @@ fn f1_1_s6_the_walk_puts_each_stage_in_its_slice() {
     );
 }
 
-/// A whole Prepare-shaped walk, several rows per stage: the bar only ever moves forward, stays short of full
-/// until the last row of the last stage is done, and ends at exactly full. The first rewrite treated each
-/// phase's END as its width (understand ran 30 % to 130 %, so the bar stood full once a stage was 70 % through)
-/// and gave every stage the whole phase (the bar fell back to 30 % at each one).
 #[test]
 fn f1_1_s6_the_bar_moves_forward_and_is_full_only_at_the_end() {
     let rows = |name: &'static str, track: usize, n: usize| Stage {
@@ -298,10 +264,7 @@ fn f1_1_s6_the_bar_moves_forward_and_is_full_only_at_the_end() {
     );
 }
 
-/// §03-shell §2: the status line says where the queue is, not only which task runs: "describe 1/2: 2 of 3,
-/// describe 1" while the second of three rows runs. The first rewrite showed the row's label alone, so a
-/// person watching Prepare saw "describe 2/2: describing <file>" and no count of the recordings done or to
-/// come; the count was in the tooltip only. A stage of one row says no count.
+/// §03-shell §2: "describe 1/2: 2 of 3, describe 1" while the second of three rows runs; one row says no count.
 #[test]
 fn f1_1_s6_the_status_line_counts_the_rows_of_the_stage() {
     let rows = |name: &'static str, n: usize| Stage {

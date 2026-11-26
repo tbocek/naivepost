@@ -1,7 +1,5 @@
-//! F0.14 Profiles (spec/03-shell.md §5b): a User Context template with fields. The template's rules (fields and
-//! their controls, `{{name}}`, errors with their line, filling in, required fields) and their storage, then the
-//! form on Prepare's bench: choosing a profile shows its fields and not the template, each change rebuilds the
-//! project's context, ▶ refuses while a required field is empty, and View shows the context as sent.
+//! F0.14 Profiles (spec/03-shell.md §5b): a User Context template's rules and storage, then its form on Prepare's
+//! bench: fields instead of the template, each change rebuilds the context, ▶ refuses on an empty required field.
 
 use std::collections::BTreeMap;
 
@@ -11,11 +9,10 @@ use naivepost::profile::{self, Kind};
 use naivepost::ui;
 
 use crate::common;
+use crate::common::find_in;
 
-/// `one_app_round` runs its checks once per process; this says they did.
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// §5b's own example.
 const NEWS: &str = "---
 title:    text     required \"Title\"
 episode:  number   required \"Episode\"
@@ -74,7 +71,6 @@ fn f0_14_s1_a_template_declares_its_fields_and_their_controls() {
         "the first required field left empty, in the form's order"
     );
 
-    // A number field takes numbers only; a plain choice only its values.
     assert!(
         profile::accepts(&template.fields[1], "6") && profile::accepts(&template.fields[1], "-2,5")
     );
@@ -84,7 +80,6 @@ fn f0_14_s1_a_template_declares_its_fields_and_their_controls() {
             && profile::accepts(&template.fields[2], "French")
     );
 
-    // No field block: the whole file is the text.
     assert_eq!(profile::parse("A lecture.").unwrap().fields.len(), 0);
 }
 
@@ -143,21 +138,6 @@ fn f0_14_s2_profiles_are_files_in_the_settings_folder_and_an_error_is_not_saved(
     assert!(profile::list(&paths).is_empty());
 }
 
-/// Walk down from `node` for the widget named `name` (the Profiles window is a window of its own).
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
-
 fn named<W: IsA<gtk::Widget>>(window: &adw::ApplicationWindow, name: &str) -> W {
     common::find_named(window, name)
         .unwrap_or_else(|| panic!("no `{name}`"))
@@ -210,7 +190,6 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
         common::settle();
         let title: gtk::Entry = named(&window, "profile-field-title");
         assert!(title.is_mapped(), "the form is on screen");
-        // A text area spans the column (its label on its own line) and is a third of the window tall.
         for _ in 0..10 {
             common::settle();
         }
@@ -227,8 +206,6 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
             notes_box.height(),
             window.height()
         );
-        // And it takes the space the form leaves: its bottom is the bottom of the form's visible area, not a
-        // third of the way down with the rest of the page empty (the first rewrite's fixed third).
         let form_area = common::find_named(&window, "profile-form")
             .and_then(|form| form.parent())
             .expect("the form's viewport");
@@ -260,8 +237,7 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
             naivepost::project::Preset::VerySlow,
             "kept in naivepost.json"
         );
-        // And the Produce page shows them EDITABLE: the profile is where they start, and a change on the page is
-        // the project's own (the first rewrite greyed them, and a change made in Profiles reached nothing).
+        // The Produce page shows them editable: the profile is where they start, a change on the page is the project's.
         let settings = common::find_named(&window, "encoder-settings").expect("the Produce rows");
         assert!(
             settings.is_sensitive(),
@@ -273,8 +249,7 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
                 .is_some_and(|tip| tip.contains("News show")),
             "and say which profile they started from"
         );
-        // The project remembers which rows it took, so an opening with the profile unchanged keeps the person's
-        // own page edits: only rows that changed in Profiles are taken again.
+        // Only rows that changed in Profiles are taken again, so the person's own page edits stay.
         let taken = session
             .borrow()
             .profile
@@ -310,10 +285,7 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
             Some(Some("News show".to_string())),
             "the Profiles window opens on the project's profile"
         );
-        // S9 after the fact: the profile's own Produce rows changed and saved reach the project already on it,
-        // in the window, on disk and on the Produce page. The first rewrite applied them only when the profile
-        // was chosen, while the page greyed its rows and sent the person to Profiles: a Translate tick set
-        // there never reached the run.
+        // S9 after the fact: Produce rows changed and saved in the profile reach the project already on it.
         let profiles = ui::profiles_dialog::open_window().expect("open");
         let german = common::find_in(profiles.upcast_ref(), "translate-tick-German")
             .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
@@ -384,7 +356,6 @@ fn f0_14_s3_to_s6_prepare_fills_a_profile_in_and_refuses_while_a_required_field_
         );
         shown.close();
 
-        // Back to (none): the free-text box, holding the filled-in text.
         picker.set_selected(0);
         common::settle();
         assert!(session.borrow().profile.is_none());
@@ -553,9 +524,6 @@ fn f0_14_s1_new_is_one_big_template_with_every_section() {
     assert_eq!(template.fields.len(), 1);
 }
 
-/// 2026-11-22: the row that sets how loud the recording plays under the narration is "Original audio" (it was "Game
-/// audio", from the gaming videos the app began with). A profile, or a project's carried template, written before
-/// still reads, under the new name, so saving it writes the new name.
 #[test]
 fn f0_14_an_old_game_audio_row_reads_as_original_audio() {
     let template =

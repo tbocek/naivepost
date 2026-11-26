@@ -1,5 +1,5 @@
-//! §04 F1.10 / §09 §2 S8: the first join no answer reached ends the asking: the joins after it stay as recorded, are
-//! not dialled, and are asked on the next run. First rewrite: every later join dialled the same dead server again.
+//! §04 F1.10 / §09 §2 S8: the first join no answer reached ends the asking; the joins after it stay as recorded,
+//! are not dialled, and are asked on the next run.
 
 use crate::suite::join_live_harness as harness;
 
@@ -19,10 +19,7 @@ fn f1_10_s3_a_dead_server_is_asked_one_join_only() {
         footage: true,
         ..Default::default()
     });
-    let dead = FakeLlm::dead_listener()
-        .local_addr()
-        .expect("a port")
-        .port();
+    let dead = crate::common::dead_port();
     naivepost::llm_retry_leg::forget_answer_for_test(&format!("http://127.0.0.1:{dead}"));
     point_at(&format!("http://127.0.0.1:{dead}"));
     let lines = press(&fixture.tree, &fixture.project);

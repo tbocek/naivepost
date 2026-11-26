@@ -1,6 +1,5 @@
-//! §07 F4.1 S6: the voice changed while the narration is spoken stops the pass: no line after the switch is spoken
-//! with the new voice's sound filed under the old voice's key, and one line says how many wait. First rewrite: every
-//! later line was, under the wrong key.
+//! §07 F4.1 S6: a voice changed while the narration is spoken stops the pass, so no later line files the new voice's
+//! sound under the old voice's key; one line says how many wait.
 
 use naivepost::narration::Entry;
 use naivepost::ui::narrate_run_speak::{self, Halt, VOICE_CHANGED};

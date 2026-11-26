@@ -1,6 +1,4 @@
-//! F0.7's policy doors and F0.13's gear: the User Context tracker, the derivation a ▶ runs, the session
-//! policy's read/write doors, and the wires into them. Split out of `window.rs`, which is past its size
-//! budget; its doors are re-exported through `window`.
+//! F0.7's policy doors and F0.13's gear: the User Context tracker, the ▶ derivation, the session policy doors.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,8 +20,7 @@ pub(crate) fn wire_settings(button: &gtk::Button, window: &adw::ApplicationWindo
 }
 
 pub fn live_session_policy() -> crate::project::Policy {
-    // A run's worker holds no window session: it reads the policy the run saved before its first stage
-    // (F1.1 S2), which is the one it runs under.
+    // A run's worker holds no window session: it reads the policy the run saved before its first stage (F1.1 S2).
     WINDOW_PAGE
         .with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
         .map(|project| project.borrow().policy.clone())
@@ -35,7 +32,6 @@ pub fn live_session_policy() -> crate::project::Policy {
         .unwrap_or_default()
 }
 
-/// The shared half of every writer: validate through `policy::apply`, then stamp the origin on a Set.
 pub fn write_policy_field(
     field: &str,
     value: &str,
@@ -53,15 +49,13 @@ pub fn write_policy_field(
         because: because.to_string(),
     };
     let outcome = policy::apply(&mut project.borrow_mut().policy, &proposal);
-    // Only after a Set does the origin override make sense: refusing first and stamping `User` onto an
-    // untouched field would report something that never happened.
+    // Stamp only after a Set: stamping `User` onto a refused, untouched field would report what never happened.
     if outcome == policy::Applied::Set {
         stamp_origin(&mut project.borrow_mut().policy, field, origin);
     }
     outcome
 }
 
-/// Move one field's `source` to `origin` without touching its value or reason.
 fn stamp_origin(policy: &mut crate::project::Policy, field: &str, origin: Origin) {
     match field {
         "markingPass" => policy.marking_pass.origin = origin,
@@ -73,17 +67,6 @@ fn stamp_origin(policy: &mut crate::project::Policy, field: &str, origin: Origin
         _ => {}
     }
 }
-
-/// Who answers one derivation request, injected so a check can stub the HTTP layer (`POLICY_SENDERS`).
-pub(crate) type PolicySenders = std::cell::RefCell<
-    Vec<
-        Rc<
-            std::cell::RefCell<
-                dyn FnMut(&policy::DerivationRequest, &[String]) -> Vec<policy::Proposal>,
-            >,
-        >,
-    >,
->;
 
 pub fn main_window() -> adw::ApplicationWindow {
     built_window().expect("a policy request happens inside a built window")
@@ -98,35 +81,17 @@ pub fn built_window() -> Option<adw::ApplicationWindow> {
     )
 }
 
-pub fn set_policy_sender_for_tests(
-    sender: impl FnMut(&policy::DerivationRequest, &[String]) -> Vec<policy::Proposal> + 'static,
-) {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| {
-            senders
-                .borrow_mut()
-                .push(Rc::new(std::cell::RefCell::new(sender)))
-        },
-    );
-}
-
-/// The window's User Context text, read through the session the bench writes.
 pub(crate) fn user_context() -> String {
     live_user_context().unwrap_or_default()
 }
 
-/// The User Context as the window holds it now, `None` with no window: newer than `naivepost.json` until the next
-/// autosave, so a context typed just before a press is the one that goes.
+/// Newer than `naivepost.json` until the next autosave, so a context typed just before a press is the one used.
 pub(crate) fn live_user_context() -> Option<String> {
     WINDOW_PAGE
         .with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
         .map(|session| session.borrow().context.clone())
 }
 
-/// The window's User Context text, as the bench and `derive_policy` read it.
 pub fn set_session_context(text: &str) {
     if let Some(session) =
         WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
@@ -135,8 +100,7 @@ pub fn set_session_context(text: &str) {
     }
 }
 
-/// Whether a step's ▶ owes a derivation before it reads the policy: this window tracks one, and `context` is not
-/// the text it was last derived from.
+/// A ▶ owes a derivation when this window tracks one and `context` is not the text it was last derived from.
 pub fn derive_owed(context: &str) -> bool {
     WINDOW_PAGE
         .with(
@@ -152,8 +116,6 @@ fn live_policy_answer(
     req: &policy::DerivationRequest,
     refusals: &[String],
 ) -> Vec<policy::Proposal> {
-    // `window_policy::live_session_policy` is the same slot the ⚙ form reads, so the model's view of the fields and the
-    // form's cannot drift.
     crate::policy_call::set_live_policy(&live_session_policy());
     crate::policy_call::answer(req, refusals)
 }
@@ -169,25 +131,8 @@ pub fn derive_policy() -> policy::Derived {
         };
     };
     let mut policy = session.borrow().policy.clone();
-    let derived = match WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| senders.borrow().last().cloned(),
-    ) {
-        Some(sender) => policy::derive(&mut policy, &context, &mut *sender.borrow_mut()),
-        None => policy::derive(&mut policy, &context, &mut live_policy_answer),
-    };
+    let derived = policy::derive(&mut policy, &context, &mut live_policy_answer);
     finish_derivation(&session, policy, derived, &context)
-}
-
-pub(crate) fn answerer_installed() -> bool {
-    WINDOW_PAGE.with(
-        |WindowPage {
-             policy_senders: senders,
-             ..
-         }| !senders.borrow().is_empty(),
-    )
 }
 
 pub(crate) fn apply_derivation(
@@ -209,28 +154,23 @@ pub(crate) fn apply_derivation(
 fn finish_derivation(
     session: &Rc<RefCell<crate::project::Project>>,
     policy: crate::project::Policy,
-    mut derived: policy::Derived,
+    derived: policy::Derived,
     context: &str,
 ) -> policy::Derived {
     let before = session.borrow().policy.clone();
     session.borrow_mut().policy = policy;
-    // §12 entry 21: the target-length read happened inside `policy::derive` (the one door every caller uses),
-    // and its outcome is said here. A length that was read is said by `derived_log` below with its value and
-    // reason; what this line adds is the gap — a length mentioned that could not be read, which must not pass
-    // for a silent "no target".
+    // §12 entry 21: a target length mentioned but not readable is said, so it does not pass for "no target".
     if let Some(line) = policy::target_length_log(&derived) {
         crate::ui::window::log_line(&line);
     }
-    // S4: every value this derivation stored is said with its field, value and `because`, so what the model
-    // decided is visible without a form to open — §12's policy decisions are made "visibly in the log".
+    // S4: every stored value is said with its field, value and `because`.
     for line in policy::derived_log(&derived, &session.borrow().policy) {
         crate::ui::window::log_line(&line);
     }
     for line in policy::refused_log(&derived) {
         crate::ui::window::log_line(&line);
     }
-    // Record even a defaults-only derivation: an empty context IS an answer, and remembering it is
-    // what stops every ▶ from re-asking about a context nobody intends to fill.
+    // Record even a defaults-only derivation, or every ▶ re-asks about a context nobody intends to fill.
     if let Some(tracker) = WINDOW_PAGE
         .with(
             |WindowPage {
@@ -242,8 +182,7 @@ fn finish_derivation(
     {
         tracker.borrow_mut().mark_derived(context);
     }
-    // §03: a changed markingPass invalidates the marks, so Prepare re-runs its marking pass instead
-    // of resuming off output made under a different pass.
+    // §03: a changed markingPass invalidates the marks, so Prepare re-marks instead of resuming.
     let dropped = policy::invalidated_marks(&before, &session.borrow().policy);
     if !dropped.is_empty() {
         let dir = crate::startup::open_dir();
@@ -258,12 +197,7 @@ fn finish_derivation(
             }
         }
     }
-    // Nothing refused and nothing landed but the model was reached: say so, rather than reporting a
-    // derivation of zero fields as if it were news.
-    let _ = &mut derived;
-    // §4's Setup row: the derivation IS a model call (`policy ×1`), and this is the one door that makes
-    // it, so the bill is printed here rather than on a page. Printed after the derivation, so the log
-    // says what was asked rather than what is about to be.
+    // §4's Setup row: the derivation is a model call (`policy ×1`), billed here once it was made.
     crate::ui::window::log_line(&crate::ui::run_bill::setup_line());
     derived
 }

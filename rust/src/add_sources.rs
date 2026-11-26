@@ -8,31 +8,27 @@ use crate::layout::{self, Tree};
 use crate::project::{Project, Source};
 use crate::source_probe::Tool;
 
-/// The two programs a repair asks (F0.12 S2b), and the leg that starts them: the page passes
-/// [`crate::source_probe::run_ffprobe`], a test its stub.
+/// The programs a repair runs (F0.12 S2b).
 pub struct Repair<'a> {
     pub ffprobe: &'a str,
     pub ffmpeg: &'a str,
     pub run: &'a Tool,
 }
 
-/// What became of one file of the pick (F0.12 S2, S2b).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Copied {
-    /// Not a source, already inside the project, or already in `sources/` as it should be.
+    /// Not a source, already inside the project, or already in `sources/`.
     Skipped,
-    /// Byte for byte.
     Copied,
-    /// Its header held no length, so the copy was written again around the same pictures and sound;
-    /// `seconds` is the length the copy's header now gives.
-    Repaired { seconds: f64 },
-    /// Its header holds no length and writing it again did not give one: copied byte for byte, and
-    /// why the repair came to nothing.
+    /// The header held no length and the copy was written again; `seconds` is the length it now gives.
+    Repaired {
+        seconds: f64,
+    },
+    /// No length, and writing it again gave none: copied byte for byte, with why.
     Unrepaired(String),
 }
 
 impl Copied {
-    /// The log's sentence for a file that needed mending; nothing for one that did not.
     pub fn said(&self, name: &str) -> Option<String> {
         match self {
             Copied::Repaired { seconds } => Some(format!(
@@ -52,27 +48,20 @@ impl Copied {
     }
 }
 
-/// S0's refusal.
 pub const RUN_REFUSAL: &str = "a run is already active \u{2014} stop it first (\u{23f9})";
-/// S0's abandonment when `sources/` cannot be made: nothing is added, and the log has the reason.
 pub const NO_SOURCES_DIR: &str = "could not make the project's sources folder \u{2014} see log";
-/// S1's chooser title.
 pub const CHOOSER_TITLE: &str = "Add sources";
 pub const FOLDER_CHOOSER_TITLE: &str = "Add the files of a folder";
-/// S1's filter name, and the only kinds a source can be.
 pub const FILTER_NAME: &str = "Audio and video";
 
-/// What may be added at all, in the spec's order: eight audio kinds then six video ones.
 pub const MEDIA_EXT: [&str; 14] = [
     ".flac", ".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".mp4", ".mkv", ".mov",
     ".webm", ".avi", ".ts",
 ];
 
-/// The video kinds: a new row of these defaults to footage, because that is what a video is for
-/// here — the row's own toggle is for the case where only its sound is wanted.
+/// A new row of these defaults to footage.
 pub const VIDEO_EXT: [&str; 6] = [".mp4", ".mkv", ".mov", ".webm", ".avi", ".ts"];
 
-/// S0's first half: whether the press may happen at all.
 pub fn press(running: bool) -> Result<(), &'static str> {
     if running {
         return Err(RUN_REFUSAL);
@@ -86,30 +75,24 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// S1/S3: is this a kind a source can be?
 pub fn is_media(path: &Path) -> bool {
     MEDIA_EXT.contains(&extension(path).as_str())
 }
 
-/// S3: does a new row of this file default to footage?
 pub fn is_video(path: &Path) -> bool {
     VIDEO_EXT.contains(&extension(path).as_str())
 }
 
-/// What one press added, in the form the window draws.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Added {
-    /// Rows that went in: `asked` minus the duplicates and the non-media.
+    /// `asked` minus the duplicates and the non-media.
     pub added: usize,
-    /// Files the chooser was handed.
     pub asked: usize,
-    /// The stored paths of the rows that went in, in the one path rule.
     pub paths: Vec<String>,
     pub status: String,
 }
 
-/// [`add_rows`], each new row tagged with the group the box beside the button held at the press (§4);
-/// empty = no group. A file already in the list keeps the group it has.
+/// [`add_rows`], new rows tagged with the box's group at the press (§4; empty = none); a row already in keeps its own.
 pub fn add_rows_grouped(
     project: &mut Project,
     root: &Path,
@@ -161,11 +144,8 @@ pub fn add_rows_grouped(
     }
 }
 
-/// 04 F1.15 S1: a video starts on "auto" (its own sound off, hearing the separate recording) once the list
-/// holds a sound recording: a camera filmed beside a recorder is the case the button exists for, and auto
-/// falls back to the video's own sound where no recording runs over it (S5). A video added now starts so;
-/// when `added` brings the list its first sound recording, the videos already in go to auto too, since
-/// their 🔈 was no choice while there was nothing else to hear. A video someone set later keeps its setting.
+/// 04 F1.15 S1: once the list holds a sound recording, added videos start on "auto"; the list's first recording also
+/// moves the videos already in, whose 🔈 was no choice until then.
 fn hear_the_separate_recording(project: &mut Project, added: &[String]) {
     let is_sound = |path: &str| !is_video(Path::new(path));
     let sounds_added = added.iter().filter(|path| is_sound(path)).count();
@@ -185,7 +165,6 @@ fn hear_the_separate_recording(project: &mut Project, added: &[String]) {
     }
 }
 
-/// S5's status.
 pub fn status(added: usize, already: usize) -> String {
     let asked = added + already;
     match (added, already) {
@@ -199,27 +178,21 @@ fn inside(file: &Path, dir: &Path) -> bool {
     file.strip_prefix(dir).is_ok()
 }
 
-/// S2's copy of one file, per file rather than for the whole pick: F0.12's bar reports the bytes as
-/// they land, so the seam in `ui` needs to drive one file at a time and still use this rule alone.
-/// With `repair`, a recording whose header holds no length is mended on its way in (S2b).
+/// S2: one file at a time, so the bar can report bytes as they land; with `repair`, a missing length is mended (S2b).
 pub fn copy_one(file: &Path, dir: &Path, repair: Option<&Repair>) -> Result<Copied, String> {
     let tree = Tree::new(dir).ok();
     let sources = dir.join("sources");
     copy_in(file, &tree, dir, &sources, repair)
 }
 
-/// What a file's header says about its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Header {
     Seconds(f64),
-    /// ffprobe reads the file and its header holds no length (`N/A`): a recorder killed mid-write,
-    /// whose container was never closed.
+    /// The header holds no length (`N/A`): a recorder killed mid-write.
     NoLength,
-    /// ffprobe cannot read the file at all: nothing a repair could start from.
     Unreadable,
 }
 
-/// Ask ffprobe for the header's length.
 pub fn header(repair: &Repair, path: &Path) -> Header {
     let shown = path.display().to_string();
     let args = [
@@ -240,9 +213,7 @@ pub fn header(repair: &Repair, path: &Path) -> Header {
     }
 }
 
-/// S2b's ffmpeg arguments: every stream written again into a closed container, nothing decoded.
-/// FLAC is the exception: its length lives in a header a stream copy carries over as it was, so its
-/// samples are packed again, which loses nothing.
+/// S2b: every stream copied into a closed container; FLAC's samples are packed again, as a copy keeps its old header.
 pub fn repair_args(from: &Path, to: &Path) -> Vec<String> {
     let mut args: Vec<String> = ["-v", "error", "-y", "-i"].map(String::from).to_vec();
     args.push(from.display().to_string());
@@ -256,8 +227,7 @@ pub fn repair_args(from: &Path, to: &Path) -> Vec<String> {
     args
 }
 
-/// `.part` then rename, so a copy interrupted by a pulled drive or a full disk never looks like a
-/// finished file.
+/// `.part` then rename, so an interrupted copy never looks like a finished file.
 fn copy_in(
     file: &Path,
     tree: &Option<Tree>,
@@ -281,17 +251,14 @@ fn copy_in(
         None => part_beside(&to),
     };
 
-    // S2b: only a file that can be read at all and says no length is mended; one ffprobe cannot
-    // open is copied as it is and the step that needs it says so.
+    // S2b: only a readable file with no length is mended; one ffprobe cannot open is copied as it is.
     let mut unrepaired = None;
     if let Some(repair) = repair.filter(|repair| header(repair, file) == Header::NoLength) {
-        // A mended copy is a different size from its recording, so the size rule above never
-        // matches it: it is recognised by having the length its recording lacks.
+        // A mended copy differs in size, so it is recognised by having the length its recording lacks.
         if to.exists() && !newer(file, &to) && matches!(header(repair, &to), Header::Seconds(_)) {
             return Ok(Copied::Skipped);
         }
-        // ffmpeg picks the container by the name's ending, so the mended file is written beside
-        // the `.part` under the recording's own ending.
+        // ffmpeg picks the container by the name's ending, so the mended file keeps the recording's.
         let mended = mended_beside(&part, file);
         let asked = repair_args(file, &mended);
         let flags: Vec<&str> = asked.iter().map(String::as_str).collect();
@@ -315,8 +282,7 @@ fn copy_in(
     let mut in_ =
         BufReader::new(File::open(file).map_err(|err| format!("{}: {err}", file.display()))?);
     let mut out = File::create(&part).map_err(|err| format!("{}: {err}", part.display()))?;
-    // The writer is a scope of its own: `io::copy` must have let go of `out` before the flush and
-    // the rename, or the `.part` would still be open when it is moved onto its real name.
+    // Own scope: `io::copy` must let go of `out` before the flush and the rename.
     let copied = {
         let mut buffered = BufWriter::new(&mut out);
         io::copy(&mut in_, &mut buffered).and_then(|written| buffered.flush().map(|()| written))
@@ -335,8 +301,7 @@ fn copy_in(
     })
 }
 
-/// The file beside `sources/` (in the project folder, so `sources/` holds only recordings) that records where each
-/// copy came from: `name\toriginal path`, one line a copy.
+/// Beside `sources/`: where each copy came from, `name\toriginal path` one line a copy.
 pub const ORIGINS_FILE: &str = ".sources-origins.tsv";
 
 fn origins_path(sources: &Path) -> PathBuf {
@@ -389,10 +354,8 @@ fn record_origin(sources: &Path, to: &Path, file: &Path) {
     }
 }
 
-/// Where `file` is copied to in `sources/`: the copy it already has, by where it came from; else its own name when that
-/// is free; else, when a DIFFERENT file holds that name, the first free `stem-2.ext`, `stem-3.ext`… A copy from before
-/// the origins were kept is the same file when its size matches. First rewrite: always `sources/<file name>`, so two
-/// cameras' GX010001.MP4 from CAM_A/ and CAM_B/ overwrote each other, or the second was skipped as already in.
+/// Where `file` goes in `sources/`: its existing copy (by origin), else its own name if free, else the first free
+/// `stem-N.ext`. A copy from before origins were kept is the same file when its size matches.
 pub fn copy_target(file: &Path, sources: &Path) -> PathBuf {
     let name = file.file_name().unwrap_or_default();
     let origins = read_origins(sources);
@@ -427,7 +390,6 @@ pub fn copy_target(file: &Path, sources: &Path) -> PathBuf {
     unreachable!("a free name is always found")
 }
 
-/// The log line for a copy that could not keep its own name, or `None`.
 pub fn renamed_line(file: &Path, to: &Path) -> Option<String> {
     let (asked, given) = (file.file_name()?, to.file_name()?);
     (asked != given).then(|| {
@@ -440,7 +402,7 @@ pub fn renamed_line(file: &Path, to: &Path) -> Option<String> {
     })
 }
 
-/// Whether the recording was written after the copy: then the copy is of an older file.
+/// Whether the recording was written after its copy.
 fn newer(file: &Path, copy: &Path) -> bool {
     let stamp = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
     match (stamp(file), stamp(copy)) {
@@ -462,13 +424,11 @@ fn part_beside(to: &Path) -> PathBuf {
     PathBuf::from(part)
 }
 
-/// A file's size, or nothing: a file that cannot be stat'd contributes no bytes to the bar and is
-/// reported by the copy itself.
 fn size(path: &Path) -> u64 {
     fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
 
-/// "Add folder…": the recordings and videos directly in `folder`, by name. Folders inside it are not read.
+/// "Add folder…": the media files directly in `folder`, by name; subfolders are not read.
 pub fn media_in(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(folder)
         .map(|entries| {
@@ -483,7 +443,6 @@ pub fn media_in(folder: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// What "Add folder…" says of a folder that holds nothing to add.
 pub fn empty_folder_status(folder: &Path) -> String {
     format!("no audio or video in {}", folder.display())
 }

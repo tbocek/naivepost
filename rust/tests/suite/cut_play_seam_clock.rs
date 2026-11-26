@@ -1,8 +1,5 @@
-//! F2.2 S5 — ▶✂ crosses a seam when the player reaches the clip's end, the second the render cuts at.
-//!
-//! The real tick loop ([`start_cut_preview_tick`]) on a GLib main loop, over a player whose second runs with the
-//! wall clock. First rewrite: the tick jumped once the player was within one tick (100 ms) of the end, so up to
-//! 100 ms of every kept clip never played in the preview while the render kept it.
+//! F2.2 S5 — ▶✂ crosses a seam when the player reaches the clip's end, the second the render cuts at: the real
+//! tick loop ([`start_cut_preview_tick`]) on a GLib main loop, over a player whose second runs with the wall clock.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -76,7 +73,6 @@ fn f2_2_s5_the_preview_crosses_a_seam_at_the_clips_end() {
         e,
         ..Default::default()
     };
-    // Three seams, each landing at a different point between two ticks.
     let cut_ = Cut {
         segs: vec![
             seg(0.0, 10.0),

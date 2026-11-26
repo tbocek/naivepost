@@ -1,13 +1,5 @@
-//! §07-narrate#6 (`Preview`), the two half-sentences the completion check found unimplemented:
-//! "**when the picture stops, narration stops too** — except a line auditioned from its own ▶ over a
-//! clip with no footage, which speaks against a **still frame**".
-//!
-//! Both are leg behaviour over REAL child processes, so both are read off `/proc` rather than from a
-//! flag: a stub that only recorded calls could not tell a killed take from a live one, nor a frozen
-//! picture from a running one. The injection point is the module's own `Spawn` seam — the same one
-//! `spawn_player` uses in production — so the program is unchanged by being tested.
-//!
-//! One test per half, each over the real leg and the real `Spawn` seam.
+//! §07-narrate#6 Preview: when the picture stops narration stops too, except a line auditioned over a clip with
+//! no footage, which speaks against a still frame. Read off `/proc` over real children via the `Spawn` seam.
 
 use std::process::{Child, Stdio};
 
@@ -18,11 +10,9 @@ use naivepost::narrate_preview_media::{self as media, Cue};
 use crate::common;
 use crate::suite::speak_tts_wire_harness as harness;
 
-/// The spec item these tests belong to; asserted in each so a renamed item fails.
 const ITEM: &str = "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass";
 
-/// Write one file, creating its parent folders: the take's wav has to exist for the tick to be speaking a
-/// line, and `narrate/tts/` is not there until something writes into it.
+/// Write one file, creating its parents (`narrate/tts/` does not exist until something writes into it).
 fn write_bytes(path: &std::path::Path, bytes: &[u8]) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("the parent folder");
@@ -30,7 +20,6 @@ fn write_bytes(path: &std::path::Path, bytes: &[u8]) {
     std::fs::write(path, bytes).expect("the file is written");
 }
 
-/// A process that is still there when we want to end it (`sleep 30`) and the one the scenario spawned.
 type Pids = std::rc::Rc<std::cell::RefCell<Vec<u32>>>;
 
 fn sleeper() -> Result<Child, String> {
@@ -48,9 +37,7 @@ fn reap(pids: &Pids) {
     }
 }
 
-/// Whether a pid is a LIVE process: `/proc/<pid>` existing is not enough, because a child this process
-/// spawned and no longer holds is a ZOMBIE until it is reaped, and a zombie is dead. A stub that only
-/// recorded calls could not tell these apart, which is the whole point of these two checks.
+/// A live process: `/proc/<pid>` alone is not enough, as a spawned child not yet reaped is a zombie.
 fn alive(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     match stat.rfind(')') {
@@ -71,12 +58,9 @@ fn proc_state(pid: u32) -> char {
     }
 }
 
-/// The state letter once a `SIGSTOP` has landed — a signal is queued, not applied, so reading `/proc`
-/// on the instruction the kill returned can still show it running. Bounded: a player that never stops
-/// is the failure, and it must fail rather than wait.
+/// The state letter once a queued `SIGSTOP` has landed; bounded, so a player that never stops fails.
 fn proc_state_after_stop(pid: u32) -> char {
-    // 2.5 s of tries, not a fixed 10 ms x 100: under a full `just test` run a SIGSTOP can take longer to
-    // land than on an idle machine, and a check that fails at random fails other rounds that are not at fault.
+    // 2.5 s of tries: under a full `just test` run a SIGSTOP can take longer to land.
     for _ in 0..250 {
         let state = proc_state(pid);
         if state != 'R' && state != 'D' {
@@ -95,8 +79,7 @@ struct Session {
 }
 
 fn session(tag: &str) -> Session {
-    // A NAMED picture program: these scenarios are about the picture PROCESS (its exit, its pid), which the
-    // built-in pipeline, used when no program is named, has no part in.
+    // A named picture program: the built-in pipeline has no picture process to watch.
     std::env::set_var("NAIVEPOST_PICTURE_PLAYER", "fake-picture-player");
     let dir = std::env::temp_dir().join(format!("np-s6preview-{tag}.naivepost"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -112,11 +95,7 @@ impl Drop for Session {
     }
 }
 
-/// §6: "when the picture stops, narration stops too" — and the other half of that same rule, spelled in
-/// [`leg::Preview::picture_finished`]'s own words: "**Only the picture answers this**: the voice child
-/// outliving the picture is the bug, not a condition". So a take whose player finished FIRST is not an
-/// ending: the walk carries on and the picture stays owned. Both players arrive through the program's own
-/// doors (`start_running`, then the tick walking into the line) over the `Spawn` seam it spawns with.
+/// §6: only the picture ends the preview, so a take that finished first leaves the walk going, the picture owned.
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_take_that_ends_first_leaves_the_picture_playing(
 ) {
@@ -128,8 +107,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_ta
     let session = session("take-ends-first");
     let spawned: Pids = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let entries = vec![entry(0.0, 10.0, "first line")];
-    // The take has to exist on disk for the tick to be speaking a line at all (S2's three branches), so
-    // write one the size of a real reply, under the key the program itself asks with.
+    // The take must exist on disk for the tick to speak a line, under the key the program asks with.
     let key = naivepost::narration::key_for(&entries[0], Some(""));
     write_bytes(
         &naivepost::narrate_tts::take_path(&session.tree, &key),
@@ -186,8 +164,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_ta
     let picture_pid = *pids.first().expect("the picture's pid");
     let voice_pid = *pids.last().expect("the take's pid");
 
-    // Now only the TAKE has ended — exactly what a synthesis shorter than its clip looks like from the
-    // tick's side. A SIGKILL is queued, not applied, so give it a bounded beat to land.
+    // Only the take ends, as a synthesis shorter than its clip looks; the queued SIGKILL needs a beat to land.
     unsafe { libc::kill(voice_pid as libc::pid_t, libc::SIGKILL) };
     for _ in 0..100 {
         if !alive(voice_pid) {
@@ -216,8 +193,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_ta
     reap(&spawned);
 }
 
-/// The same rule, over the door the page presses: the running preview's picture exits, and the next
-/// beat ends the take rather than walking on over a frozen frame.
+/// The next beat after the picture exits ends the take rather than walking on over a frozen frame.
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_the_running_preview_notices_its_picture_exit(
 ) {
@@ -282,9 +258,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_the_
     assert_eq!(pids.len(), 2, "picture and take are both running: {pids:?}");
     let voice_pid = *pids.last().expect("the take's pid");
 
-    // Now the picture has ended for real: SIGKILL the PLAYER (the first pid is the picture's, `start_running`
-    // spawned it before the tick spawned the take) and let the next beat notice, which is exactly what a
-    // player that ran to its end looks like from the tick's side.
+    // The picture ends for real: SIGKILL the player (the first pid; `start_running` spawned it before the take).
     let picture_pid = *pids.first().expect("the picture's pid");
     unsafe { libc::kill(picture_pid as libc::pid_t, libc::SIGKILL) };
     // One beat of grace for the queued signal to land (bounded: no signal landing is the failure).
@@ -311,8 +285,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_the_
     reap(&spawned);
 }
 
-/// §6's exception: a line auditioned over a clip with NO footage speaks against a still frame, so the
-/// picture is cued and FROZEN rather than left out. The freeze is read off `/proc` as `T`.
+/// §6's exception: the picture is cued and frozen (read off `/proc` as `T`) rather than left out.
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_line_over_no_footage_holds_a_still_frame(
 ) {
@@ -339,7 +312,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_li
     };
     let spawn: &mut Spawn = &mut spawn_fn;
 
-    // A cue with no footage and no still-frame freeze is still the refusal the page has always answered.
+    // Without the still-frame freeze, a cue with no footage is still the refusal.
     let plain = media::cue_picture(
         "player",
         &session.tree,
@@ -354,7 +327,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s8_a_li
         "with nothing to show a normal cue refuses rather than claim a picture: {plain:?}"
     );
 
-    // The still-frame cue starts a player AND freezes it: a frame that holds while the line speaks.
     let (child, cue): (Child, Cue) =
         leg::still_frame(&session.tree, &cut, 4.0, 0.0, spawn).expect("the still frame is cued");
     assert_eq!(cue.pid, child.id(), "the cue names the child it spawned");

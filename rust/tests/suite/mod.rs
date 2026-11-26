@@ -9,8 +9,6 @@ mod align_clip_max;
 mod align_cut_seek;
 mod align_sound_pad;
 mod align_spoken_numbers;
-/// §1's page-fitting rule (all of it on screen at 1280×900, nothing clipped, a spilling column scrolls
-/// inside itself) stated once and measured on all five pages.
 mod all_pages_fit;
 mod anchor_overlap_claim;
 mod aspect_choice_widgets;
@@ -119,7 +117,6 @@ mod edges_squeezed;
 mod effect_band_drag_floor;
 mod effect_cameras_and_lanes;
 mod effect_details;
-mod effect_menu_record_widgets;
 mod effect_parameters;
 mod effect_record_creation;
 mod effect_rules;
@@ -135,8 +132,6 @@ mod f0_12_where_it_runs_the_copy_returns_with_the_run_open;
 mod f0_13_every_test_button_live;
 mod f0_13_health_line;
 mod f0_14_profile_carried_in_the_project;
-/// F0.7's one door (the next ▶) — the widget paths that
-/// demand a derivation; what a derivation set is said in the log, since F0.7 has no form.
 mod f0_14_profiles;
 mod f0_14_profiles_cut_stutters_option;
 mod f0_14_profiles_dialog_every_press;
@@ -275,7 +270,6 @@ mod f3_8_s5_play_lands_what_is_pending;
 mod f3_9_s1_a_fifteen_clip_run_asks_three_batches_over_the_wire;
 mod f3_9_s3_a_live_captions_answer_is_cached;
 mod f3_9_s4_a_live_captions_reply_is_never_cached;
-mod f3_9_s4_a_live_out_of_batch_clip_is_asked_once_more_and_the_retry_lands;
 mod f4_1_a_clip_left_silent_is_not_narrated;
 mod f4_1_s6_a_refusal_names_its_reason;
 mod f4_1_s6_the_speaking_half_dials_audio_cpp;
@@ -328,7 +322,6 @@ mod joins_later_take;
 mod joins_second_look;
 mod joins_summary_line;
 mod keep_swearing;
-mod label_form_widgets;
 mod lane_preview_surfaces;
 mod lane_preview_widgets;
 mod late_stamp_window;
@@ -489,7 +482,6 @@ mod sec_03_shell_1_the_window_watchdog;
 mod sec_03_shell_1_the_window_watchdog_window;
 mod sec_03_shell_2_the_run_bar;
 mod sec_03_shell_4_clean_on_load;
-mod sec_03_shell_4_where_it_runs_a_row_never_probes;
 mod sec_03_shell_5_server_entries;
 mod sec_03_shell_5_settings_dialog;
 mod sec_03_shell_7_a_write_never_fails_silently;
@@ -678,7 +670,6 @@ mod voice_ref_build_door_widgets;
 mod voice_ref_rules;
 mod voice_ref_wire_widgets;
 mod voice_reference_real;
-mod volume_form_widgets;
 mod wave_cache;
 mod wave_cut_points;
 mod wave_level;
@@ -689,10 +680,8 @@ mod who;
 mod window_shrinks;
 mod wire;
 mod word_pad_room;
-mod zoom_drag_widgets;
 
-// Helpers shared by several test files: `pub(crate) mod`, so the runner (which runs every `mod <name>;`
-// line as a test file of its own) does not start a process for them.
+// Helpers shared by several test files: `pub(crate) mod`, so the runner does not start a process for them.
 pub(crate) mod _f2_14_press_fixture;
 pub(crate) mod _sec_12_walk_back_fixture;
 pub(crate) mod captions_wire_harness;

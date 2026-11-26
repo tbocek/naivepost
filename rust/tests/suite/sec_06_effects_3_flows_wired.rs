@@ -1,20 +1,5 @@
-// §06-effects.md §3 Flows — the WIRE half: each of the three passes lands what it was ANSWERED with, read out
-// of the SAME state the logic tests read (`ui::review_cut_of(&window).fx`, which is what the shell's lane and
-// the render go on). The passes are jobs of the run after the cut (§S2b: `cut_suggest_land` →
-// `cut_suggest_passes::run_after_cut`), not controls, so every check starts one through the door that run calls
-// (`ui::run_captions_pass` / `run_speeds_pass` / `run_effects_pass`). What THIS file claims is the seam per pass:
-// the door dials the address the settings hold, the answered work lands on the cut, and a pass the policy
-// switched off refuses, places nothing and never phones. Which order the run asks its three jobs in, and that
-// it skips an off switch entirely, is the cut-suggest item's claim (§S2b), not this file's.
-// `tests/suite/sec_06_effects_3_flows_order.rs` proves the rules with answers handed in as text;
-// `f3_9_*`/`f3_10_*`/`f3_11_*` prove each pass on its own.
-//
-// The replies arrive over HTTP from the loopback fake (`captions_wire_harness.rs`), pointed at through the
-// settings conf, so NO live server is dialled and no canned reply stands where the program would telephone.
-//
-// One app run holds all the stages; the process-wide env (cwd, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`) is pinned
-// once before any window is built, because each pass resolves "this project" through
-// `startup::session_dir(current_dir())` and leaving cwd at `rust/` writes a stray `rust/session.naivepost/`.
+// §06-effects §3 Flows, the wire: each pass, started through the door `run_after_cut` calls, dials the settings'
+// address and lands its answer on the review cut; a pass switched off refuses and never phones.
 
 use crate::suite::captions_wire_harness as wire;
 
@@ -35,10 +20,7 @@ static RAN_SPEEDS: AtomicBool = AtomicBool::new(false);
 static RAN_DECORATIONS: AtomicBool = AtomicBool::new(false);
 static RAN_OFF_GATE: AtomicBool = AtomicBool::new(false);
 
-/// Three kept runs of ten seconds each: clip 1 = 0–10, clip 2 = 10–20, clip 3 = 20–30, so every second a pass
-/// writes down is checkable by hand.
-/// The pass's effects on the review cut, by §06 kind. Reading the cut rather than the status line is the point:
-/// this is the state `cut_suggest_passes::run_after_cut` counts, and it is what the render will read.
+/// The pass's effects on the review cut by §06 kind: the state `run_after_cut` counts and the render reads.
 fn placed_of_kind(kind: &str) -> Vec<Fx> {
     ui::window_preview::newest_review_cut()
         .fx
@@ -48,8 +30,7 @@ fn placed_of_kind(kind: &str) -> Vec<Fx> {
         .collect()
 }
 
-/// The `set_clip_speed` CALL §3.7's tool row spells for this job: since §3's answer on this item the answer IS
-/// a call list, so a prose `{"speeds": […]}` document is no longer an answer (see `sec_06_effects_3_flows_s1_plain`).
+/// The `set_clip_speed` calls §3.7's tool row spells: a prose `{"speeds": […]}` document is no answer.
 fn speeds_json(speeds: &[(u32, f64)]) -> String {
     set_speeds_json(speeds)
 }
@@ -59,10 +40,7 @@ fn effects_json(entries: &[serde_json::Value]) -> String {
     add_effects_json(entries)
 }
 
-/// The wire for one pass: start it through the program's own door and WAIT for the effect kind to appear — on
-/// the fx list the pass writes — rather than for a count of turns, because the reply arrives from another
-/// thread. F3.9-F3.11 have no controls: this door is the one `cut_suggest_passes::run_after_cut` walks after
-/// the cut lands.
+/// Start one pass through its door and wait for the effect kind on the fx list: the reply comes from another thread.
 fn wait_for_kind(window: &adw::ApplicationWindow, run: RunPass, kind: &str) -> Vec<Fx> {
     run(window);
     let mut landed: Vec<Fx> = Vec::new();
@@ -76,13 +54,10 @@ fn wait_for_kind(window: &adw::ApplicationWindow, run: RunPass, kind: &str) -> V
     landed
 }
 
-/// One pass's own door, as the run-after-the-cut calls it.
 type RunPass = fn(&adw::ApplicationWindow) -> String;
 
 fn round(app: &adw::Application) {
-    // --- ✐ Captions: the caption the fake answered with is on the cut the shell holds ----------------
-    // A caption over CLIP 1 at +1..+3 inside it: the model answers in clip-relative offsets (§F3.9) and the
-    // app turns them into session seconds, so the record reads t = 1.0, dur = 2.0.
+    // ✐ Captions: clip 1 at +1..+3 (clip-relative, §F3.9) lands as t = 1.0, dur = 2.0.
     let llm = FakeLlm::start(vec![add_captions_json(&[(1, 1.0, 3.0, "the reveal")])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
@@ -107,7 +82,6 @@ fn round(app: &adw::Application) {
         (captions[0].t, captions[0].dur, captions[0].text.as_str()),
         (1.0, 2.0, "the reveal")
     );
-    // The pass really dialled the address the settings hold, offering this job's tool.
     let seen = llm.next_seen();
     assert_eq!(
         (seen.method.as_str(), seen.path.as_str()),
@@ -117,7 +91,6 @@ fn round(app: &adw::Application) {
         seen.body.contains("add_caption"),
         "the captions tool was offered: the body names it"
     );
-    // The pass's own sentence reached the window log -- the same seam `run_after_cut` copies into the run's log.
     wait_until("the captions pass's line in the window log", || {
         log_said(|line| line.contains("caption"))
     });
@@ -125,12 +98,10 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- ⏩ Speeds: the rate it was answered with is the effect on the cut ---------------------------
-    // Clip 2, at rate 2.0: the effect covers the WHOLE clip, in session seconds, at the answered rate.
+    // ⏩ Speeds: clip 2 at rate 2.0 covers the whole clip, in session seconds.
     let llm = FakeLlm::start(vec![speeds_json(&[(2, 2.0)])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -159,15 +130,12 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- ✨ Decorations: the answered zoom lands with the APP's §F3.11 defaults, not the model's ----
-    // The answer names only the span: §F3.11 keeps the box the app's own — centred, `ZOOM_HEIGHT` tall,
-    // glides min(1, d/3) → 1 s over this 3 s span.
+    // ✨ Decorations: the answer names only the span; §F3.11 keeps the box the app's own (centred, `ZOOM_HEIGHT`).
     let llm = FakeLlm::start(vec![effects_json(&[
         json!({"clip": 2, "kind": "zoom", "start": 1.0, "end": 4.0}),
     ])]);
     point_at(&llm.url());
     let window = cut_page(app, &common::three_clips_cut());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -208,9 +176,7 @@ fn round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- a pass the policy switched off: `run_after_cut` never asks it and nothing lands ------------
-    // Three windows, one per switch, because each pass reads its own field: the refusal and the order filter
-    // are the SAME predicate (`policy::pass_runs`), so an off switch means the job is not called at all.
+    // A pass the policy switched off, one window per switch: the refusal and the order filter are one predicate.
     struct Gate {
         set: fn(bool),
         run: fn(&adw::ApplicationWindow) -> String,
@@ -238,8 +204,7 @@ fn round(app: &adw::Application) {
         },
     ];
     for gate in gates {
-        // A live answer waits behind each gate: were the pass to get through, work WOULD land, so "nothing
-        // changed" is a real verdict about the switch rather than about an unreachable model.
+        // A live answer waits behind each gate, so "nothing changed" is about the switch.
         let llm = FakeLlm::start(vec![match gate.kind {
             "text" => add_captions_json(&[(1, 1.0, 3.0, "would have landed")]),
             "speed" => speeds_json(&[(1, 2.0)]),
@@ -247,7 +212,6 @@ fn round(app: &adw::Application) {
         }]);
         point_at(&llm.url());
         let window = cut_page(app, &common::three_clips_cut());
-        // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
         naivepost::ui::window_policy::write_policy_field(
             "captionsPass",
             "on",
@@ -260,8 +224,6 @@ fn round(app: &adw::Application) {
             0,
             "the seeded cut holds nothing to begin with"
         );
-        // The door `cut_suggest_passes::run_after_cut` walks is what refuses: §S2b's off switch means the job
-        // is never asked, and the refusal is said where the run reports it.
         let refused = (gate.run)(&window);
         assert!(
             refused.contains("off"),
@@ -278,14 +240,13 @@ fn round(app: &adw::Application) {
             "no {} landed while off",
             gate.kind
         );
-        // Nothing was dialled: a short wait on the fake's channel is the whole check, and an off pass that
-        // phoned would leave a request behind. §S2b's rule is "never called", not "called and told nothing".
+        // Nothing was dialled: an off pass that phoned would leave a request behind.
         assert!(
             llm.seen_within(std::time::Duration::from_millis(250))
                 .is_none(),
             "an off pass never dials the model -- it is not called and told to return nothing"
         );
-        // Back on: the refusal is never sticky, so the switch tracks the field the pass reads.
+        // Back on: the refusal is never sticky.
         (gate.set)(true);
         let reopened = (gate.run)(&window);
         assert!(
@@ -302,7 +263,6 @@ fn round(app: &adw::Application) {
 
 #[test]
 fn sec_06_effects_3_flows_s3_the_pass_doors_place_through_the_state_the_lane_reads() {
-    // One app run holds every stage: the env is process-wide, so it is pinned once, before any window exists.
     pin_scenario_env("flows-wired");
     run_app_once(round);
     assert!(
@@ -323,14 +283,12 @@ fn sec_06_effects_3_flows_s3_the_pass_doors_place_through_the_state_the_lane_rea
     );
 }
 
-/// Any window-log line matching `says` — the program's own log seam (`ui::window_logs`), scoped by the word
-/// the pass's sentence contains rather than by the status line, which several parts of the page also write.
+/// Any window-log line matching `says`, scoped by the pass's word rather than the shared status line.
 fn log_said(says: impl Fn(&str) -> bool) -> bool {
     ui::window_logs().iter().any(|line| says(line))
 }
 
-/// Pin cwd, settings and data under one temp root: the passes resolve the session folder from cwd, and the
-/// LLM address travels in the settings file, so a stage's `point_at` rewrites an address only this scenario reads.
+/// Pin cwd, settings and data under one temp root: passes resolve the session from cwd, the address from settings.
 fn pin_scenario_env(tag: &str) {
     let root = std::env::temp_dir().join(format!("np-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

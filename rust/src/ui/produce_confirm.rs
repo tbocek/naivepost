@@ -24,8 +24,7 @@ fn remember(dialog: Option<&adw::MessageDialog>) {
     );
 }
 
-/// §S2's confirmation end to end: ask about `video`, and run `on_yes` only if the answer is
-/// Overwrite.
+/// Runs `on_yes` only if the answer is Overwrite.
 pub fn confirm_then(
     parent: &adw::ApplicationWindow,
     video: &std::path::Path,
@@ -45,22 +44,20 @@ pub fn confirm_then(
     asked
 }
 
-/// Ask §S2's question about `video` and hand the answer to `on_answer`: the response id arrives
-/// there, and `produce_flow::overwrite_proceeds` decides whether the encode runs.
+/// `produce_flow::overwrite_proceeds` decides from the response id whether the encode runs.
 pub fn ask_overwrite(
     parent: &adw::ApplicationWindow,
     video: &std::path::Path,
     on_answer: impl Fn(&str) + 'static,
 ) {
-    // §S2 asks ONCE.
+    // §S2 asks once.
     if open_dialog().is_some() {
         return;
     }
     let (title, body) = produce_flow::overwrite_asked(video);
     let dialog = adw::MessageDialog::new(Some(parent), Some(&title), Some(&body));
     dialog.set_widget_name("overwrite-dialog");
-    // × answers Cancel, the same convention `new_project_confirm` sets: closing without saying is
-    // not a yes.
+    // × answers Cancel, as in `new_project_confirm`: closing without saying is not a yes.
     dialog.set_property("close-response", produce_flow::ANSWER_CANCEL);
     dialog.add_response(produce_flow::ANSWER_CANCEL, "Cancel");
     dialog.add_response(produce_flow::ANSWER_OVERWRITE, "Overwrite");

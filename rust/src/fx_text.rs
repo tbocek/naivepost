@@ -1,4 +1,4 @@
-//! F3.4 Text (caption) by hand — `spec/06-effects.md` F3.4, steps S1–S5.
+//! F3.4 Text (caption) by hand (`spec/06-effects.md`).
 
 use crate::cut::Fx;
 use crate::cut_speed;
@@ -27,7 +27,6 @@ impl Box_ {
     pub fn clamp(self) -> Box_ {
         let wf = self.wf.clamp(MIN_WIDTH_FRACTION, 1.0);
         let hf = self.hf.clamp(MIN_HEIGHT_FRACTION, 1.0);
-        // Fractions are already a frame of one, so the corners come straight out of them.
         let x = (self.cx - self.wf / 2.0).clamp(0.0, 1.0 - wf);
         let y = (self.cy - self.hf / 2.0).clamp(0.0, 1.0 - hf);
         Box_ {
@@ -48,7 +47,7 @@ impl Box_ {
         )
     }
 
-    #[allow(clippy::too_many_arguments)] // four corners plus the frame they are measured against; one step
+    #[allow(clippy::too_many_arguments)] // four corners plus the frame they are measured against
     pub fn from_px(x: f64, y: f64, w: f64, h: f64, frame_w: f64, frame_h: f64) -> Box_ {
         Box_ {
             cx: (x + w / 2.0) / frame_w,
@@ -58,7 +57,7 @@ impl Box_ {
         }
     }
 
-    // that is how §06#1's table lists the box, and a caller assigning them positionally should meet the same order.)
+    // In §06#1's table order, for callers assigning them positionally.
     pub fn stored(self) -> (f64, f64, f64, f64) {
         (self.cx, self.cy, self.hf, self.wf)
     }
@@ -75,7 +74,6 @@ pub fn arm_words(marked: Option<(f64, f64)>) -> String {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Press {
     Armed,
-    /// The same entry pressed a second time: `press_text_item` clears `TEXT_ARMED` and hides the form.
     Disarmed,
 }
 
@@ -94,7 +92,7 @@ pub enum BoxChoice {
     Dragged { x: f64, y: f64, w: f64, h: f64 },
 }
 
-/// A drag on the picture read as a box. A press that did not travel is a CLICK wherever it landed.
+/// A press that did not travel is a click wherever it landed.
 pub fn drag_choice(from: (f64, f64), to: (f64, f64)) -> BoxChoice {
     let (w, h) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
     if w < fx_zoom::DRAG_MIN_PX || h < fx_zoom::DRAG_MIN_PX {
@@ -116,7 +114,6 @@ pub fn place(
 ) -> Option<Fx> {
     let on = match choice {
         BoxChoice::Click => LOWER_THIRD,
-        // A press that did not travel is a click wherever it landed.
         BoxChoice::Dragged { w, h, .. } if w < fx_zoom::DRAG_MIN_PX || h < fx_zoom::DRAG_MIN_PX => {
             LOWER_THIRD
         }
@@ -176,7 +173,6 @@ pub struct Form {
     pub dur: f64,
     pub trans: f64,
     pub tout: f64,
-    /// The curve's display name; [`fx_zoom::curve_stored`] decides what gets written.
     pub curve: String,
     pub words: String,
     pub on: Box_,
@@ -269,7 +265,6 @@ pub fn wrap_lines(text: &str, width: f64, size: f64) -> Vec<String> {
 
 pub fn fit(text: &str, box_w: f64, box_h: f64) -> (f64, Vec<String>) {
     if text.trim().is_empty() || box_w <= 0.0 || box_h <= 0.0 {
-        // Nothing to say, or nowhere to say it: no text at all rather than a zero-sized draw to guard against.
         return (0.0, Vec::new());
     }
     let fits = |size: f64| -> bool {
@@ -277,7 +272,6 @@ pub fn fit(text: &str, box_w: f64, box_h: f64) -> (f64, Vec<String>) {
         lines.len() <= MAX_LINES && (lines.len() as f64) * size * LINE_HEIGHT_EM <= box_h
     };
 
-    // One line as tall as the box is the ceiling; nothing bigger can fit.
     let mut hi = box_h / LINE_HEIGHT_EM;
     if fits(hi) {
         return (hi, wrap_lines(text, box_w, hi));
@@ -312,7 +306,7 @@ pub const EDGE_ALPHA: f64 = 0.85;
 
 pub const EDGE_STEPS: usize = 16;
 
-/// The radius the preview dilates by — never under a pixel, or the edge of small type disappears between samples.
+/// Never under a pixel, or the edge of small type disappears between samples.
 pub fn edge_radius(size: f64) -> f64 {
     (size * EDGE_RADIUS_EM).max(1.0)
 }

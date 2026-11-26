@@ -1,7 +1,5 @@
-//! §03-shell#8-details-confirmed-against-the-code-verification-pass — the open
-//! details: a path naming `naivepost.json` opens its folder, a project that used
-//! to write elsewhere says which folder it now writes into and that the old one
-//! is untouched, and an old folder layout is moved in two logged passes.
+//! §03-shell#8 verification pass, the open details: a picked `naivepost.json` opens its folder, a moved output
+//! folder is said, and an old layout migrates in two logged passes.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,14 +15,12 @@ fn folder(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// A project written with the given JSON in it.
 fn project_at(dir: &Path, body: &str) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join(project::PROJECT_FILE), body).unwrap();
     dir.to_path_buf()
 }
 
-/// A file's contents as text.
 fn read(path: PathBuf) -> String {
     fs::read_to_string(path).unwrap()
 }
@@ -39,7 +35,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_open_a_pa
     assert_eq!(startup::project_folder(&handed), project);
     assert_eq!(startup::project_folder(&project), project);
 
-    // The desktop handing over the file is asking for that project's folder.
     let opened = startup::decide(&root, &Default::default(), &[handed]);
     assert_eq!(opened, startup::Opened::Desktop { path: project });
 }
@@ -81,7 +76,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_legacy_ou
         "{report:?}"
     );
 
-    // A project that already wrote into itself has nothing to say.
     let same = root.join("same.naivepost");
     for spelling in [".", "same.naivepost"] {
         project_at(&same, &format!(r#"{{"out_dir":"{spelling}"}}"#));
@@ -101,9 +95,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_folder_mi
     let root = temp_dir("two-passes");
     let dir = root.join("show.naivepost");
     fs::create_dir_all(&dir).unwrap();
-    // An old project: `step1`…`step6` beside each other, and an `understand/` that
-    // is still Describe's and Transcript's own folder — pass one cannot rename
-    // `step2` onto it, and pass two empties it from underneath.
+    // `understand/` still holds Describe's and Transcript's work, so pass one cannot rename `step2` onto it.
     for step in 1..=6 {
         folder(&dir, &format!("step{step}"));
     }
@@ -113,9 +105,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_folder_mi
     fs::write(dir.join("understand/transcript/session.tsv"), "y").unwrap();
 
     let (one, fails_one) = migrate::pass_one(&dir);
-    // `step2` had nowhere to go: `understand/` is still holding Describe's and
-    // Transcript's own work, so renaming onto it would have buried it. Logged, with
-    // `step2` left exactly where it was; pass two gets those files under `prepare/`.
+    // `step2` is logged and left in place; pass two gets its files under `prepare/`.
     assert_eq!(
         fails_one,
         vec![format!(
@@ -126,8 +116,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_folder_mi
     let (two, fails_two) = migrate::pass_two(&dir);
     assert!(fails_two.is_empty(), "{fails_two:?}");
 
-    // Every move logged once, and nothing else. `step2` is absent: it could not be
-    // renamed onto the `understand/` that still held work (asserted above).
+    // Every move logged once, and nothing else (`step2` was not moved).
     let lines = migrate::log_lines(&one);
     assert_eq!(
         lines,
@@ -149,7 +138,6 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_folder_mi
         "understand/'s halves move before it is checked for leftovers"
     );
 
-    // And they landed where the layout says they live.
     let tree = Tree::new(&dir).unwrap();
     assert!(dir.join("prepare/inputs/x").is_dir());
     assert_eq!(read(dir.join("prepare/describe/events.tsv")), "x");
@@ -166,8 +154,7 @@ fn sec_03_shell_8_details_confirmed_against_the_code_verification_pass_folder_mi
         "the one failure left its folder in place"
     );
 
-    // A second open has nothing left to move and says nothing — even the folder it
-    // could not rename is now an empty `step2`, which pass two takes as `inputs/`.
+    // A second open says nothing: the empty `step2` left behind is taken by pass two as `inputs/`.
     let (again, fails) = migrate::pass_two(&dir);
     assert!(again.is_empty() && fails.is_empty(), "{again:?} {fails:?}");
     assert!(dir.join("prepare/inputs/x").is_dir());

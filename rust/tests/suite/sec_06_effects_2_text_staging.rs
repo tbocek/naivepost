@@ -1,12 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview S3 — the `06-text` staging branch, in its own binary.
-//
-// The caption form and its arm live in process-wide slots (`LAST_TEXT_WINDOW`, `TEXT_ARMED`), so this scenario
-// cannot share a test binary with any other window-building check -- the harness rule every live fixture here
-// follows, and the reason `06-text` sits alone here rather than beside the menu check in
-// `sec_06_effects_2_staging.rs`.
-//
-// It calls the snapshot's own staging entry point and asserts what the shot depends on: the form open at the
-// line's second, its heading spelled by `fx_text`, and its words field holding the caption the shot types in.
+// §06-effects §2 S3, the `06-text` staging branch: the form open at the line's second, its heading, and the
+// caption in its words field. Its own binary, since the caption form and its arm are process-wide slots.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,12 +13,9 @@ use common::settle;
 
 static RAN_TEXT_STAGE: AtomicBool = AtomicBool::new(false);
 
-/// The second the `06-text` shot places its line at, mirrored from the staging branch's own value so a change
-/// there without a change here fails loudly. (The branch spells 81.0 so the heading reads `Text at 1:21`, as
-/// `spec/img/06-text.png` shows it.)
+/// Mirrored from the staging branch (81.0 makes the heading read `Text at 1:21`, as `spec/img/06-text.png` shows).
 const LINE_SECOND: f64 = 81.0;
 
-// The shared builder, under the name these checks already call: an empty Cut opened on the Cut page.
 use common::cut_page_empty as cut_page;
 
 /// First widget in this window's tree carrying this name (`ui::find_widget_by_name` is crate-private).
@@ -45,13 +35,11 @@ fn find_widget(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 
 fn staged_text_shot_has_its_form_open(app: &adw::Application) {
     let window = cut_page(app);
-    // The staging entry point itself, not a re-run of its steps: if the branch is ever dropped, `paint` returns
-    // false and this fires rather than the shot quietly becoming the bare page again.
+    // The staging entry point itself: a dropped branch makes `paint` return false.
     let owned = naivepost::snapshot_effects::paint(
         &window,
         std::path::Path::new("/tmp/f3_4_text_staging"),
-        // The PNG this staging would write its sidecar beside; `06-text` writes none, so the path is only
-        // carried through the door (the lane screen is the one that puts a second image next to it).
+        // `06-text` writes no sidecar, so this path is only carried through the door.
         std::path::Path::new("/tmp/f3_4_text_staging.png"),
         "06-text",
     );
@@ -69,8 +57,6 @@ fn staged_text_shot_has_its_form_open(app: &adw::Application) {
         fx_text::LOWER_THIRD,
         "a click puts the caption across the lower third, as `spec/img/06-text.png` shows"
     );
-    // The heading the shot shows, spelled by the module that owns it -- and the app's own `tools::mm_ss`, not a
-    // hand-rolled copy of it, so the two can never drift.
     assert_eq!(
         fx_text::form_title(form.t),
         format!("Text at {}", naivepost::tools::mm_ss(form.t))
@@ -90,7 +76,6 @@ fn staged_text_shot_has_its_form_open(app: &adw::Application) {
             "`{field}` is not on screen in the staged shot"
         );
     }
-    // The words field the shot types into is the form's own TextView, and it holds what staging put in it.
     let words = find_widget(window.upcast_ref(), "text-field-words")
         .and_then(|w| w.downcast::<gtk::TextView>().ok())
         .expect("the caption form draws its words field");
@@ -131,11 +116,8 @@ fn sec_06_effects_2_the_lane_and_the_preview_s3_the_staged_text_shot_has_its_for
     );
 }
 
-/// §F3.4 S4 (`PREVIEW = RENDER`, and the shot has to show the words): a placed caption is only painted where
-/// `fx_lane::visibility_at` says it is visible. The staging used to leave the red line AT the record's own first
-/// second, and `visibility_at` ramps the fade-in from there (`(t - from) / trans`), so the frame painted the
-/// caption at alpha 0.0 -- an invisible caption on a screen whose whole point is the caption. This pins both
-/// edges of that ramp: zero AT the record's second, full once the fade has run out.
+/// §F3.4 S4 (`PREVIEW = RENDER`): a caption is painted only where `fx_lane::visibility_at` says it is visible, so
+/// the shot's line stands past the fade-in.
 #[test]
 fn f3_4_s4_the_placed_caption_is_visible_at_the_second_the_shot_paints_it() {
     use naivepost::cut::Fx;
@@ -149,16 +131,13 @@ fn f3_4_s4_the_placed_caption_is_visible_at_the_second_the_shot_paints_it() {
         text: fx_text::SNAPSHOT_CAPTION.to_string(),
         ..Default::default()
     };
-    // An overlay the paused preview draws at all: a zoom's rect and a rate's mask are guides, a caption is ink.
     assert!(
         naivepost::fx_lane::drawn_paused(naivepost::cut::EffectKind::Text),
         "a caption must be one of the kinds the paused frame paints"
     );
-    // The bug: standing exactly on the record's first second, the fade-in has not started -- alpha 0.0.
+    // On the record's first second the fade-in has not started.
     assert_eq!(naivepost::fx_lane::visibility_at(&caption, 81.0), 0.0);
-    // What the staging now does instead: one second inside, past the whole fade-in, fully visible.
     assert_eq!(naivepost::fx_lane::visibility_at(&caption, 82.0), 1.0);
-    // And the far edge keeps working: inside the fade-out the caption is partly there, past the span it is gone.
     assert!(
         (naivepost::fx_lane::visibility_at(&caption, 83.9) - (84.0 - 83.9) / 0.3).abs() < 1e-9,
         "the fade-out half of the ramp is what the preview paints too"

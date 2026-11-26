@@ -1,22 +1,6 @@
-//! §F5.7 "Words on the thumbnail" (S5) through the REAL drag over the picture, which is the half of the
-//! item no other file drives: the four corners a drag ends with are the ones the gesture sees, so a
-//! regression here is invisible to the logic tests in `produce_screen.rs`.
-//!
-//! Three clauses, one test each:
-//! - the box's corners line up with the PICTURE's edges and middles when they land within §A's
-//!   `OVERLAY_SNAP_PX`, and a drag nowhere near a target is left alone (a snap that swallowed every drag
-//!   would look identical to a working one in the positive case alone);
-//! - corners line up with ANOTHER box's edges, which is the half of "the picture's and each other's"
-//!   that needs the marks the page already holds;
-//! - a box under §A's `OVERLAY_MIN_PX` floor is a look, not a box: nothing is stored and no dialog opens.
-//!
-//!   The fourth test pins the dialog §A draws: heading, explanation, the words box, and Remove / Cancel /
-//!   Save in that order, answered by its real response the way `produce_screen_widgets.rs` answers a reword.
-//!
-//! ONE `Application::run` per binary, so the checks run back to back inside `run_round`, each recording
-//! its own failure instead of poisoning the next. cwd is pinned to this test's private temp folder
-//! BEFORE the run: the session folder a window writes is relative to cwd, and a nested
-//! `<...>/session.naivepost/session.naivepost` is what a cwd already inside a project produces.
+//! §F5.7 S5 "Words on the thumbnail" through the real drag over the picture: corners snap to the picture's and other
+//! boxes' edges and middles within `OVERLAY_SNAP_PX`, a box under `OVERLAY_MIN_PX` is not stored, and §A's dialog
+//! offers Remove / Cancel / Save. One `Application::run`; the cwd is pinned to a private temp folder first.
 
 use std::sync::Mutex;
 
@@ -34,8 +18,7 @@ use naivepost::{produce_screen, ui};
 thread_local! {
     static CURRENT_APP: std::cell::RefCell<Option<adw::Application>> =
         const { std::cell::RefCell::new(None) };
-    /// Failures are collected, not thrown: the round runs every check so one red clause still reports
-    /// the others.
+    /// Collected, not thrown: one red clause still lets the others report.
     static FAILS: Mutex<Vec<String>> = const { Mutex::new(Vec::new()) };
 }
 
@@ -47,7 +30,6 @@ fn take_fails() -> Vec<String> {
     FAILS.with(|held| std::mem::take(&mut *held.lock().expect("failure log")))
 }
 
-/// cwd in its own folder under the pinned private cwd, so each check's session files cannot collide.
 fn in_root(name: &str) {
     let base = std::env::current_dir().expect("cwd pinned before the run");
     let root = base.join(name);
@@ -55,8 +37,7 @@ fn in_root(name: &str) {
     std::env::set_current_dir(&root).expect("cwd to the check root");
 }
 
-/// §1's "a session folder in the working directory" without a project path: `set_state` + `refresh`
-/// read the folder's narration state, and a folder that is no tree at all makes `refresh` return early.
+/// A session folder in the working directory, which `refresh` needs to draw anything.
 fn session_here() {
     let cwd = std::env::current_dir().expect("cwd pinned before the run");
     session(&cwd);
@@ -71,15 +52,11 @@ fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     window.set_default_size(1280, 980);
     window.present();
     settle();
-    // The page's wires ran once for the first window the process built, so the drag lives on THAT tree;
-    // `draw_into` finds the plate through the held window, so this window has to be the held one or the
-    // gesture below drags a plate of another window's size.
+    // The page's wires live on the first window's tree, so this window must be the held one.
     ui::produce_page::hold_window_for_test(&window);
     window
 }
 
-/// Publish a page state carrying exactly the given word boxes, and repaint so the chips and the plate
-/// show them. Repainting needs the window: `refresh` is the page's own door.
 fn publish_texts(window: &adw::ApplicationWindow, texts: Vec<TextMark>) {
     let state = ui::produce_page::ProduceState {
         texts,
@@ -95,8 +72,7 @@ fn plate_size(window: &adw::ApplicationWindow) -> (f64, f64) {
     (f64::from(bound.width()), f64::from(bound.height()))
 }
 
-/// Fire the picture's own drag the way the toolkit does: `drag-begin` carries the ABSOLUTE press and
-/// `drag-end` only the OFFSET from it (F2.8's rule, the same one `zoom_drag_widgets.rs` follows).
+/// `drag-begin` carries the absolute press and `drag-end` only the offset from it (F2.8's rule).
 fn drag(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) {
     let gesture = ui::produce_words_press::words_gesture_for_test(window)
         .expect("the page wired a drag onto the thumbnail picture");
@@ -105,7 +81,6 @@ fn drag(window: &adw::ApplicationWindow, from: (f64, f64), to: (f64, f64)) {
     settle();
 }
 
-/// The dialog, once it has actually appeared: the wait is on the fact itself, never on a pause.
 fn opened_dialog() -> adw::MessageDialog {
     wait_until("the words dialog opened", || {
         ui::produce_words::open_dialog().is_some()
@@ -127,8 +102,7 @@ fn answer(dialog: &adw::MessageDialog, response: &str, words: &str) {
     settle();
 }
 
-/// A mark's left / right edge and top / bottom edge, in the plate's own pixels — the units §A's
-/// snap distance and minimum box are stated in.
+/// In the plate's own pixels, the units §A's snap distance and minimum box are stated in.
 fn edges(mark: &TextMark, wide: f64, high: f64) -> (f64, f64, f64, f64) {
     let w = mark.wf * wide;
     let h = mark.hf * high;
@@ -144,7 +118,6 @@ fn near(value: f64, target: f64) -> bool {
     (value - target).abs() <= 1.0
 }
 
-/// The nearest of the plate's own three x-targets to a pixel, in pixels.
 fn distance_to_plate_target(value: f64, wide: f64) -> f64 {
     [0.0, wide / 2.0, wide]
         .iter()
@@ -152,8 +125,6 @@ fn distance_to_plate_target(value: f64, wide: f64) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// §A: "boxes snap to the picture's and each other's edges and middles". A corner inside
-/// `OVERLAY_SNAP_PX` of a target lands ON it; a corner further away keeps the pixel it was drawn at.
 fn held_app() -> adw::Application {
     APP.with(|held| {
         held.borrow()
@@ -173,8 +144,7 @@ fn f5_7_s5_a_dragged_box_snaps_to_the_pictures_edges_and_middles() {
     );
     publish_texts(&window, vec![]);
     let snap = produce_screen::OVERLAY_SNAP_PX;
-    // Left corner 6 px right of the plate's left edge; right corner 4 px left of its middle. Both are
-    // inside the radius, and neither is the pixel a hand released on.
+    // Left corner 6 px right of the plate's left edge, right corner 4 px left of its middle: both inside the radius.
     let from = (6.0, high * 0.2);
     let to = (wide / 2.0 - 4.0, high * 0.45);
     drag(&window, from, to);
@@ -203,8 +173,7 @@ fn f5_7_s5_a_dragged_box_snaps_to_the_pictures_edges_and_middles() {
             wide / 2.0
         ));
     }
-    // And the release that started the box must not have been nudged past the radius in the other
-    // direction: the width is exactly the plate's half, so the snap moved each corner by its own slack.
+    // The width is exactly the plate's half, so the snap moved each corner by its own slack.
     let width = right - left;
     if !near(width, wide / 2.0) {
         return fail(format!(
@@ -213,8 +182,7 @@ fn f5_7_s5_a_dragged_box_snaps_to_the_pictures_edges_and_middles() {
         ));
     }
 
-    // A free drag: both corners well outside the radius of every target (edges 0 / mid / right, and no
-    // marks are published), so nothing may move.
+    // A free drag: both corners well outside every target's radius, so nothing may move.
     publish_texts(&window, vec![]);
     let free_from = (wide * 0.25 + snap + 30.0, high * 0.6);
     let free_to = (wide * 0.25 + snap + 120.0, high * 0.8);
@@ -266,8 +234,7 @@ fn f5_7_s5_a_dragged_box_snaps_to_another_boxes_edge() {
     println!(
         "f5_7_s5 | existing box edges: left {ex_left:.1} right {ex_right:.1} px on a {wide:.1} px plate"
     );
-    // A new box whose RIGHT corner lands 5 px short of the existing box's right edge, inside the radius,
-    // while its left corner is nowhere near a target.
+    // The new box's right corner lands 5 px short of the existing box's right edge; its left is near no target.
     let from = (wide * 0.15, high * 0.7);
     let to = (ex_right - 5.0, high * 0.9);
     drag(&window, from, to);
@@ -298,7 +265,6 @@ fn f5_7_s5_a_dragged_box_snaps_to_another_boxes_edge() {
             "the new box's left edge {new_left:.1} was dragged onto a target it was not near"
         ));
     }
-    // The earlier box is untouched: a placed box is not moved by placing another.
     let (still_left, still_right, _, _) = edges(&marks[0], wide, high);
     if !near(still_left, ex_left) || !near(still_right, ex_right) {
         fail("placing a second box moved the first one".to_string());
@@ -350,9 +316,7 @@ fn f5_7_s5_a_box_under_the_minimum_is_not_a_box() {
     );
 }
 
-/// The dialog's three answers are buttons in its action area, which `adw::MessageDialog` does not expose
-/// by id (`response_widget` belongs to the GtkDialog this replaced). Reading the labels off the real
-/// buttons is the only way to pin §A's order — "Remove, Cancel, Save" — from the widget side.
+/// `adw::MessageDialog` exposes no buttons by id, so the labels are read off the real buttons to pin §A's order.
 fn answer_labels(dialog: &adw::MessageDialog) -> Vec<String> {
     fn walk(node: &gtk::Widget, out: &mut Vec<String>) {
         if let Some(button) = node.downcast_ref::<gtk::Button>() {
@@ -375,9 +339,6 @@ fn answer_labels(dialog: &adw::MessageDialog) -> Vec<String> {
     labels
 }
 
-/// §A's dialog shape, read off the real box the drag opened: heading text, the dim explanation, the
-/// multi-line editor, and the three answers in Remove / Cancel / Save order. Save goes through the
-/// dialog's own response, the route `produce_screen_widgets.rs` uses for a reword.
 fn f5_7_s5_the_dialog_offers_remove_cancel_and_save_in_order() {
     session_here();
     let window = produce_window(&held_app());
@@ -402,15 +363,13 @@ fn f5_7_s5_the_dialog_offers_remove_cancel_and_save_in_order() {
         labels.join(", "),
         body.chars().count()
     );
-    // A NEW box has no Remove: the destructive answer belongs to a box that already exists. Save and
-    // Cancel are the pair this dialog is drawn with, and they are the right-hand two of §A's three.
+    // A new box has no Remove: that answer belongs to a box that already exists.
     if labels != ["Remove", "Cancel", "Save"] && labels != ["Cancel", "Save"] {
         return fail(format!(
             "the dialog's answers are [{}], which is not §A's order Remove, Cancel, Save",
             labels.join(", ")
         ));
     }
-    // Save through the widget's response, and the words land in the box the drag drew.
     answer(&dialog, "save", "typed over the drag");
     let marks = ui::produce_page::read_state().texts;
     if marks.len() != 1 || marks[0].text != "typed over the drag" {

@@ -1,29 +1,14 @@
 //! F0.14 S9 (spec/03-shell.md §5b): the Profiles window sets a profile's Produce settings with the Produce page's
-//! own controls, not as text. The file keeps them as its `## produce` section; the template box never shows it.
-//! Its own file: `one_app_round` runs one round per process.
+//! own controls; the file keeps them as its `## produce` section, never shown in the template box.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::profile;
 
 use crate::common;
+use crate::common::find_in;
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Walk down from `node` for the widget named `name` (the Profiles window is a window of its own).
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
 
 #[test]
 fn f0_14_s9_the_profiles_window_sets_produce_with_the_produce_pages_own_controls() {
@@ -45,7 +30,6 @@ fn f0_14_s9_the_profiles_window_sets_produce_with_the_produce_pages_own_controls
             !text().contains("## produce"),
             "the Produce rows are not text in the box"
         );
-        // The Produce page's own controls, seeded from New's defaults.
         let preset = find_in(window.upcast_ref(), "setting-preset")
             .and_then(|w| w.downcast::<gtk::DropDown>().ok())
             .expect("the Preset dropdown");
@@ -62,7 +46,6 @@ fn f0_14_s9_the_profiles_window_sets_produce_with_the_produce_pages_own_controls
             .expect("the mono tick");
         assert!(!mono.is_active());
 
-        // Set them in the form and save: the file carries them as its `## produce` section.
         let at = naivepost::produce_screen::PRESETS
             .iter()
             .position(|p| *p == "veryslow")
@@ -83,7 +66,6 @@ fn f0_14_s9_the_profiles_window_sets_produce_with_the_produce_pages_own_controls
             .contains(&("Channels".to_string(), "on".to_string())));
         assert_eq!(parsed.produce.len(), 12, "every row is written");
 
-        // Opened again, the form shows them and the box still holds no produce text.
         dialog::load_from(&profile::dir(&paths).join("Encoded.txt"));
         common::settle();
         let preset = find_in(window.upcast_ref(), "setting-preset")
@@ -92,8 +74,7 @@ fn f0_14_s9_the_profiles_window_sets_produce_with_the_produce_pages_own_controls
         assert_eq!(face(&preset), "veryslow");
         assert!(!text().contains("## produce"));
 
-        // Laid out like a flowing form: wide, the pairs share lines; narrow, they stack; and however short the
-        // window, the template keeps its room to be read (the form once squeezed it out of sight).
+        // Wide, the pairs share lines; narrow, they stack; however short the window, the template keeps its room.
         let place = |name: &str| {
             find_in(window.upcast_ref(), name)
                 .and_then(|w| w.compute_bounds(&window))

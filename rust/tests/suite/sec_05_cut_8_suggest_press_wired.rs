@@ -1,10 +1,5 @@
-//! §05-cut#8 bullet 3, the WIRE: a real click on the Cut page's ▶ in the model mode, over a loopback fake
-//! server, leaving §8's lines where the person can see them.
-//!
-//! One scenario per binary — libadwaita initialises only inside the one `run_with_args` per process, the
-//! arrangement `tests/suite/f2_14_press_model.rs` documents. What the logic file proves with answers handed in,
-//! this proves through the socket: the status row carries the suggest wording while the call runs, and the
-//! log holds the §8 lines the loop now writes.
+//! §05-cut §8 bullet 3, the wire: a real click on the Cut page's ▶ in model mode, over a loopback fake server,
+//! leaves §8's lines in the status row and the log. One scenario per binary (one libadwaita run per process).
 
 use adw::prelude::*;
 
@@ -35,8 +30,7 @@ fn round(app: &adw::Application) {
             ("next", 25.0),
             ("end", 38.0),
         ]);
-    // Two asks: the first places a 0.5 s scene (under `cutpass::MIN_SCENE_SECONDS`, so the tool refuses it —
-    // a rejection, which is what §8 counts the web tools against), the second repairs it and finishes.
+    // Two asks: the first places a 0.5 s scene the tool refuses (a rejection §8 counts), the second repairs it.
     let llm = harness::FakeLlm::start(vec![
         tool_turn(&[
             (
@@ -66,9 +60,8 @@ fn round(app: &adw::Application) {
     point_llm_at(&llm.url());
     cut_suggest_land::point_session_at(Some(f.tree.clone()));
     let window = ui::build_window(app, &f.project, "Prepare");
-    // The fixture's User Context is one this window never derived from, so Cut's ▶ would ask the policy first
-    // (F0.7's second door) and spend a scripted reply on it; this test is about the suggestion, so the policy answers nothing.
-    ui::set_policy_sender_for_tests(|_req, _refusals| Vec::new());
+    // An empty User Context asks no policy first (F0.7 S1), so Cut's ▶ goes straight to the suggestion.
+    ui::set_session_context("");
     window.present();
     ui::tab_button(&window, Page::Cut)
         .expect("the shell has a Cut tab")
@@ -78,20 +71,17 @@ fn round(app: &adw::Application) {
     ui::window_policy::write_policy_field("cutMode", "model", "this test", Origin::User);
     settle();
 
-    // THE CLICK, and the socket it opens.
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1, F2.14): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"
     );
     settle();
 
-    // The request the program actually sent, read from the server's side: the SECOND ask is the one §8 changed,
-    // because the first answer was refused. It carries the correction, and it carries no web tools — the same
-    // rule `cut_suggest::offers_web` states, proved against bytes on the wire rather than against a log line.
+    // The second ask, read on the server's side, carries the correction and no web tools (`cut_suggest::offers_web`).
     let seen = llm.drain();
     assert!(
         seen.len() >= 2,
@@ -114,8 +104,6 @@ fn round(app: &adw::Application) {
         "and the cut tools survive the withdrawal"
     );
 
-    // The log holds the §8 lines the loop now writes, and the status row carries a suggest sentence rather
-    // than a stale one — the page visibly knows a suggest ran.
     let logs = ui::window_logs();
     assert!(
         logs.iter()

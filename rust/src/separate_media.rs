@@ -1,14 +1,5 @@
-//! F1.2's media legs: the ffmpeg work one voice split needs around the separation model.
-//!
-//! [`crate::separate`] holds the rules and takes a `join` closure; [`crate::separate_run`] owns the wire half.
-//! This module touches the recording itself, in four commands:
-//!
-//! * S1 — decode the source to 44.1 kHz stereo pcm ([`crate::separate::decode_plan`]);
-//! * S2 — find the silences the chunk edges move to ([`silences`], the `-35 dB`/`0.4 s` pair [`crate::asr`] uses);
-//! * S3 — cut one piece out of that decode ([`crate::asr::cut_plan`]) and mix stems into one rest ([`mix_filter`]);
-//! * S4 — join the parts back, and for a video mux the rest with the picture copied and FLAC sound.
-//!
-//! Every command goes through [`crate::subprocess::run`], which logs the argv (§8).
+//! F1.2's media legs: the ffmpeg work one voice split needs around the separation model — decode (S1), silences
+//! (S2), cut and mix (S3), join and mux (S4).
 
 use std::path::{Path, PathBuf};
 
@@ -17,19 +8,16 @@ use crate::layout::Tree;
 use crate::run_stages;
 use crate::separate;
 
-/// §inventory/prepare.md B.1: the split's scratch folder, `<base>.work` beside the products under `stems/`.
-/// Removed on entry and on success only: after a failure the parts are what a person can look at, and the
-/// resume rule reads them.
+/// §inventory/prepare.md B.1: removed on entry and on success only; after a failure the parts are kept to look at.
 pub fn work_dir(tree: &Tree, lane: &str) -> PathBuf {
     tree.stems_dir().join(format!("{lane}.work"))
 }
 
-/// The decoded audio a split cuts its chunks from: `<lane>.pcm` in the work dir.
 pub fn decoded_file(work: &Path, lane: &str) -> PathBuf {
     work.join(format!("{lane}.pcm"))
 }
 
-/// Clear a work dir that an earlier run left behind. Absent is the normal case.
+/// Absent is the normal case.
 pub fn clear_work(dir: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
@@ -38,7 +26,6 @@ pub fn clear_work(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// The ffmpeg to run: the configured box when the settings name one, else the plain tool name.
 pub fn program(configured: &str) -> String {
     let trimmed = configured.trim();
     if trimmed.is_empty() {
@@ -47,10 +34,7 @@ pub fn program(configured: &str) -> String {
     trimmed.to_string()
 }
 
-/// S1: the source decoded to 44.1 kHz stereo pcm, the format the separation models were trained on.
-///
-/// `.pcm` rather than `.wav`: `decode_plan` ends in headerless `-f s16le`. The seek inside [`cut`] is exact
-/// on it, so the chunks come from one decode.
+/// S1: headerless `.pcm` (`decode_plan` ends in `-f s16le`), so the seek inside [`cut`] is exact on one decode.
 pub fn decode(
     program: &str,
     source: &Path,
@@ -77,15 +61,8 @@ pub fn decode(
     Err(format!("{shown_out}: the decode produced nothing"))
 }
 
-/// S2: where the recording is quiet long enough to cut in: `silencedetect` with [`crate::asr::QUIET_DB`]/
-/// [`crate::asr::QUIET_MIN`], so one threshold decides both. Each silence is folded to its MIDPOINT, the
-/// point farthest from either edge, which [`crate::separate::chunk_plan`] moves a nominal edge to.
-///
-/// No silences is a normal answer (cuts land on the clock). A silencedetect that fails outright is reported,
-/// or a file whose measurement failed would be cut mid-word with no trace of why.
-///
-/// The detector writes to STDERR while [`crate::subprocess::run`] returns stdout only, so this reads the
-/// report itself through [`report`].
+/// S2: `silencedetect` with [`crate::asr::QUIET_DB`]/[`crate::asr::QUIET_MIN`], each silence folded to its midpoint.
+/// No silences is normal; a detector that fails outright is reported, or a cut mid-word would leave no trace why.
 pub fn silences(program: &str, decoded: &Path) -> Result<Vec<f64>, String> {
     let filter = format!(
         "silencedetect=n={}dB:d={}",
@@ -97,8 +74,7 @@ pub fn silences(program: &str, decoded: &Path) -> Result<Vec<f64>, String> {
     Ok(midpoints(&body))
 }
 
-/// S2 for the ASR and the aligner: the quiet stretches themselves, not midpoints. [`crate::asr`]'s cuts and
-/// [`crate::align`]'s voiced-second shares need both edges. Same tool, threshold and report as [`silences`].
+/// S2 for the ASR and the aligner: the quiet stretches themselves, both edges.
 pub fn spans(program: &str, decoded: &Path) -> Result<Vec<crate::asr::Silence>, String> {
     let filter = format!(
         "silencedetect=n={}dB:d={}",
@@ -110,7 +86,6 @@ pub fn spans(program: &str, decoded: &Path) -> Result<Vec<crate::asr::Silence>, 
     Ok(fold_spans(&body))
 }
 
-/// Pair every `silence_start:`/`silence_end:` in a detector report into a span, ignoring the rest of ffmpeg's output.
 pub fn fold_spans(report: &str) -> Vec<crate::asr::Silence> {
     let mut found: Vec<crate::asr::Silence> = Vec::new();
     let mut open: Option<f64> = None;
@@ -125,14 +100,11 @@ pub fn fold_spans(report: &str) -> Vec<crate::asr::Silence> {
             }
         }
     }
-    // A recording that ends quiet never prints `silence_end`; its last gap is left out, as inventing an end
-    // would move a cut past the last sound.
+    // A recording that ends quiet never prints `silence_end`; inventing an end would move a cut past the last sound.
     found.sort_by(|a, b| a.start.total_cmp(&b.start));
     found
 }
 
-/// Fold every `silence_start:`/`silence_end:` pair in a detector report to its midpoint.
-/// Split out of [`silences`] so the folding is testable without a tool.
 pub fn midpoints(report: &str) -> Vec<f64> {
     let mut found: Vec<f64> = Vec::new();
     let mut open: Option<f64> = None;
@@ -155,8 +127,7 @@ pub fn midpoints(report: &str) -> Vec<f64> {
     found
 }
 
-/// Run the detector over a file and hand back what it printed, stdout and stderr together (ffmpeg puts a
-/// filter's report on stderr). No log sink: hundreds of lines would drown the window's log.
+/// Stdout and stderr together (ffmpeg reports on stderr); no log sink, or hundreds of lines would drown the log.
 fn report(program: &str, decoded: &Path, filter: &str) -> Result<String, String> {
     use std::process::{Command, Stdio};
     let args = [
@@ -168,7 +139,7 @@ fn report(program: &str, decoded: &Path, filter: &str) -> Result<String, String>
         "null",
         "-",
     ];
-    // §8: the command line is logged before it starts; `log_line` does that for this leg, which prints nothing else.
+    // §8: the command line is logged before it starts.
     let _ = crate::subprocess::log_line(program, &args);
     let out = Command::new(program)
         .args(args)
@@ -184,31 +155,27 @@ fn report(program: &str, decoded: &Path, filter: &str) -> Result<String, String>
     Err(crate::subprocess::failure(program, &args, &combined))
 }
 
-/// One `silence_start: 12.34` line's number, `None` for every other line.
 fn silence_start(line: &str) -> Option<f64> {
     let after = line.split_once("silence_start:")?.1.trim();
     after.split_whitespace().next()?.parse().ok()
 }
 
-/// The matching `silence_end:` number.
 fn silence_end(line: &str) -> Option<f64> {
     let after = line.split_once("silence_end:")?.1.trim();
     after.split_whitespace().next()?.parse().ok()
 }
 
-/// `P.machine.asrQuietDB`, read off the module that owns it so the two stages cannot drift apart.
+/// Read off the module that owns it so the two stages cannot drift apart.
 fn asr_db() -> f64 {
     crate::asr::QUIET_DB
 }
 
-/// The chunk's file name as the split uses it: `lecture-c00.wav`, not `c00.wav`. The name lands in
-/// `requests.tsv`'s job column and the upload's filename header, so it must say which recording it is of.
+/// `lecture-c00.wav`, not `c00.wav`: the name lands in `requests.tsv` and the upload header.
 pub fn chunk_file(lane: &str, index: usize) -> String {
     format!("{lane}-{}", crate::asr::part(index))
 }
 
-/// S3: cut `[from, to)` out of the decode. `-ss` before `-i` is [`crate::asr::cut_plan`]'s rule and exact
-/// here: the headerless pcm has no keyframes.
+/// S3: `-ss` before `-i` is exact here: the headerless pcm has no keyframes.
 pub fn cut(
     program: &str,
     decoded: &Path,
@@ -235,8 +202,7 @@ pub fn cut(
     Err(format!("{}: the cut produced nothing", out.display()))
 }
 
-/// S3's mix filter for a reply that sent several stems where the rest should be: each stem is an input,
-/// [`crate::separate::amix`] mixes them with `normalize=0` (they must sum back to one recording).
+/// S3: each stem an input, mixed with `normalize=0` so they sum back to one recording.
 pub fn mix_filter(stems: usize) -> String {
     let mut filter = String::new();
     for index in 0..stems {
@@ -245,8 +211,7 @@ pub fn mix_filter(stems: usize) -> String {
     format!("{filter}{}", separate::amix(stems))
 }
 
-/// S3: mix N downloaded stems into one rest file, only when the reply named more than one stem for the rest
-/// (a RoFormer needs no mix; an HTDemucs answers four).
+/// S3: only when the reply named more than one stem for the rest (an HTDemucs answers four).
 pub fn mix(
     program: &str,
     stems: &[PathBuf],
@@ -275,8 +240,7 @@ pub fn mix(
         .map_err(|err| format!("{}: {err}", out.display()))
 }
 
-/// S4: the parts of one half joined by the concat DEMUXER, not the `concat` filter: the parts are already the
-/// same format, so a copy keeps the server's bytes. The list file lives in the work dir.
+/// S4: the concat demuxer, not the filter: the parts share a format, so a copy keeps the server's bytes.
 pub fn join_parts(
     program: &str,
     parts: &[PathBuf],
@@ -322,8 +286,7 @@ pub fn join_parts(
         .map_err(|err| format!("{}: {err}", out.display()))
 }
 
-/// S4: a video's rest muxed with the ORIGINAL picture copied and FLAC sound (no re-encode; lossless
-/// because Cut will splice on it later).
+/// S4: the original picture copied and FLAC sound, lossless because Cut will splice on it later.
 pub fn mux_video(
     program: &str,
     source: &Path,

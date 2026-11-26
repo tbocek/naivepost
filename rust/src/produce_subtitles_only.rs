@@ -1,18 +1,11 @@
-//! 08 F5.3 S2b (new, 2026-11-20) — a change of Translate alone is not a new video.
-//!
-//! The stamp weighs the ticked languages beside the encoder settings, so ticking German after a render made the whole
-//! video read as stale and ▶ asked to overwrite it — an encode of many minutes for a subtitle (the person: "I just want
-//! a German translation, why did it ask me to overwrite?"). Here the gate is asked again with Translate as the finished
-//! video carries it (the sheets `final.<code>.srt` beside it); when THAT is the stored stamp, only the languages
-//! changed, and ▶ translates the new ones off the video's own sheet (`final.srt`, already on the finished clock),
-//! drops the ones no longer ticked, and — with the subtitles a track in the file — sets the tracks again with the
-//! picture and sound copied. No encode, no question.
+//! 08 F5.3 S2b: a change of Translate alone is not a new video — ▶ translates off `final.srt`, drops unticked
+//! sheets and sets the tracks again with picture and sound copied. No encode, no question.
 
 use crate::layout::Tree;
 use crate::produce_subtitles as subs;
 use crate::project::Produce;
 
-/// The translated languages the finished video carries: each known language whose sheet stands beside it.
+/// Each known language whose sheet stands beside the video.
 pub fn carried(tree: &Tree, languages: &[crate::roles::Language]) -> Vec<String> {
     languages
         .iter()
@@ -21,8 +14,7 @@ pub fn carried(tree: &Tree, languages: &[crate::roles::Language]) -> Vec<String>
         .collect()
 }
 
-/// Is the stored stamp these settings' with Translate as the video carries it — written as the page stores a tick
-/// (the language's name) or as its code? Then nothing but the languages changed.
+/// Does the stored stamp match with Translate as the video carries it (as names or codes)? Then only languages changed.
 pub fn languages_only(
     stored: Option<&str>,
     settings: &Produce,
@@ -45,11 +37,9 @@ pub fn languages_only(
     })
 }
 
-/// The run's opening line.
 pub const OPENING: &str =
     ">>> only the subtitle languages changed \u{2014} translating and setting the tracks, the video is not encoded again";
 
-/// The log line when it is done.
 pub fn done_line(added: &[String], dropped: &[String]) -> String {
     let names = |codes: &[String]| {
         codes
@@ -73,8 +63,7 @@ pub fn done_line(added: &[String], dropped: &[String]) -> String {
     said
 }
 
-/// Bring the finished video's subtitles to `settings`' Translate: translate what is newly ticked off `final.srt`,
-/// write its sheets, take out what is no longer ticked, and set the file's tracks again when they are a track in it.
+/// Translate what is newly ticked, take out what is not, and set the file's tracks again when they are in it.
 #[allow(clippy::too_many_arguments)] // the run's pieces, each handed in so a test scripts the model and ffmpeg
 pub fn run(
     tree: &Tree,

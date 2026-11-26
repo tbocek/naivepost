@@ -1,9 +1,5 @@
-// F2.12 S3/S5 (2026-11-19) — a still picture picked in Insert is placed by what its pixels are: see-through → an ▨ Image
-// overlay (an effect with a start and a stop, its box in the top-right corner); opaque → the SAME ▨ Image effect
-// filling the frame, black around it (second rewrite, same day: it was a scene laid OVER the footage, a violet block
-// and a section of its own that the band's trim could shrink only by dropping footage), the selection or 4 s from the
-// line, the camera's sound playing on. BETWEEN stays a choice; only the default changed. The user's first case: a
-// logo inserted at the line became a 4 s splice the band drew as marker lines.
+// F2.12 S3/S5: a still picked in Insert is placed by its pixels: see-through → an ▨ Image overlay in the corner box;
+// opaque → the same ▨ Image filling the frame, black around it. BETWEEN stays a choice.
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_insert as ins;
 use naivepost::cut_select::{Scope, Selection};
@@ -24,8 +20,7 @@ fn footage(spans: &[(f64, f64, i32)]) -> Cut {
     }
 }
 
-/// A PNG written through cairo: `see_through` leaves its left half fully transparent, else every pixel is opaque —
-/// an RGBA file whose alpha says nothing, like the user's screenshot.
+/// `see_through` leaves the left half transparent; else every pixel is opaque, in RGBA whose alpha says nothing.
 fn png(dir: &std::path::Path, name: &str, see_through: bool) -> std::path::PathBuf {
     let surface =
         gtk4::cairo::ImageSurface::create(gtk4::cairo::Format::ARgb32, 64, 32).expect("surface");
@@ -105,7 +100,7 @@ fn a_still_opens_on_overlay_when_see_through_and_full_frame_when_not() {
         end: 18.0,
         scope: Scope::Footage { row: 0 },
     };
-    // No selection: overlay or over, 4 s, never the splice it used to be.
+    // No selection: overlay or over, 4 s.
     let clear = ins::form_plan_with("logo.png", None, None, false, false, Some(true));
     assert_eq!(
         (clear.mode, clear.seconds, clear.overlay_shown),
@@ -115,7 +110,7 @@ fn a_still_opens_on_overlay_when_see_through_and_full_frame_when_not() {
     let solid = ins::form_plan_with("shot.png", None, None, false, false, Some(false));
     assert_eq!((solid.mode, solid.seconds), (ins::Mode::Full, 4.0));
     assert!(!solid.sound_shown, "a full frame replaces no sound");
-    // A still's choices: BETWEEN, the full frame, the box — OVER is not offered to it any more.
+    // A still offers BETWEEN, the full frame and the box, not OVER.
     assert_eq!(
         (solid.full_shown, solid.overlay_shown, solid.over_shown),
         (true, true, false)
@@ -145,9 +140,7 @@ fn a_still_opens_on_overlay_when_see_through_and_full_frame_when_not() {
     );
 }
 
-/// The user's screenshot, 13:39–13:49 over two cameras' scenes (2026-11-19): an opaque still FILLS the frame as an
-/// ▨ Image effect — no scene is written, the scenes stay exactly as they were, its box is the whole picture with black
-/// behind the still, its ends are hard cuts. An answer of OVER for a still lands the same full frame.
+/// An opaque still over two scenes fills the frame as one ▨ Image effect and writes no scene; OVER lands the same.
 #[test]
 fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
     let before = footage(&[(800.0, 822.2, 1), (822.2, 884.57, 1)]);
@@ -184,12 +177,11 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
             "Screenshot From 2026-11-19 20-41-21.png \u{2014} fills the frame 13:39\u{2013}13:48, black around it, \
              the camera's sound plays on \u{2014} \u{21b6} Undo takes it back"
         );
-        // It spans the scene boundary at 13:42.2: the effect does not care where a scene ends.
+        // It spans the scene boundary at 13:42.2.
         assert!(fx.t < 822.2 && fx.t + fx.dur > 822.2);
-        // The camera's sound plays on under it: an effect mutes nothing.
         assert!(!naivepost::cut_hear::mix_at(&cut.segs, &cut.fx, 825.0, 1.0).footage_muted);
     }
-    // Where the cut keeps no footage, the frame it would fill is never seen: refused, nothing written.
+    // No footage under it: refused, nothing written.
     let mut bare = footage(&[(0.0, 5.0, 0)]);
     let was = bare.clone();
     let lost = ins::Answer {
@@ -207,7 +199,6 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
         Err(ins::nothing_under("shot.png", 10.0))
     );
     assert_eq!(bare, was);
-    // `place` writes scenes only: the full frame is an effect, as the corner box is.
     let mut untouched = footage(&[(0.0, 30.0, 0)]);
     assert_eq!(
         ins::place(
@@ -220,7 +211,6 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
         ),
         Err(ins::OVERLAY_IS_AN_EFFECT.to_string())
     );
-    // BETWEEN is still a choice: picked, the same still splices.
     let mut spliced = footage(&[(0.0, 30.0, 0)]);
     ins::place(
         &mut spliced,
@@ -232,7 +222,6 @@ fn an_opaque_still_fills_the_frame_as_an_image_effect_and_cuts_no_scene() {
     )
     .unwrap();
     assert!(spliced.segs.iter().any(|seg| seg.is_insert()));
-    // An overlay is an effect, not a segment.
     let mut untouched = footage(&[(0.0, 30.0, 0)]);
     assert_eq!(
         ins::place(
@@ -260,7 +249,6 @@ fn a_see_through_still_becomes_an_image_overlay_in_the_top_right_corner() {
         fx.hf.unwrap(),
     );
     assert!((wf - 0.2).abs() < 1e-9, "a fifth of the width: {wf}");
-    // The picture's shape on a 16:9 frame: 0.2 × 16/9 / 2.
     assert!((hf - 0.2 * 16.0 / 9.0 / 2.0).abs() < 1e-9, "{hf}");
     assert!(
         (cx + wf / 2.0 - 0.97).abs() < 1e-9,
@@ -274,7 +262,6 @@ fn a_see_through_still_becomes_an_image_overlay_in_the_top_right_corner() {
         ins::overlay_status("/x/logo.png", 13.0, 17.0),
         "logo.png \u{2014} transparent, placed as an overlay 00:13\u{2013}00:17 \u{2014} \u{21b6} Undo takes it back"
     );
-    // A picture too tall for the corner is narrowed so it still fits the frame.
     let tall = naivepost::fx_svg::corner_box(0.1, 16.0 / 9.0);
     assert!(tall.cy + tall.hf / 2.0 <= 1.0 && tall.wf < 0.2, "{tall:?}");
 }
@@ -314,12 +301,10 @@ fn taking_an_insert_out_gives_its_footage_back() {
         ins::taken_out_status(&taken),
         "removed card.svg \u{2014} \u{21b6} Undo takes it back"
     );
-    // Footage is not an insert.
     assert_eq!(ins::take_out(&mut spliced, 0), None);
 }
 
-/// F2.12 S5 (2026-11-19, the form is live): every answer takes the insert out and puts the next in its place — each
-/// mode leaving its own shape, the footage given back whole, an overlay keeping the box it was moved to.
+/// F2.12 S5: every answer takes the insert out and puts the next in its place, each mode in its own shape.
 #[test]
 fn a_live_answer_takes_the_insert_out_and_lands_in_its_place() {
     let base = footage(&[(0.0, 30.0, 1)]);
@@ -387,8 +372,7 @@ fn a_live_answer_takes_the_insert_out_and_lands_in_its_place() {
     ins::place_answer(&mut next, &still(ins::Mode::Overlay, 6.0), Some(&taken)).expect("again");
     assert_eq!(next.fx.len(), 1, "in its place, not beside it");
     assert_eq!((next.fx[0].dur, next.fx[0].cx), (6.0, Some(0.3)));
-    // The box switched to the full frame: the same record's place, the whole picture now, black behind it — and back
-    // to the corner box; a bar moved on the band keeps the second it was moved to.
+    // Switched to the full frame and back to the corner box; a bar moved on the band keeps the second it was moved to.
     next.fx[0].t = 12.0;
     let boxed = ins::Placement::Overlay(Box::new(next.fx[0].clone()));
     let taken = ins::take_placement(&mut next, &boxed).expect("the box");

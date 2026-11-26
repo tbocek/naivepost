@@ -1,10 +1,5 @@
-//! §05-cut#1-screen — the Cut page's picture row lays its grid out from what the FOLDER actually holds.
-//!
-//! The row is painted one cell per extracted frame, so two facts decide whether it reads as pictures at all: the
-//! spacing comes from the folder's own stamp names (not a guessed frame rate), and every listed frame marks its
-//! own cell instead of leaving a flat band. Both are measured off the painted surface — `snapshot_lane::write_png`
-//! is the same door `just snapshot 06-lane` writes its shot with — and compared against the SAME row painted with
-//! no frames listed, which is what a flat band is byte for byte.
+//! §05-cut §1 Screen: the picture row lays its grid out from what the folder holds, spaced by the stamp names,
+//! each listed frame marking its own cell; compared against the same row painted with no frames.
 
 use std::path::{Path, PathBuf};
 
@@ -13,14 +8,14 @@ use naivepost::fx_lane;
 use naivepost::snapshot_lane;
 use naivepost::ui::cut_tracks;
 
-/// This test binary's own folder — never a fixed path, since the suite runs files in parallel.
+/// This test binary's own folder: the suite runs files in parallel.
 fn temp_root(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("np-cutcuts-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp root created");
     dir
 }
 
-/// Decode a PNG the way a person's viewer would: through gdk-pixbuf, from the FILE on disk.
+/// Decode a PNG through gdk-pixbuf from the file on disk, as a viewer would.
 fn decode(path: &Path) -> Decoded {
     let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file(path)
         .unwrap_or_else(|why| panic!("{}: {why}", path.display()));
@@ -29,7 +24,7 @@ fn decode(path: &Path) -> Decoded {
         3,
         "cairo's opaque PNG decodes to RGB, alpha dropped"
     );
-    // `pixels()`' slice is only valid while the pixbuf lives, so it is copied out and nothing borrows past it.
+    // `pixels()`' slice lives only as long as the pixbuf, so it is copied out.
     let bytes = unsafe {
         std::slice::from_raw_parts(
             pixbuf.pixels().as_ptr(),
@@ -71,8 +66,7 @@ impl Decoded {
     }
 }
 
-/// Write a 1x1 pure-red PNG with cairo, decode it and assert the byte order is R,G,B — the pin every sample below
-/// rests on. A test that guessed B,G,R would read blue as red and every compare would be against the wrong channel.
+/// Pins the byte order R,G,B on a 1x1 red PNG: every sample below rests on it.
 fn pin_channel_order(dir: &Path) {
     let path = dir.join("channel-order.png");
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 1, 1).expect("a 1x1 surface");
@@ -105,11 +99,9 @@ fn lane_geo(lane_rows: usize) -> LaneGeo {
     }
 }
 
-/// §1: the listed frames mark their own cells — a row with frames in it is NOT the flat band an empty lane paints.
 #[test]
 fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
-    // The painted row: a flat band shows ONE colour across its width however many frames are listed, so counting
-    // distinct samples along the row is what separates "pictures" from "grey".
+    // A flat band shows one colour across its width, so distinct samples along the row mean pictures.
     let dir = temp_root("row-cells");
     pin_channel_order(&dir);
     let cut = snapshot_lane::staged_cut();
@@ -118,9 +110,7 @@ fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
     let shot = decode(&out);
     let bars = fx_lane::lane_layout(&cut.fx);
     let geo = lane_geo(bars.iter().map(|b| b.row).max().unwrap_or(0) + 1);
-    // Compared against the SAME row painted with no frames listed: that is what a flat band is, byte for byte, and
-    // it is asked of the painter rather than assumed — an empty lane costs one row (`fx_lane::row_count`), so the
-    // bare cut's `pictures_top_px` would be a different y and the comparison would prove nothing.
+    // The same row painted with no frames, asked of the painter (an empty lane shifts `pictures_top_px`).
     let bare = Cut {
         fx: Vec::new(),
         ..cut.clone()
@@ -128,9 +118,7 @@ fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
     let bare_out = dir.join("bare-row.png");
     crate::common::lane_png(&bare, &dir, &bare_out).expect("the bare lane paints");
     let bare_shot = decode(&bare_out);
-    // The row's FILM part only: the wave strip owns the bottom of every row (`Rows::wave_top`), so a sample down
-    // there differs between the two surfaces for reasons that have nothing to do with thumbnails. Both surfaces are
-    // painted from the same cut, so their rows begin at the same y and a difference means "a frame changed this".
+    // The film part only: the wave strip owns the bottom of every row (`Rows::wave_top`).
     let film_bottom = geo.pictures + cut_tracks::THUMB_DEFAULT_PX as f64 - cut_tracks::ROW_WAVE_PX;
     let ys: Vec<i32> = ((geo.pictures + 4.0) as i32..film_bottom as i32)
         .step_by(6)
@@ -145,9 +133,7 @@ fn sec_05_cut_1_screen_a_listed_frame_marks_its_own_cell() {
             }
         }
     }
-    // How much of the row the listed frames CAN cover: the seconds from their first stamp to their last, at the
-    // lane shot's own zoom (the film strip tiles that stretch with pictures). Asked of the frames `write_png` itself
-    // staged (the same door it paints from), so the bound tracks the fixture rather than a guess about it.
+    // How much of the row the listed frames can cover, at the lane shot's zoom, from the frames `write_png` staged.
     naivepost::ui::cut_picture::set_snapshot_dir(&dir);
     let paths = naivepost::ui::cut_picture::snapshot_frame_tree()
         .map(|tree| cut_tracks::frame_paths(&tree, "session-tape"))

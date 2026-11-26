@@ -1,6 +1,5 @@
-//! F2.1 S1 / F2.2 S5 — only ▶✂ silences the sound past a kept stretch's end; ▶ plays everything, cuts and all, also
-//! when it takes over from ▶✂ without a new cue. First rewrite: after a ▶✂ the dropped stretches played silent in ▶.
-//! The window's own ▶ tick is what clears it, so the check runs the real window.
+//! F2.1 S1 / F2.2 S5: only ▶✂ silences the sound past a kept stretch's end; ▶ plays everything, also when it takes
+//! over from ▶✂ without a new cue. The window's own ▶ tick clears it, so the check runs the real window.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,7 +19,6 @@ fn fixture_dir() -> std::path::PathBuf {
     dir
 }
 
-/// Let the window's loops run for `ms`.
 fn run_for(ms: u64) {
     let context = glib::MainContext::default();
     let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
@@ -48,8 +46,7 @@ fn check(app: &adw::Application) {
         .emit_clicked();
     common::wait_for_stable_layout(&window);
 
-    // ▶✂ is the preview and a stretch's end is silenced in the stream (set on the player directly: this window plays
-    // no file to put a session second on). Paused, so no loop moves it: it holds while ▶✂ is the preview.
+    // Set on the player directly (this window plays no file); paused, so no loop moves it.
     ui::set_preview_state(true, false, transport(false));
     naivepost::play_built_in::silence_from(Some(5.0));
     run_for(250);
@@ -59,7 +56,7 @@ fn check(app: &adw::Application) {
         "while ▶✂ is the preview, the stretch's end holds"
     );
 
-    // Pressing ▶ clears it in the same moment, before ▶ plays a sample: no tick has run when this is read.
+    // Cleared the moment ▶ is pressed: no tick has run when this is read.
     let runs = [(0.0, 60.0)];
     let _ = ui::press_play_recording(&window, &runs);
     assert_eq!(

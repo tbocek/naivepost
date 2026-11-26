@@ -1,7 +1,5 @@
 // F5.2 S10 / §08 §6: a render that ends early leaves no stamp vouching for what it left, and never a broken video
-// under the finished one's name. First rewrite: planning deleted the sidecars but kept the old stamp, and the mux wrote
-// `final.mp4` in place, so after a failed or stopped mux the next ▶ called a damaged video "already what this page
-// describes".
+// under the finished one's name.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::produce_exec as exec;

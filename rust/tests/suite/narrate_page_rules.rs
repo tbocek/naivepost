@@ -1,9 +1,4 @@
-// §07-narrate#5-rules — spec/07-narrate.md §5, one test per clause and in §5's order.
-//
-// §5 is a paragraph of standing rules rather than a flow, so each test proves the rule holds through the module
-// that owns it: the record sorts itself, the refit moves lines onto the cut's numbers, the preview asks the render
-// its sound questions. Only the clauses nothing else had written down live in naivepost::narrate_rules, and those
-// are exercised here too — a rule restated twice is a rule that can be changed in one place only.
+//! §07-narrate#5-rules: one test per standing rule, in §5's order, each through the module that owns it.
 
 use std::path::PathBuf;
 
@@ -39,15 +34,12 @@ fn line(s: f64, e: f64, at: f64, text: &str) -> Entry {
     }
 }
 
-// --- clause 1: entries always sorted -------------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`Entries always sorted`): playing order is by clip then placement, and both directions of
-/// the file put it back — [`narration::Narration::sort`] is the one rule.
+/// Both directions of the file put it in playing order; [`narration::Narration::sort`] is the one rule.
 #[test]
 fn sec_07_narrate_5_rules_s1_entries_are_always_sorted() {
     let (root, tree) = tree("s1");
 
-    // Written out of order: a later clip first, and two lines on one clip with their placements swapped.
+    // Written out of order: a later clip first, and two placements on one clip swapped.
     let record = Narration {
         entries: vec![
             line(20.0, 30.0, 0.0, "the second clip"),
@@ -58,12 +50,11 @@ fn sec_07_narrate_5_rules_s1_entries_are_always_sorted() {
     };
     narration::save(&record, &tree).unwrap();
 
-    // Sorted on the way out, so the file itself is in playing order.
     let saved = narration::load(&tree).unwrap();
     let order: Vec<(f64, f64)> = saved.entries.iter().map(|e| (e.s, e.at)).collect();
     assert_eq!(order, vec![(1.5, 1.0), (1.5, 3.0), (20.0, 0.0)]);
 
-    // And a hand-edited file is put back on the way in rather than left for every reader to notice.
+    // A hand-edited file is put back in order on the way in.
     std::fs::write(
         tree.narration_json(),
         r#"{"entries": [{"s": 20.0, "e": 30.0, "text": "second"},
@@ -86,27 +77,20 @@ fn sec_07_narrate_5_rules_s1_entries_are_always_sorted() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// --- clause 2: a line's clip bounds are the cut's numbers -------------------------------------------------------
-
-/// §07-narrate#5-rules (`a line's clip bounds = the cut's numbers`): [`shell::refit`] moves lines onto the cut as
-/// it is now, keeping the second they speak over rather than their offset into a clip that has moved.
+/// [`shell::refit`] keeps the second a line speaks over, not its offset into a clip that moved.
 #[test]
 fn sec_07_narrate_5_rules_s2_a_line_holds_its_clips_numbers() {
-    // The same clip: not claimed as moved, however often the page is opened.
     let clips = [seg(10.0, 20.0)];
     let mut entries = vec![line(10.0, 20.0, 5.0, "one line")];
     assert_eq!(shell::refit(&clips, &mut entries), (0, 0));
     assert_eq!((entries[0].s, entries[0].at), (10.0, 5.0));
 
-    // The clip moved: the line follows, and `at` is re-based so it stays over the same moment of the recording.
-    // The new clip still brackets the old one — `clip_for` picks by overlap, so a cut that removed the line's
-    // video outright would leave it an orphan rather than move it (the case below).
+    // `clip_for` picks by overlap, so the moved clip still brackets the old one; `at` is re-based.
     let moved = [seg(15.0, 40.0)];
     let mut entries = vec![line(10.0, 20.0, 5.0, "one line")];
     assert_eq!(shell::refit(&moved, &mut entries), (1, 0));
     assert_eq!(entries[0].s, 15.0);
     assert_eq!(entries[0].e, 40.0);
-    // 15.0 was the session second; over a clip that now starts at 15 it is still 15.0 in — right at its head.
     assert_eq!(
         entries[0].at, 0.0,
         "the line kept its place against the video"
@@ -116,8 +100,7 @@ fn sec_07_narrate_5_rules_s2_a_line_holds_its_clips_numbers() {
         "the cut moved \u{2014} 1 line(s) followed their clips"
     );
 
-    // A clip taken out from under a line: the words survive and the count says so rather than hushing it. The cut
-    // has to keep something for `clip_for` to answer at all — with no overlap left anywhere, the line is an orphan.
+    // With no overlap left anywhere the line is an orphan: the words survive and the count says so.
     let gone = [seg(10.0, 20.0), seg(100.0, 110.0)];
     let mut entries = vec![line(50.0, 60.0, 5.0, "orphaned")];
     assert_eq!(shell::refit(&gone, &mut entries), (0, 1));
@@ -132,14 +115,9 @@ fn sec_07_narrate_5_rules_s2_a_line_holds_its_clips_numbers() {
     );
 }
 
-// --- clause 3: `at` never in the last second --------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`at never in the last second`): a line starting there has no room to be heard before the
-/// cut moves on, so both doors into a placement clamp at the clip's last second.
+/// Both doors into a placement clamp at the clip's last second.
 #[test]
 fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
-    // A tag naming a second inside the last one moves the line to the last second that can be kept, and says the
-    // requested second could not be kept rather than hushing it.
     let (at, clamped) = page::tag_moves_line(10.0, 20.0, 19.0, 2.0);
     assert_eq!(
         (at, clamped),
@@ -152,12 +130,10 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
         "a second in the clip's last second is refused: {at}"
     );
 
-    // A second outside the clip moves the line nowhere and keeps its current placement.
     let (at, clamped) = page::tag_moves_line(10.0, 20.0, 40.0, 2.0);
     assert_eq!((at, clamped), (2.0, true));
 
-    // ＋ on a row with words (`narrate_edit::add_below`): half a second after the line above, unless that lands in
-    // the clip's last second.
+    // ＋ (`narrate_edit::add_below`): half a second after the line above, unless that is the last second.
     use naivepost::narrate_edit as edit;
     assert_eq!(
         edit::add_below(12.0, 20.0, edit::BELOW_WORDED_SECONDS),
@@ -172,10 +148,6 @@ fn sec_07_narrate_5_rules_s3_a_line_never_starts_in_the_last_second() {
     );
 }
 
-// --- clause 4: empty text is a deliberate answer -----------------------------------------------------------------
-
-/// §07-narrate#5-rules (`empty text is a deliberate answer`): `""` is a choice the page spells out and every
-/// speaking step respects, not an unfinished line.
 #[test]
 fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
     let blank = line(10.0, 20.0, 0.0, "");
@@ -195,7 +167,6 @@ fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
         "(no line \u{2014} this clip plays on its own audio)"
     );
 
-    // The marker behind a removed last line, and the seam that keeps silence out of every request.
     let record = Narration {
         entries: vec![],
         silent: vec![Silent { s: 10.0, e: 20.0 }],
@@ -208,13 +179,8 @@ fn sec_07_narrate_5_rules_s4_empty_text_is_an_answer_not_a_blank() {
     assert_eq!(kept, vec![spoken], "silence is never sent to the voice");
 }
 
-// --- clause 5: preview plays the cut, sound equals the render's ---------------------------------------------------
-
-/// §07-narrate#5-rules (`preview plays the cut, sound equals the render's`): the preview asks [`cut_hear`] the same
-/// question the render asks — what rate runs under this second.
 #[test]
 fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
-    // One question, one owner, so a hurried clip is hurried in both.
     let fast = vec![Fx {
         kind: "speed".into(),
         t: 10.0,
@@ -226,12 +192,7 @@ fn sec_07_narrate_5_rules_s5_the_preview_hears_what_the_render_will_hear() {
     assert_eq!(cut_hear::rate_under(&fast, 5.0), 1.0);
 }
 
-// --- clause 6: boundary held while a line speaks -------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`boundary held while a line speaks`): the gap after a clip is held only while the speaking
-/// line is within its clip's end + P.eng.narrationMaxExtendSeconds — the same ceiling that lets the render grow a
-/// clip at all.
-// P.eng.narrationMaxExtendSeconds
+/// Held while the line is within its clip's end + P.eng.narrationMaxExtendSeconds, the render's ceiling.
 #[test]
 fn sec_07_narrate_5_rules_s6_a_boundary_is_held_while_a_line_speaks() {
     // The row's bound and the render's ceiling are one number, or the preview runs on early.
@@ -248,7 +209,6 @@ fn sec_07_narrate_5_rules_s6_a_boundary_is_held_while_a_line_speaks() {
     let clips = [seg(10.0, 20.0), seg(50.0, 60.0)];
     let entries = [line(10.0, 20.0, 8.0, "a line still speaking into the gap")];
 
-    // Within the ceiling: hold rather than jump away from the middle of a sentence.
     assert_eq!(
         view::tick(22.0, &clips, &entries, &[], Some(0)),
         view::Tick::Hold
@@ -257,40 +217,30 @@ fn sec_07_narrate_5_rules_s6_a_boundary_is_held_while_a_line_speaks() {
         view::tick(23.9, &clips, &entries, &[], Some(0)),
         view::Tick::Hold
     );
-    // Past it: the render would not have grown that far, so skip to what is next.
+    // Past the ceiling the render would not have grown the clip, so skip on.
     assert_eq!(
         view::tick(24.1, &clips, &entries, &[], Some(0)),
         view::Tick::SkipTo(50.0)
     );
-    // Past the last clip both players stop rather than skipping forward forever.
     assert_eq!(
         view::tick(70.0, &clips, &entries, &[], Some(0)),
         view::Tick::Pause
     );
-    // And with nothing speaking there is no hold to give: an empty gap is jumped.
+    // With nothing speaking an empty gap is jumped.
     assert_eq!(
         view::tick(22.0, &clips, &entries, &[], None),
         view::Tick::SkipTo(50.0)
     );
 }
 
-// --- clause 7: a hold resumes at the line's start -------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`a hold resumes at the line's start`): a take that arrived moves the picture to where the
-/// line is spoken; a failure carries on from where it stopped.
 #[test]
 fn sec_07_narrate_5_rules_s7_a_hold_resumes_at_the_line_start() {
-    // The hold froze the picture at 12.5 and the line starts at 20.0: waiting for a take is not watching a still,
-    // so it resumes where the words begin rather than replaying seven seconds of silence.
+    // Waiting for a take is not watching a still: resume where the words begin.
     assert_eq!(view::resume_after_synthesis(12.5, 20.0, true), 20.0);
-    // Failure has no new line to land on, so the picture simply carries on from where it stopped.
     assert_eq!(view::resume_after_synthesis(12.5, 20.0, false), 12.5);
 }
 
-// --- clause 8: failed synthesis sticky until retried ------------------------------------------------------------------
-
-/// §07-narrate#5-rules (`failed synthesis sticky until retried`): the failure is remembered by take rather than by
-/// row, so the same bad take stays mute however often the cut runs past it while a re-edit gets a fresh chance.
+/// Remembered by take, not by row: the same bad take stays mute while a re-edit gets a fresh chance.
 #[test]
 fn sec_07_narrate_5_rules_s8_a_failed_take_stays_mute_until_its_own_button() {
     let mut failed = view::Failed::default();
@@ -299,14 +249,13 @@ fn sec_07_narrate_5_rules_s8_a_failed_take_stays_mute_until_its_own_button() {
     assert!(failed.holds("a.wav"));
     assert!(!failed.holds("b.wav"), "one failure does not mute the page");
 
-    // Re-adding is not double-counted: one retry clears it once and then it is gone.
+    // Re-adding is not double-counted.
     failed.add("a.wav");
     assert!(failed.retry("a.wav"));
     assert!(!failed.holds("a.wav"));
     assert!(!failed.retry("a.wav"), "there was nothing left to clear");
 
-    // The two sentences the log gets, pinned: 1-based row numbers, and a sticky silent failure is named every time
-    // it comes around with the row's own ▶ as the way out.
+    // 1-based row numbers: row 2 is line 3.
     assert_eq!(
         view::sticky_failed(2),
         "line 3 failed to synthesize \u{2014} see log; its \u{25b6} retries"
@@ -316,7 +265,7 @@ fn sec_07_narrate_5_rules_s8_a_failed_take_stays_mute_until_its_own_button() {
         "line 3 failed -- see log; playing on without it"
     );
 
-    // Keyed on the wav: re-editing the line names a different take, which is its own fresh chance.
+    // Keyed on the wav: a re-edited line is a different take.
     let before = narration::tts_key(&line(1.0, 9.0, 0.0, "as written"), None, None);
     let after = narration::tts_key(&line(1.0, 9.0, 0.0, "re-written"), None, None);
     assert_ne!(before, after);
@@ -326,25 +275,17 @@ fn sec_07_narrate_5_rules_s8_a_failed_take_stays_mute_until_its_own_button() {
     assert!(!once.holds(&narration::tts_file(&after)));
 }
 
-// --- clause 9: captions-only short-circuits everything that speaks -----------------------------------------------------
-
-/// §07-narrate#5-rules (`captions-only short-circuits everything that speaks`): the picker's first row is an id,
-/// and it is the id every step that could speak checks.
+/// The picker's first row is the id every step that could speak checks.
 #[test]
 fn sec_07_narrate_5_rules_s9_a_captions_only_voice_speaks_nothing() {
     assert_eq!(page::CAPTIONS, "captions");
     assert!(rules::voice_is_captions(page::CAPTIONS));
     assert!(!rules::voice_is_captions("aria"));
 
-    // The id is the first row of the picker, so nothing has to special-case the label.
     let options = page::voice_options(0, &[]);
     assert_eq!(options[0].id, page::CAPTIONS);
 }
 
-// --- clause 10: the run bar is the preview's transport only once started -------------------------------------------------
-
-/// §07-narrate#5-rules (`the run bar is the preview's transport only once the preview started`): ▶ belongs to the
-/// step until a preview has actually been started, and stays the preview's until ⏹ ends it.
 #[test]
 fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started() {
     // Nothing started: ▶ is the step, and ⏹ has nothing to end.
@@ -366,19 +307,13 @@ fn sec_07_narrate_5_rules_s10_the_run_bar_belongs_to_the_preview_once_it_started
     assert!(cued.cued(), "started and paused is what ⏹ still has to end");
     assert!(run::controls(&None, Some(cued)).stop_sensitive);
 
-    // Which pages have a transport at all is the other half of the same clause.
     assert_eq!(run::transport_for(Page::Narrate, playing), Some(playing));
     assert_eq!(run::transport_for(Page::Cut, cued), Some(cued));
     assert!(run::transport_for(Page::Prepare, playing).is_none());
     assert!(run::transport_for(Page::Produce, playing).is_none());
 }
 
-// --- clause 11: cache keys stable, nothing deletes old wavs --------------------------------------------------------------
-
-// --- clause 13: a voice not on offer leaves the picker empty ---------------------------------------------------------------
-
-/// §07-narrate#5-rules (`a voice not on offer leaves the picker empty rather than pointing at the wrong speaker`):
-/// no row is shown rather than row one, and the two ways it happened are named apart.
+/// No row is shown rather than row one, and the two ways it happened are named apart.
 #[test]
 fn sec_07_narrate_5_rules_s13_a_voice_not_on_offer_leaves_the_picker_empty() {
     assert_eq!(rules::narrator_slot("own"), Some(1));
@@ -398,12 +333,11 @@ fn sec_07_narrate_5_rules_s13_a_voice_not_on_offer_leaves_the_picker_empty() {
 
     assert_eq!(rules::picker_row(&options, "aria"), Some(3));
     assert_eq!(rules::picker_row(&options, "narrator1"), Some(1));
-    // A project written before slots were numbered stores `own`, which names the same recording slot 1 holds.
+    // `own` names the same recording slot 1 holds.
     assert_eq!(rules::picker_row(&options, "own"), Some(1));
-    // The clause itself: nothing on offer is that voice, so show nothing — never row one.
     assert_eq!(rules::picker_row(&options, "gone"), None);
 
-    // Which of the two sentences to say, since they are fixed in different places: Prepare's tagging, or the folder.
+    // Which sentence: Prepare's tagging or the folder.
     assert_eq!(
         rules::missing_voice("narrator3", "/voices"),
         "narrator 3 is not tagged on the Prepare step \u{2014} tag a recording, or pick another voice"

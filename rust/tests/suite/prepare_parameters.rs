@@ -1,8 +1,5 @@
-//! §04-prepare#4-parameters-used — spec/04-prepare.md's list of what Prepare may be tuned by, checked
-//! against [`crate::common::params`]: every id present, each value the one the code actually reads.
-//!
-//! The catalogue holds no numbers, so what these tests pin is that the two cannot drift: a row's spelling
-//! comes from the constant its rule uses, and §10's row for the same id says the same thing.
+//! §04-prepare#4 Parameters used, checked against [`crate::common::params`]: every id present, each spelled
+//! from the constant its rule uses, so the catalogue and §10 cannot drift.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +10,7 @@ use naivepost::layout::Tree;
 use naivepost::tools::{describe, retakes, textedit};
 use naivepost::{frames, hand_edit, prepare, requests, roles};
 
-/// A project folder of §1's shape: the scratch paths are only interesting under a real `.naivepost` tree.
+/// Scratch paths only mean something under a real `.naivepost` tree.
 fn tree(tag: &str) -> Tree {
     let dir = std::env::temp_dir().join(format!("naivepost-params-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -21,21 +18,17 @@ fn tree(tag: &str) -> Tree {
     Tree::new(dir.join("talk.naivepost")).expect("a .naivepost folder is a project")
 }
 
-/// The catalogue entry for one §10 id, spelled the way §10 spells it.
 fn spelled(id: &str) -> String {
     params::find(id)
         .unwrap_or_else(|| panic!("{id} is in §4's list and so must be catalogued"))
         .spelled
 }
 
-/// The value of one entry, read as a number — for the rows this test compares against a constant.
 fn number(id: &str) -> f64 {
     spelled(id)
         .parse()
         .unwrap_or_else(|_| panic!("{id} spells a number"))
 }
-
-// --- S1: §4's own eighteen, by id and spelling -----------------------------------------------------
 
 #[test]
 fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_catalogued() {
@@ -66,7 +59,7 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
     for id in named {
         assert!(ids.contains(&id), "{id} missing from the catalogue");
     }
-    // In order, and no row twice — a duplicate would mean two homes for one bound.
+    // No row twice: a duplicate would mean two homes for one bound.
     let first: Vec<&str> = named.to_vec();
     assert_eq!(&ids[..named.len()], &first[..]);
     let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
@@ -95,7 +88,6 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
         assert_eq!(spelled(id), want, "{id}");
     }
 
-    // And every row says where it came from, since that is the whole point of the list.
     for param in params::prepare() {
         assert!(!param.from.is_empty(), "{} names no constant", param.id);
         assert!(
@@ -116,8 +108,6 @@ fn sec_04_prepare_4_parameters_used_s1_every_parameter_the_section_names_is_cata
     // The JPEG quality is §10's unlisted engineering value, so it claims no `P.` prefix.
     assert_eq!(params::family("machine.jpegQuality"), params::Family::Other);
 }
-
-// --- S2: the retake family --------------------------------------------------------------------------
 
 #[test]
 fn sec_04_prepare_4_parameters_used_s2_the_retake_numbers_are_the_ones_the_pass_uses() {
@@ -158,13 +148,9 @@ fn sec_04_prepare_4_parameters_used_s2_the_retake_numbers_are_the_ones_the_pass_
 
     // The ceiling is a share, not seconds: it has to stay under one or every mark would be refused.
     const { assert!(retakes::RETAKE_CEIL < 1.0) };
-    // A fragment is longer than the shortest thing that counts as an attempt at all.
     const { assert!(retakes::RETAKE_FRAGMENT_SECONDS > retakes::RETAKE_MIN_SECONDS) };
-    // And a replacement is found within the reach, so the fragment rule can never out-reach it.
     const { assert!(retakes::AGAIN_REACH_SECONDS < retakes::RETAKE_REACH_SECONDS) };
 }
-
-// --- S3: the seam family ---------------------------------------------------------------------------
 
 #[test]
 fn sec_04_prepare_4_parameters_used_s3_the_seam_numbers_are_the_join_pass_owns() {
@@ -187,8 +173,6 @@ fn sec_04_prepare_4_parameters_used_s3_the_seam_numbers_are_the_join_pass_owns()
         hand_edit::KEEP_REACH.to_string()
     );
 }
-
-// --- S4: describe -----------------------------------------------------------------------------------
 
 #[test]
 fn sec_04_prepare_4_parameters_used_s4_describe_s_frames_per_call_and_context_sizes() {
@@ -224,14 +208,9 @@ fn sec_04_prepare_4_parameters_used_s4_describe_s_frames_per_call_and_context_si
     );
     assert_eq!(describe::CTX_WINDOW_SECONDS, 10.0);
 
-    // The context window is per side per source, so the brief it builds is bounded by segs × window
-    // rather than by the whole recording: two segments within ten seconds either side.
+    // Per side per source, so the brief is bounded by segs × window, not by the whole recording.
     const { assert!(describe::CTX_WINDOW_SECONDS > 0.0) };
 }
-
-// --- S5: P.audio ------------------------------------------------------------------------------------
-
-// --- S6: engineering -------------------------------------------------------------------------------
 
 #[test]
 fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
@@ -239,8 +218,7 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
     assert_eq!(spelled("P.eng.frameGridSeconds"), "0.25");
     assert_eq!(frames::GRID, prepare::EXTRACTION_GRID);
 
-    // The worker count never leaves its band, whatever the machine reports or the job holds — including
-    // a job with nothing in it, which must still extract rather than run zero workers.
+    // The worker count stays in its band, also for an empty job, which must still extract.
     for cpus in [0usize, 1, 4, 8, 64] {
         for jobs in [0usize, 1, frames::TINY_JOB_FRAMES, 1000] {
             let got = frames::workers(cpus, jobs);
@@ -256,15 +234,13 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
         frames::WORKERS_MIN
     );
 
-    // The scene pair that restarts the grid.
     assert_eq!(number("P.machine.sceneThreshold"), frames::SCENE_THRESHOLD);
     assert_eq!(
         number("P.machine.sceneMinGapSeconds"),
         frames::SCENE_MIN_GAP
     );
 
-    // Quality: the frames sent are scaled to 896 wide (§1's `.llmframes/`), and what a project keeps is
-    // written at -q:v 2 with no scale anywhere in the command.
+    // Sent frames are scaled to 896 wide (§1's `.llmframes/`); kept ones are written at -q:v 2, unscaled.
     assert_eq!(spelled("P.machine.describeFrameWidth"), "896");
     assert_eq!(params::find("machine.jpegQuality").unwrap().spelled, "2");
     let plans = frames::extract_plan("/tmp/in.mkv", &[0.0, 0.25], Path::new("/tmp/out"), 0.0);
@@ -280,8 +256,7 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
     );
     assert!(args.contains("-q:v 2"), "at the stored quality: {args}");
 
-    // Scratch handling: all three scratch folders live under prepare/inputs/<source>/, and the one
-    // stage that cleans up here does so on success only — a stopped run leaves `asr/c03.wav` behind.
+    // Scratch lives under prepare/inputs/<source>/, cleaned on success only: a stop leaves `asr/c03.wav`.
     let tree = tree("scratch");
     fs::create_dir_all(tree.input_dir(SOURCE)).unwrap();
     for path in [
@@ -319,8 +294,7 @@ fn sec_04_prepare_4_parameters_used_s6_frames_workers_quality_and_scratch() {
 
 const SOURCE: &str = "mic.wav";
 
-/// Diarization has no stage of its own in `rust/` yet (F1.3's turn), so its scratch path is taken from
-/// the layout directly — which is the point: §4 counts it as engineering regardless of who writes it.
+/// Diarization has no stage yet (F1.3), so its scratch path comes from the layout directly.
 fn align_dir(tree: &Tree) -> PathBuf {
     tree.align_scratch(SOURCE)
 }

@@ -1,5 +1,4 @@
-//! §07 F4.1 S5 refit: a clip split around a line keeps the line with the piece its own second stands in. First
-//! rewrite: the piece overlapping most of the old clip took it, so a line in the shorter half moved to the other.
+//! §07 F4.1 S5 refit: a clip split around a line keeps the line with the piece its own second stands in.
 
 use naivepost::cut::Seg;
 use naivepost::narration::Entry;

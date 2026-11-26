@@ -1,13 +1,5 @@
-//! §05-cut through the real widgets: one press does what it says ONCE, and the line keys go where they point.
-//!
-//! - F3.8 S3: the effect ✕ removes exactly one effect, however many times the lane was refreshed before the
-//!   click. The first rewrite connected the ✕'s handler again on every refresh, so after a few repaints one click
-//!   removed several effects.
-//! - F2.4 S2/S3: `,` steps the line one frame BACK and `.` one frame forward (the first rewrite stepped both
-//!   forward); with a clip or an edge held, ← / → and the ‹f / f› buttons nudge THAT, one frame each (the first
-//!   rewrite answered "nudged" and moved nothing, and the buttons ignored the hold).
-//!
-//! One GTK round per test process (`g_application_run` takes the default main context once).
+//! §05-cut through the real widgets: one press does what it says once (F3.8 S3's ✕), and the line keys and
+//! nudges go where they point (F2.4 S2/S3). One GTK round per test process.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -56,7 +48,6 @@ fn wide_zoom(t: f64) -> Fx {
     }
 }
 
-/// Fire a key the way the toolkit does: the controller's own `key-pressed`.
 fn fire_key(controller: &gtk::EventControllerKey, key: gtk::gdk::Key) {
     let _ = controller.emit_by_name::<bool>(
         "key-pressed",
@@ -70,7 +61,7 @@ fn close(window: adw::ApplicationWindow) {
     settle();
 }
 
-/// F3.8 S3: refreshed four times, then one click on the first bar's round ✕ on the band: exactly one effect gone.
+/// F3.8 S3: refreshed four times, then one click on the band's ✕: exactly one effect gone.
 fn check_one_kill_removes_one_effect(app: &adw::Application) {
     let seeded = Cut {
         fx: vec![wide_zoom(20.0), wide_zoom(40.0), wide_zoom(60.0)],
@@ -91,7 +82,6 @@ fn check_one_kill_removes_one_effect(app: &adw::Application) {
     close(window);
 }
 
-/// F2.4 S2: `,` steps one frame back, `.` one frame forward, through the window's own key controller.
 fn check_comma_steps_back_and_period_forward(app: &adw::Application) {
     let seeded = Cut {
         segs: vec![Seg {
@@ -122,8 +112,7 @@ fn check_comma_steps_back_and_period_forward(app: &adw::Application) {
     close(window);
 }
 
-/// F2.4 S2/S3: with a clip held, → nudges it a frame later and ← a frame back, the line staying put; with an
-/// edge held, f› moves THAT border (the one nearest the line) a frame later. Each nudge is one ↶.
+/// F2.4 S2/S3: a held clip is nudged by ← / →, a held edge (the one nearest the line) by f›; each nudge is one ↶.
 fn check_a_held_clip_or_edge_is_nudged(app: &adw::Application) {
     let clip = Seg {
         s: 20.0,

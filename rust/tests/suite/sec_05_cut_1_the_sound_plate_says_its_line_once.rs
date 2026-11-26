@@ -1,5 +1,5 @@
-//! §05 §1 name plate: a video row carrying a separate recording's sound says "sound: ‹recording›" once, after its
-//! hand shift. First rewrite: a row with a shift said it twice.
+//! §05 §1 name plate: a video row carrying a separate recording's sound says "sound: ‹recording›" once, after
+//! its hand shift.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

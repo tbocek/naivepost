@@ -1,5 +1,4 @@
-//! Frames per video (spec/04-prepare.md F1.6): what happens between a footage source and
-//! `prepare/inputs/frames/<source>/`.
+//! F1.6 Frames per video (`spec/04-prepare.md`): a footage source into `prepare/inputs/frames/<source>/`.
 
 use std::path::Path;
 
@@ -9,29 +8,23 @@ use crate::layout::Tree;
 use crate::prepare::EXTRACTION_GRID;
 use crate::requests::{self, SceneChange};
 
-/// The extraction grid.
 pub const GRID: f64 = EXTRACTION_GRID;
-/// A scene change is a frame whose scdet score is over this, on the 4-per-second stream.
+/// An scdet score over this, on the 4-per-second stream, is a scene change.
 pub const SCENE_THRESHOLD: f64 = 1.0;
 /// Changes nearer than this merge into the first.
 pub const SCENE_MIN_GAP: f64 = 0.5;
-/// The scene pass looks at four frames a second.
 pub const SCENE_FPS: u32 = 4;
-/// …down-scaled to this width for the analysis only.
+/// For the analysis only.
 pub const SCENE_WIDTH: u32 = 640;
-/// Parallel extraction, clamped: fewer than two workers buys nothing on a machine with cores to spare,
-/// and more than eight stops being ffmpeg processes and starts being disk contention.
+/// Under two workers buys nothing; over eight is disk contention, not ffmpeg processes.
 pub const WORKERS_MIN: usize = 2;
 pub const WORKERS_MAX: usize = 8;
-/// A job this small is one worker's: each worker is a fresh ffmpeg process (and its own seek into the
-/// file), so splitting twenty frames across four of them spends more on start-up than it saves.
+/// One worker's job: each worker is a fresh ffmpeg and seek, so splitting a tiny job costs more than it saves.
 pub const TINY_JOB_FRAMES: usize = 20;
-/// The width the frames actually sent to the describe model are scaled to for `.llmframes/`: measured
-/// on the models Prepare uses, 896 px sits inside what they take.
+/// The `.llmframes/` width; 896 px sits inside what Prepare's models take.
 pub const LLM_FRAME_WIDTH: u32 = 896;
 pub const STORED_FRAME_JPEG_QUALITY: u32 = 2;
 
-/// S1: does the marker say these are the frames this grid and threshold would produce?
 pub fn marker_matches(found: Option<(f64, f64)>, grid: f64, threshold: f64) -> bool {
     match found {
         Some((found_grid, found_threshold)) => {
@@ -41,10 +34,8 @@ pub fn marker_matches(found: Option<(f64, f64)>, grid: f64, threshold: f64) -> b
     }
 }
 
-/// S2: ffmpeg's arguments for the whole-video scene pass.
 pub fn scene_pass_plan() -> Vec<String> {
-    // The threshold is deliberately not passed to ffmpeg: `scdet=threshold=0` reports every frame's
-    // score, and [`scene_changes`] applies `P.machine.sceneThreshold` to those scores.
+    // No threshold for ffmpeg: `scdet=threshold=0` scores every frame and [`scene_changes`] applies the threshold.
     vec![
         "-vf".to_string(),
         format!("fps={SCENE_FPS},scale={SCENE_WIDTH}:-2,scdet=threshold=0,metadata=print:file=-"),
@@ -55,7 +46,6 @@ pub fn scene_pass_plan() -> Vec<String> {
     ]
 }
 
-/// Where the video's pictures end, from the scene sweep (S2): its last scored frame.
 pub fn picture_end(container: f64, scores: &[(f64, f64)]) -> f64 {
     match scores.iter().map(|(at, _)| *at).reduce(f64::max) {
         Some(last) => (last + 1e-6).min(container),
@@ -63,7 +53,6 @@ pub fn picture_end(container: f64, scores: &[(f64, f64)]) -> f64 {
     }
 }
 
-/// S2: the scores out of ffmpeg's `metadata=print` output, as `(time, score)` pairs.
 pub fn parse_scores(log: &str) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     let mut at: Option<f64> = None;
@@ -88,7 +77,6 @@ pub fn parse_scores(log: &str) -> Vec<(f64, f64)> {
     out
 }
 
-/// S2: the scene changes, `time\tscore` rows for `scenes.tsv`.
 pub fn scene_changes(scored: &[(f64, f64)], threshold: f64, min_gap: f64) -> Vec<SceneChange> {
     let mut over: Vec<(f64, f64)> = scored
         .iter()
@@ -107,7 +95,6 @@ pub fn scene_changes(scored: &[(f64, f64)], threshold: f64, min_gap: f64) -> Vec
     kept
 }
 
-/// S3: the seconds to pull a frame from.
 pub fn frame_seconds(changes: &[f64], duration: f64, grid: f64) -> Vec<f64> {
     if duration <= grid {
         return match duration > 0.0 {
@@ -140,7 +127,6 @@ pub fn frame_seconds(changes: &[f64], duration: f64, grid: f64) -> Vec<f64> {
     out
 }
 
-/// S3: how many extraction processes to run.
 pub fn workers(cpus: usize, jobs: usize) -> usize {
     if jobs <= TINY_JOB_FRAMES {
         return 1;
@@ -148,8 +134,7 @@ pub fn workers(cpus: usize, jobs: usize) -> usize {
     (cpus / 4).clamp(WORKERS_MIN, WORKERS_MAX)
 }
 
-/// S3: the frames each worker takes — contiguous chunks, none empty, in order, so every frame is
-/// extracted by exactly one worker and the names come back in the plan's own order.
+/// Contiguous, none empty, in order: each frame extracted by one worker and named back in the plan's order.
 pub fn chunks(indexes: &[usize], workers: usize) -> Vec<Vec<usize>> {
     if indexes.is_empty() {
         return Vec::new();
@@ -159,12 +144,11 @@ pub fn chunks(indexes: &[usize], workers: usize) -> Vec<Vec<usize>> {
     indexes.chunks(each).map(|chunk| chunk.to_vec()).collect()
 }
 
-/// S4: a frame's file name — its exact second on the file's own clock, `YYYY-MM-DD_HH-MM-SS.mmm.jpg`.
+/// S4: its exact second on the file's own clock, `YYYY-MM-DD_HH-MM-SS.mmm.jpg`.
 pub fn frame_file(start: f64, at: f64) -> String {
     format!("{}.jpg", frame_name(start + at))
 }
 
-/// S3/S4: ffmpeg's arguments, one command per chunk of frames.
 pub fn extract_plan(input: &str, seconds: &[f64], dir: &Path, start: f64) -> Vec<Vec<String>> {
     seconds
         .iter()
@@ -185,26 +169,21 @@ pub fn extract_plan(input: &str, seconds: &[f64], dir: &Path, start: f64) -> Vec
         .collect()
 }
 
-/// What one pass produced.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
     pub logs: Vec<String>,
-    /// What the progress bar was told, in order — F0.5 owns the bar.
     pub steps: Vec<String>,
-    /// Every frame's file name, in the plan's order.
     pub frames: Vec<String>,
-    /// The rows of `scenes.tsv`, which is not counting the start of the file as a change.
+    /// The start of the file does not count as a change.
     pub changes: usize,
     pub skipped: bool,
     pub workers: usize,
 }
 
-/// S5: what a pass that ran says when it is over.
 pub fn done_log(base: &str, frames: usize, changes: usize) -> String {
     format!(">>> [{base}] {frames} frames, {changes} scene changes")
 }
 
-/// S1-S5 for one footage source.
 pub fn run<Ex>(
     tree: &Tree,
     source: &str,
@@ -224,7 +203,7 @@ where
 
     let found = requests::read_frames_marker(tree, source)?;
     if marker_matches(found, grid, threshold) {
-        // A recording extracted before says nothing (2026-11-20; see `frames_run`).
+        // Already extracted: nothing to say.
         out.skipped = true;
         return Ok(out);
     }
@@ -243,8 +222,6 @@ where
     let mut written = 0usize;
     for chunk in chunks(&(0..seconds.len()).collect::<Vec<_>>(), workers) {
         out.steps.push(progress_log(out.steps.len() + 1, workers));
-        // This worker's share of the frames, as seconds: the caller runs `extract_plan`'s commands for
-        // exactly these and answers how many files it wrote.
         let taken: Vec<f64> = chunk.iter().map(|at| seconds[*at]).collect();
         written += extract(&taken)?;
     }
@@ -255,7 +232,6 @@ where
     Ok(out)
 }
 
-/// S3: what the progress bar says while the extraction runs.
 pub fn progress_log(chunk: usize, workers: usize) -> String {
     format!("extracting frames {chunk}/{workers}")
 }

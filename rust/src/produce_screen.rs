@@ -1,14 +1,9 @@
-//! §08-produce#1-screen — 1. Screen: the Produce page's settings, images row, thumbnail editor and readouts.
-//!
-//! Nothing here draws: each rule §1 states is one plain function or constant, and the widget layer renders
-//! them. `P.policy.gameVolume` (0.22) is the one §10 number shown; which picture is the base stays
-//! [`crate::publish`]'s answer.
+//! §08-produce#1-screen: the Produce page's settings, images row, thumbnail editor and readouts, as plain rules.
 
 use crate::produce_runs::even;
 use crate::project::{Codec, Container, Subtitles, TextMark};
 use crate::tools::mm_ss;
 
-/// The rows of the settings scroller, in §A's order, so a test can pin the list against the table.
 pub const SETTINGS_ROWS: [&str; 12] = [
     "Container",
     "Codec",
@@ -24,8 +19,7 @@ pub const SETTINGS_ROWS: [&str; 12] = [
     "Frame edges",
 ];
 
-/// The encoder rows the Produce page draws: every stored row but `Original audio`, which lives on the Narrate
-/// page (§07 §1) but is still stored with the encoder settings.
+/// Every stored row but `Original audio`, which the Narrate page shows (§07 §1).
 pub fn settings_rows_shown() -> Vec<&'static str> {
     SETTINGS_ROWS
         .iter()
@@ -45,20 +39,18 @@ pub const PRESETS: [&str; 6] = [
     "veryslow",
 ];
 pub const RESOLUTIONS: [&str; 3] = ["720p", "1080p", "original"];
-/// §A's Frame rate row. `source` keeps the recording's own rate.
 pub const FRAME_RATES: [&str; 4] = ["source", "60", "30", "24"];
 pub const AUDIO_KBPS: [&str; 4] = ["128", "192", "256", "320"];
-/// §A's Subtitles row: what the VIDEO carries. An .srt and a .vtt are written beside it regardless (§C).
+/// What the video carries; an .srt and a .vtt are written beside it regardless (§C).
 pub const SUBTITLE_CHOICES: [&str; 3] = ["burned in", "track in file", "none in the video"];
 pub const TRANSLATE_LANGUAGES: [&str; 3] = ["English", "German", "French"];
-/// §A's Quality row: CRF runs 14..34 and the slider carries a mark at 24, the default.
+/// CRF runs 14..34, with a mark at 24, the default.
 pub const CRF_MIN: u32 = 14;
 pub const CRF_MAX: u32 = 34;
 pub const CRF_MARK: u32 = 24;
 pub const MONO_TICK: &str = "mono";
 pub const EDGES_TICK: &str = "blurred";
 
-/// The options of one row, as §A lists them. An unknown row has no list.
 pub fn options(row: &str) -> Option<&'static [&'static str]> {
     match row {
         "Container" => Some(&CONTAINERS),
@@ -68,13 +60,11 @@ pub fn options(row: &str) -> Option<&'static [&'static str]> {
         "Frame rate" => Some(&FRAME_RATES),
         "Audio" => Some(&AUDIO_KBPS),
         "Subtitles" => Some(&SUBTITLE_CHOICES),
-        // The session's language is removed from this list.
         "Translate" => Some(&TRANSLATE_LANGUAGES),
         _ => None,
     }
 }
 
-/// The default of one row, as §A spells it; `off`/`on` for the two tick rows.
 pub fn defaults() -> [(&'static str, &'static str); 12] {
     [
         ("Container", "mp4"),
@@ -94,7 +84,6 @@ pub fn defaults() -> [(&'static str, &'static str); 12] {
     ]
 }
 
-/// §A's Tooltip column, one sentence per row.
 pub fn tooltip(row: &str) -> &'static str {
     match row {
         "Container" => "mp4 plays everywhere; mkv keeps subtitle tracks best; webm forces VP9 + Opus",
@@ -113,7 +102,6 @@ pub fn tooltip(row: &str) -> &'static str {
     }
 }
 
-/// §1: the session's own language is never offered for translation. An unknown language removes nothing.
 pub fn translate_options(session_language: &str) -> Vec<&'static str> {
     TRANSLATE_LANGUAGES
         .into_iter()
@@ -121,8 +109,7 @@ pub fn translate_options(session_language: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// §A's two forcing rules: webm carries vp9 and nothing else, and holds no subtitle track, so "track in
-/// file" becomes "none in the video". Other containers leave both alone.
+/// §A: webm carries vp9 only and holds no subtitle track, so "track in file" becomes "none in the video".
 pub fn apply_container_rules(
     container: Container,
     codec: Codec,
@@ -134,14 +121,11 @@ pub fn apply_container_rules(
     }
 }
 
-/// §A's ↻ Transcode: an encode with no model call.
 pub const TRANSCODE_TIP: &str = "Encode the video again from the cut and these settings — no model call, and the thumbnail and the upload text are left alone";
 
-/// §A's ⤓ Save video: a copy out, so `produce/final` stays the one output that is stamped.
 pub const SAVE_VIDEO_TIP: &str =
     "Save the finished video somewhere else — a copy; produce/final stays where it is";
 
-/// §1: up to 8 pictures go to the image model, the first being the base it edits.
 pub const MAX_IMAGES: usize = 8;
 
 pub const EMPTY_IMAGES: &str = "No image — the thumbnail will be drawn from the instruction alone.";
@@ -150,7 +134,7 @@ pub const EMPTY_IMAGES_HINT: &str = "Add image… to edit one of your own frames
 
 pub const IMAGES_HEADING_TIP: &str = "What the image model is given, in order. The FIRST is the base — the picture being edited — and the others are references the instruction can name.";
 
-/// §1: adding never replaces anything and a ninth picture is refused rather than dropping one.
+/// §1: a ninth picture is refused rather than dropping one.
 pub fn add_image(frames: &mut Vec<String>, path: &str) -> bool {
     if frames.len() >= MAX_IMAGES {
         return false;
@@ -159,24 +143,18 @@ pub fn add_image(frames: &mut Vec<String>, path: &str) -> bool {
     true
 }
 
-/// §10's `P.machine.thumbnailLongSide`: 1280, the size every uploader displays. The *long* side: a 9:16
-/// thumbnail is 720×1280.
+/// §10's `P.machine.thumbnailLongSide`; the long side, so a 9:16 thumbnail is 720×1280.
 pub const THUMB_LONG_SIDE: u32 = 1280;
 
-/// §2's frame-box rule: no aspect (or `source`) means the picture's own shape, else its ratio; with nothing
-/// to read it off, 16:9. The longer edge stops at [`THUMB_LONG_SIDE`] and both sides come out even.
-///
-/// `aspect` is `"w:h"`, or empty / `source`; then `wide`/`high` (what ffprobe reported) decide the shape.
+/// §2: `aspect` is `"w:h"`, else (empty/`source`) the picture's own shape, else 16:9; sides come out even.
 pub fn thumb_box(aspect: &str, wide: u32, high: u32) -> (u32, u32) {
     let own = (wide.max(1), high.max(1));
     let (w, h) = match ratio(aspect) {
         Some(shape) => shape,
-        // "source", empty, or unparseable: the picture's own edges, and 16:9 if nothing is known.
         None if wide > 0 && high > 0 => own,
         None => (16, 9),
     };
     let (w, h) = (w.max(1), h.max(1));
-    // Scale from the longer edge so neither side exceeds the tier.
     if w >= h {
         (THUMB_LONG_SIDE, even(THUMB_LONG_SIDE * h / w))
     } else {
@@ -191,7 +169,6 @@ fn ratio(aspect: &str) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// §1's `Change…`: the slot keeps its place, only its picture changes.
 pub fn change_image(frames: &mut [String], slot: usize, path: &str) -> bool {
     let Some(slot) = frames.get_mut(slot) else {
         return false;
@@ -200,8 +177,7 @@ pub fn change_image(frames: &mut [String], slot: usize, path: &str) -> bool {
     true
 }
 
-/// What a slot offers. `Set Thumbnail` crops to the video's shape, no model and no GPU (§A), so it is on
-/// every slot; `Make base` only on a reference.
+/// `Set Thumbnail` needs no model and no GPU (§A), so it is on every slot; `Make base` only on a reference.
 pub fn slot_actions(slot: usize, count: usize) -> &'static [&'static str] {
     const BASE: [&str; 3] = ["Set Thumbnail", "Change…", "remove"];
     const REFERENCE: [&str; 4] = ["Make base", "Set Thumbnail", "Change…", "remove"];
@@ -212,8 +188,7 @@ pub fn slot_actions(slot: usize, count: usize) -> &'static [&'static str] {
     }
 }
 
-/// §1: the base wears a crop box when its shape differs from the video's. A video shape with a zero side
-/// means NO SHAPE IS KNOWN YET (the page holds `(0, 0)`), which is not a difference.
+/// §1; a video shape with a zero side means none is known yet, which is not a difference.
 pub fn shows_crop_box(base_shape: Option<(u32, u32)>, video_shape: (u32, u32)) -> bool {
     if video_shape.0 == 0 || video_shape.1 == 0 {
         return false;
@@ -224,17 +199,14 @@ pub fn shows_crop_box(base_shape: Option<(u32, u32)>, video_shape: (u32, u32)) -
     }
 }
 
-/// §A: the instruction box is four lines, the negative prompt two.
 pub const INSTRUCTION_LINES: usize = 4;
 pub const NEGATIVE_LINES: usize = 2;
 
-/// §A's Edit instruction tooltip.
 pub const INSTRUCTION_TIP: &str = "What the image model is told to make out of the images. No words: the title and the marked texts are printed on afterwards.";
 
 pub const NEGATIVE_TIP: &str =
     "What must stay out of the picture — watermarks, logos, lettering, extra limbs.";
 
-/// §A's ⤓ export: YouTube takes a JPEG under 2 MB, so the export says which limit it keeps under.
 pub const EXPORT_TIP: &str =
     "Export the thumbnail as a JPEG — what YouTube takes, under its 2 MB limit";
 
@@ -243,16 +215,14 @@ pub const REDRAW_TIP: &str = "Make the thumbnail again — the model takes a fra
 pub const OVERLAY_MIN_PX: f64 = 28.0;
 pub const OVERLAY_SNAP_PX: f64 = 10.0;
 
-/// A drag that ends smaller than [`OVERLAY_MIN_PX`] in either direction is not a box. Pixels, the hand's unit.
 pub fn box_is_too_small(w_px: f64, h_px: f64) -> bool {
     w_px < OVERLAY_MIN_PX || h_px < OVERLAY_MIN_PX
 }
 
-/// How near a box's border a press takes that border rather than the box: a 2 px dashed line is not a mouse target.
+/// A 2 px dashed line is not a mouse target.
 pub const OVERLAY_GRAB_PX: f64 = 9.0;
 
-/// What a press at a point has hold of on one box: a side border (`horiz`; `left` says which), a top or bottom
-/// border (`vert`, `top`), both at a corner, or the middle (`inside`). Nothing set is a press beside the box.
+/// A side border (`horiz`, `left`), top/bottom (`vert`, `top`), both at a corner, or `inside`; none is beside the box.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Grip {
     pub horiz: bool,
@@ -263,12 +233,10 @@ pub struct Grip {
 }
 
 impl Grip {
-    /// The press took the box: a border to resize or the middle to move.
     pub fn holds(&self) -> bool {
         self.horiz || self.vert || self.inside
     }
 
-    /// The pointer over the box, named before any press: resize arrows on borders and corners, move hand inside.
     pub fn cursor(&self) -> &'static str {
         match (self.horiz, self.vert) {
             (true, true) if self.left == self.top => "nwse-resize",
@@ -298,8 +266,7 @@ pub fn grip_at(x: f64, y: f64, (rx, ry, rw, rh): (f64, f64, f64, f64)) -> Grip {
     }
 }
 
-/// A border drag on a box of words: the hand at `(x, y)`, the box as it was `was`, the grip it was taken by.
-/// A side moves one edge, a corner two; the far edge stays. No box gets smaller than [`OVERLAY_MIN_PX`].
+/// A side moves one edge, a corner two; the far edge stays, and no box gets smaller than [`OVERLAY_MIN_PX`].
 pub fn resize_box(x: f64, y: f64, was: (f64, f64, f64, f64), grip: Grip) -> (f64, f64, f64, f64) {
     let (mut nx, mut ny, mut nw, mut nh) = was;
     let (x0, y0, w0, h0) = was;
@@ -326,9 +293,7 @@ pub fn resize_box(x: f64, y: f64, was: (f64, f64, f64, f64), grip: Grip) -> (f64
     (nx, ny, nw, nh)
 }
 
-/// The move half of the snapping: any of a whole box's three lines on one axis (near edge, middle, far edge)
-/// may land on a target. `near` is the near edge, `length` the box's size on that axis; the closest line
-/// within [`OVERLAY_SNAP_PX`] wins.
+/// Any of a box's near edge, middle or far edge may land on a target; the closest within [`OVERLAY_SNAP_PX`] wins.
 pub fn snap_slide(near: f64, length: f64, targets: &[f64]) -> f64 {
     let mut best = (near, OVERLAY_SNAP_PX);
     for mine in [near, near + length / 2.0, near + length] {
@@ -342,8 +307,7 @@ pub fn snap_slide(near: f64, length: f64, targets: &[f64]) -> f64 {
     best.0
 }
 
-/// A box in picture pixels `(x, y, w, h)` back into stored fractions, held inside the picture (never narrower
-/// than 4 % nor shorter than 3 %, never off an edge).
+/// Held inside the picture: never narrower than 4 % nor shorter than 3 %, never off an edge.
 pub fn box_fractions(rect: (f64, f64, f64, f64), wide: f64, high: f64) -> crate::project::TitleBox {
     let (x, y, w, h) = rect;
     let wf = (w / wide).clamp(0.04, 1.0);
@@ -356,8 +320,7 @@ pub fn box_fractions(rect: (f64, f64, f64, f64), wide: f64, high: f64) -> crate:
     }
 }
 
-/// §A's snap targets for one drag: the picture's edges and middles plus EVERY box already on it, in the
-/// plate's pixels (marks store fractions, so the conversion happens at the plate's size). `(x targets, y targets)`.
+/// §A: the picture's edges and middles plus every box on it, in the plate's pixels; `(x targets, y targets)`.
 pub fn overlay_snap_targets(
     plate_w: f64,
     plate_h: f64,
@@ -376,7 +339,6 @@ pub fn overlay_snap_targets(
     (xs, ys)
 }
 
-/// A drag lands on the nearest snap target within [`OVERLAY_SNAP_PX`]; otherwise it stays where the hand left it.
 pub fn snap(value: f64, targets: &[f64]) -> f64 {
     let nearest = targets
         .iter()
@@ -390,9 +352,7 @@ pub fn snap(value: f64, targets: &[f64]) -> f64 {
     nearest.copied().unwrap_or(value)
 }
 
-/// §1: dragging a box over the picture puts words on it, printed to fill the box. Stored as fractions of the
-/// picture ([`crate::project::TextMark`]), so a column resize never rescales position. An empty text is not
-/// a mark: ✎ with nothing in it removes the box.
+/// §1: stored as fractions of the picture, so a resize never rescales position; an empty text removes the box.
 pub fn place_words(mark: &mut TextMark, cx: f64, cy: f64, wf: f64, hf: f64, text: &str) {
     mark.cx = cx;
     mark.cy = cy;
@@ -401,12 +361,10 @@ pub fn place_words(mark: &mut TextMark, cx: f64, cy: f64, wf: f64, hf: f64, text
     mark.text = text.trim().to_string();
 }
 
-/// §1's ✎ reword: the box keeps its place and size, only the words change.
 pub fn set_words(mark: &mut TextMark, text: &str) {
     mark.text = text.trim().to_string();
 }
 
-/// §1's ✎ remove: the others keep their order.
 pub fn remove_words(marks: &mut Vec<TextMark>, index: usize) -> bool {
     if index >= marks.len() {
         return false;
@@ -415,24 +373,19 @@ pub fn remove_words(marks: &mut Vec<TextMark>, index: usize) -> bool {
     true
 }
 
-/// §A's ↻ suggest rewrites all three written things at once so they cannot disagree about the video.
 pub const SUGGEST_TIP: &str =
     "Ask the model for a fresh title and description — the only thing that does";
 
 pub const TITLE_PLACEHOLDER: &str =
     "the video's title, also printed on the thumbnail — ▶ suggests one";
 
-/// §A's title tooltip: the first thumbnail takes the title as its printed line; after that the two are separate.
 pub const TITLE_TIP: &str = "Four to seven words. The first thumbnail takes it as its printed line; after that the two are separate.";
 
-/// §A's description box: eight lines, roughly what YouTube shows before "more".
 pub const DESCRIPTION_LINES: usize = 8;
 
-/// §1: with no cut there is nothing to produce; the page says it in the other pages' words.
 pub const NO_CUT_LINE: &str = crate::narrate_details::NO_CUT_LINE;
 
-/// The Inputs row: `N clip(s) · mm:ss`, then which narration state applies (never both), then whether the
-/// upload text exists. `no_narration`: no line has words (there is no switch, §07 §1); `to_speak`: lines ▶ has to speak.
+/// `no_narration`: no line has words (§07 §1); `to_speak`: lines ▶ has to speak.
 pub fn inputs_line(
     clips: usize,
     seconds: f64,
@@ -455,8 +408,6 @@ pub fn inputs_line(
     line
 }
 
-/// The Inputs tooltip: what is spoken first, which recordings are mixed, the voice, whether `publish.json`
-/// exists. A row with nothing to say is dropped.
 pub fn inputs_tooltip(
     cut_line: &str,
     first_line: Option<&str>,
@@ -486,16 +437,11 @@ pub fn inputs_tooltip(
     rows.join("\n\n")
 }
 
-/// The page's `publish_written`, answered as §A asks: does `publish.json` exist.
-///
-/// The page cannot answer from its own rows: a session whose first ▶ already ran holds an upload text a page
-/// reload would not see, and rows alone would print "no upload text" beside a file the next ▶ rewrites.
-/// `held` is what a flow published to the page; either side saying "written" makes the row say it.
+/// §A: `held` (what a flow published) or the file; the rows alone miss an upload text the first ▶ wrote.
 pub fn publish_written(held: bool, file_exists: bool) -> bool {
     held || file_exists
 }
 
-/// The Outputs row counts, and only counts (§1). MB above 1, KB below, so 200 kB does not read as "0 MB".
 pub fn outputs_summary(files: usize, bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
     if files == 0 {
@@ -507,6 +453,5 @@ pub fn outputs_summary(files: usize, bytes: u64) -> String {
     format!("{files} files, {} MB", (bytes + MIB / 2) / MIB)
 }
 
-/// §1's folder-button tooltip: the four things this step writes.
 pub const FOLDER_TIP: &str =
     "produce/ \u{2014} the finished video, the per-clip encodes, the thumbnail and the upload text";

@@ -1,14 +1,5 @@
-//! F5.4 S3's live half: the translation ask itself.
-//!
-//! [`crate::produce_translate`] owns every rule that settles with no server; this is the leg that
-//! *telephones*. It builds the two messages §3.10 spells, dials the LLM through [`crate::server_leg`] (each
-//! batch writes its timed `requests.tsv` row), reads the answer into the numbered map `produce_translate::Ask`
-//! expects, and returns `Err` naming the model when the wire fails (the walk ships the original with a warning).
-//!
-//! A test drives it by pointing `LLM_SERVER` at a local fake; nothing takes a canned reply. Modelled on
-//! [`crate::captions_ask`], but a translate call asks with thinking OFF (`Mode::Execute`: temperature 0.6, 8192
-//! tokens, `enable_thinking` false), offers only `translate_line` and `finish`, and its answer is numbered
-//! lines or tool calls rather than one JSON document.
+//! F5.4 S3's live half: the translation ask through [`crate::server_leg`], thinking off (`Mode::Execute`),
+//! offering only `translate_line` and `finish`; `Err` names the model when the wire fails.
 
 use std::collections::BTreeMap;
 
@@ -24,12 +15,10 @@ use crate::services;
 use crate::settings::{self, Conf, Paths};
 use crate::tools::Tool;
 
-/// The step name this job's cache entries and timed rows carry: `cache/llm/translate/<key>`, keyed on the
-/// exact request (§00-principles).
+/// Keys `cache/llm/translate/<key>` on the exact request (§00-principles).
 pub const STEP: &str = "translate";
 
-/// The SYSTEM for one translate call: the house rules cut to this job's section plus the shipped translate
-/// prompt. No User Context: §3.10's request is numbered lines and nothing else.
+/// No User Context: §3.10's request is numbered lines and nothing else.
 pub fn system(paths: Option<&Paths>) -> String {
     crate::prompt_assembly::system_message(
         &wording(paths, "system"),
@@ -41,18 +30,14 @@ pub fn system(paths: Option<&Paths>) -> String {
     )
 }
 
-/// The body of one batch's request: the system message, §3.10's numbered-lines message verbatim, thinking
-/// off, and ONLY the two tools §3.10 lists. `llm_request::body` writes the thinking switch and token cap.
+/// Thinking off and only the two tools §3.10 lists; `llm_request::body` writes the switch and token cap.
 pub fn body(model: &str, system: &str, user: &str) -> Result<String, String> {
     body_offering(model, system, user, Some(&translate_tools()))
 }
 
-/// The two tools §3.10 lists, in the catalogue's order.
+/// In the catalogue's order.
 pub fn translate_tools() -> Vec<Tool> {
     crate::tools::offered(crate::roles::Job::Subtitles)
-        .into_iter()
-        .filter(|tool| matches!(tool, Tool::TranslateLine | Tool::Finish))
-        .collect()
 }
 
 /// [`body`] with the tools a server still takes: `None` once it refused the field (§2 S5).
@@ -72,8 +57,7 @@ fn body_offering(
             parts: vec![Part::Text(user.to_string())],
         },
     ];
-    // §4: every chat call is streamed; the answer is read by response content type, so a plain-JSON fake still works.
-    // Thinking is read from the prompt table ([`crate::prompts::mode_of`]) so it cannot drift from the catalogue.
+    // §4: every chat call is streamed; the answer is read by content type, so a plain-JSON fake still works.
     let body = llm_request::body(
         STEP,
         model,
@@ -85,8 +69,7 @@ fn body_offering(
     Ok(body.to_string())
 }
 
-/// The deciding parts for one batch's cache slot: model, both messages, and the numbers asked for. The
-/// numbers ride in the key because the re-ask sends the same wording over a different set.
+/// The numbers ride in the key because the re-ask sends the same wording over a different set.
 fn cache_parts(system: &str, user: &str, model: &str, numbers: &[usize]) -> Vec<serde_json::Value> {
     let asked = numbers
         .iter()
@@ -107,7 +90,6 @@ fn cache_parts(system: &str, user: &str, model: &str, numbers: &[usize]) -> Vec<
     llm_cache::parts(&request)
 }
 
-/// A `Request` carrying what only the caller knows, for the timed row `server_leg::call` writes.
 fn base_row(model: &str) -> Request {
     Request {
         started: String::new(),
@@ -121,18 +103,12 @@ fn base_row(model: &str) -> Request {
     }
 }
 
-/// One batch's answer, read two ways, both real server behaviour:
-///
-/// 1. `translate_line` TOOL CALLS, §3.10's contract: `{"n": <number>, "text": "..."}` per call.
-/// 2. The numbered-line answer `spec/prompts/translate.md` asks for, `n<TAB>text` per line, which a server
-///    that ignores the tool offer replies with.
-///
-/// Per §3.10 a number outside this batch, or an empty text, is REFUSED: the line stays missing, which
-/// triggers `produce_translate`'s one re-ask.
+/// `translate_line` tool calls (§3.10), or `n<TAB>text` lines from a server that ignores the tools.
+/// A number outside this batch, or an empty text, is refused and stays missing (§3.10), triggering the re-ask.
 pub fn parse_answer(content_type: &str, reply: &str, numbers: &[usize]) -> BTreeMap<usize, String> {
     let model_reply = match llm_request::reply_from(content_type, reply) {
         Ok(reply) => reply,
-        // Not a chat envelope: treat the whole body as the numbered answer (a plain-text server; an event stream that framed nothing).
+        // Not a chat envelope: the whole body is the numbered answer.
         Err(_) => return parse_numbered(reply, numbers),
     };
     let mut got: BTreeMap<usize, String> = BTreeMap::new();
@@ -170,7 +146,7 @@ pub fn parse_answer(content_type: &str, reply: &str, numbers: &[usize]) -> BTree
     got
 }
 
-/// `n<TAB>text`, one per line. A line whose number was not asked for, whose text is empty, or that has no number is dropped.
+/// A line whose number was not asked for, whose text is empty, or that has no number is dropped.
 pub fn parse_numbered(answer: &str, numbers: &[usize]) -> BTreeMap<usize, String> {
     let mut got: BTreeMap<usize, String> = BTreeMap::new();
     for line in answer.lines() {
@@ -194,16 +170,14 @@ pub fn parse_numbered(answer: &str, numbers: &[usize]) -> BTreeMap<usize, String
     got
 }
 
-/// The model leg for the render: settings are read per batch, the cache is honoured per batch, and every
-/// dial writes its timed row. `Err` names the model and the reason; the walk ships that language's track
-/// as the original with the merge's warning (§F5.4 S3, §00-principles).
+/// Settings read and cache honoured per batch; `Err` ships the language as the original with a warning (§F5.4 S3).
 pub fn ask(tree: &Tree, cancelled: &std::rc::Rc<dyn Fn() -> bool>) -> Box<Ask> {
     let tree = tree.clone();
     let cancelled = std::rc::Rc::clone(cancelled);
     Box::new(move |message: &str, numbers: &[usize]| {
         let conf = match settings::from_environment().as_ref().map(settings::read) {
             Some(Ok(conf)) => conf,
-            // An unreadable settings file is reported like a down server: the track keeps the original and says why.
+            // Reported like a down server: the track keeps the original and says why.
             Some(Err(reason)) => return Err(format!("settings could not be read: {reason}")),
             None => Conf::default(),
         };
@@ -211,8 +185,7 @@ pub fn ask(tree: &Tree, cancelled: &std::rc::Rc<dyn Fn() -> bool>) -> Box<Ask> {
     })
 }
 
-/// Have `asks` answered side by side up to the server's slots, each landing in the cache the walk then reads. An
-/// answer that cannot be stored (partial, or no answer) is simply asked again by the walk. One ask, or one slot: nothing to do here.
+/// Answers `asks` side by side up to the server's slots into the cache the walk reads; one ask or slot does nothing.
 pub fn warm(tree: &Tree, asks: &[(String, Vec<usize>)], log: &mut dyn FnMut(&str)) {
     if asks.len() < 2 {
         return;
@@ -251,7 +224,6 @@ pub fn warm(tree: &Tree, asks: &[(String, Vec<usize>)], log: &mut dyn FnMut(&str
     });
 }
 
-/// [`ask`] with the settings already read, for a caller that resolved them itself.
 pub fn ask_at(
     tree: &Tree,
     conf: &Conf,
@@ -263,15 +235,14 @@ pub fn ask_at(
     let system = system(settings::from_environment().as_ref());
     let parts = cache_parts(&system, message, &model, numbers);
     if let Some(cached) = llm_cache::read(tree, STEP, &parts) {
-        // §09 §10: the cached answer writes its own `cache` line, with no time on the wire. Only a COMPLETE answer is stored.
+        // §09 §10: a cached answer writes its own `cache` line, with no time on the wire.
         crate::request_timing::record_cached(tree, base_row(&model));
         return Ok(parse_answer("application/json", &cached, numbers));
     }
     // No model configured is §02-services' own refusal, named.
     body(&model, &system, message)?;
     let endpoint = services::llm_endpoint(conf);
-    // §2 S5: a server that refused the `tools` field is asked without it, and the numbered answer is read instead
-    // (first rewrite: the field went out on every batch, and every batch failed the same way).
+    // §2 S5: a server that refused the `tools` field is asked without it, and the numbered answer is read.
     let reply = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
         &endpoint.url,
@@ -294,12 +265,9 @@ pub fn ask_at(
         Ok(sent) => {
             let text = sent.body.clone();
             let got = parse_answer(&sent.content_type, &text, numbers);
-            // S3: `cached only when complete`; a stored partial answer is partial forever and throws away the re-ask's chance.
+            // S3: cached only when complete; a stored partial answer would throw away the re-ask's chance.
             if subs::cached(got.len() == numbers.len() && !numbers.is_empty()) {
-                // §6's first irregularity: the file holds the RECONSTRUCTED numbered text (a replay answers `merge`
-                // directly), and the gap-filling second call is never filed. The leg sees only a message and its numbers,
-                // so the repair is recognised from its heading ([`subs::is_repair_request`]); `gap_fill_caches` takes the
-                // SECOND-CALL flag, so a first call earns its slot and the repair never does.
+                // §6: the file holds the reconstructed numbered text; a repair (second call) never earns a cache slot.
                 let second_call = subs::is_repair_request(message);
                 if llm_cache::gap_fill_caches(second_call) {
                     let reconstructed: Vec<String> = numbers

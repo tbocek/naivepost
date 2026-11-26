@@ -1,6 +1,5 @@
-//! §03-shell.md §5 and §6: named server entries for the Settings dialog's Writing, Audio and Drawing sections.
-//! Entries and the active one live in `<config>/servers.json`; picking one writes its values to `llm.conf`, the one file flows read.
-//! The file holds API keys: written via `.part` and rename at 0600, never logged.
+//! §03-shell.md §5/§6: named server entries for Settings' Writing, Audio and Drawing sections, in `servers.json`;
+//! picking one writes `llm.conf`. The file holds API keys: written via `.part` at 0600, never logged.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -145,7 +144,6 @@ pub fn apply(section: Section, entry: &Entry, conf: &mut Conf) {
     }
 }
 
-/// The name a migrated entry gets: its server's host ("ai.jos.li"), or "default" for an empty server box.
 pub fn host_name(server: &str) -> String {
     let trimmed = server.trim();
     if trimmed.is_empty() {
@@ -197,9 +195,7 @@ pub struct Loaded {
     pub said: Option<String>,
 }
 
-/// Read the entries. No file: one entry per section from `conf` (and nothing to say). A file that does not parse
-/// is kept as `servers.json.bad`, said once, and the dialog carries on from `conf`; it is never overwritten
-/// silently. A group with no entries or an active name it does not hold is mended the same way.
+/// No file: one entry per section from `conf`. A file that does not parse is kept as `servers.json.bad`, said once.
 pub fn load(paths: &Paths, conf: &Conf) -> Loaded {
     let file = path(paths);
     let text = match std::fs::read_to_string(&file) {
@@ -262,12 +258,11 @@ pub fn bad_path(paths: &Paths) -> PathBuf {
     paths.config_dir.join("servers.json.bad")
 }
 
-/// Write the entries whole: a `.part` at 0600, renamed over the file, so a crash never leaves half a file and the
-/// keys inside are never readable by another user, not even for a moment.
+/// Whole: a `.part` at 0600 renamed over the file, so a crash never leaves half a file and no one else reads the keys.
 pub fn save(paths: &Paths, servers: &Servers) -> Result<(), String> {
     let file = path(paths);
     let body = serde_json::to_string_pretty(servers).map_err(|why| why.to_string())?;
-    // The folder holds the keys too: made 0700 when this write is the one that creates it, as llm.conf's is.
+    // The folder holds the keys too: 0700 when this write creates it, as llm.conf's is.
     settings::write_mode(&paths.config_dir, 0o700)?;
     let part = file.with_extension("json.part");
     write_private(&part, body.as_bytes())?;

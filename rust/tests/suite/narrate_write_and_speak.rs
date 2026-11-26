@@ -1,6 +1,4 @@
-//! F4.1 ▶ Write and speak (`spec/07-narrate.md` F4.1) — the run's decisions, tested without a window,
-//! a model or an audio server. One test per spec step, each pinning the SENTENCES byte-for-byte (em dash
-//! U+2014 where §F4.1 has it) and the ORDER of the checks, since both are what the user reads.
+//! F4.1 ▶ Write and speak (`spec/07-narrate.md` F4.1): the run's sentences and check order, byte for byte.
 
 use std::path::PathBuf;
 
@@ -18,7 +16,6 @@ use naivepost::narrate_screen::CAPTIONS;
 use naivepost::narration::{Entry, Narration, Silent};
 use naivepost::runqueue::{Queue, PROGRESS_PULSE};
 
-/// A throwaway `.naivepost` folder for the file-level assertions.
 fn tmp_tree(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("np-f41-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -45,8 +42,6 @@ fn one_line() -> Narration {
     }
 }
 
-// --- S1: the three refusals, and the order they are asked in ------------------------------------
-
 #[test]
 fn f4_1_s1_refusal_order() {
     // Busy beats everything: a second run would overwrite the first one's progress line.
@@ -55,19 +50,16 @@ fn f4_1_s1_refusal_order() {
         Some(naivepost::run::PAUSING),
         "busy must be checked before no-cut and the missing timeline"
     );
-    // Not busy: no cut comes next.
     assert_eq!(
         refuse(false, false, false).as_deref(),
         Some(NO_CUT_YET),
         "byte-for-byte the Cut page's own sentence"
     );
-    // A cut stands, timeline missing: the last gate. There is no narration-off gate: the project has no
-    // narration switch (§07 §1).
+    // A cut stands, timeline missing: the last gate. No narration-off gate: there is no switch (§07 §1).
     assert_eq!(
         refuse(false, true, false).as_deref(),
         Some(NO_SESSION_TIMELINE)
     );
-    // Every gate open: nothing to say, and the run proceeds.
     assert_eq!(refuse(false, true, true), None);
 }
 
@@ -87,13 +79,10 @@ fn f4_1_s1_no_session_timeline() {
     assert!(!NO_SESSION_TIMELINE.contains("--"));
 }
 
-// --- S2: the previous generation is kept before anything is overwritten ------------------------
-
 #[test]
 fn f4_1_s2_previous_file_kept() {
     let (_dir, tree) = tmp_tree("prev");
 
-    // No record yet: nothing to keep, and that is not a problem.
     assert_eq!(
         keep_previous(&tree),
         Ok(false),
@@ -101,7 +90,6 @@ fn f4_1_s2_previous_file_kept() {
     );
     assert!(!tree.narration_prev_json().exists());
 
-    // Write a record, note its bytes, then run the copy a real ▶ makes before overwriting.
     let record = one_line();
     naivepost::narration::save(&record, &tree).unwrap();
     let old_bytes = std::fs::read(tree.narration_json()).unwrap();
@@ -117,16 +105,12 @@ fn f4_1_s2_previous_file_kept() {
         old_bytes,
         "keep_previous never touches the current record"
     );
-    // And the copy parses back into the same narration it was copied from.
     let back = naivepost::narrate_data::previous(&tree).expect("the previous generation parses");
     assert_eq!(back, record);
 }
 
-// --- S3: the two jobs, and how the bar reads while each runs ---------------------------------
-
 #[test]
 fn f4_1_s3_bar_states() {
-    // Job names and halves: `narration 1/2`, then `speaking 2/2`.
     assert_eq!(JOB_NARRATION, "narration");
     assert_eq!(JOB_SPEAKING, "speaking");
     assert_eq!(JOBS, 2, "one ▶ fills both halves of the queue");
@@ -140,22 +124,17 @@ fn f4_1_s3_bar_states() {
 
     // The bar opens on the wait being named, so a slow first token does not read as hung.
     assert_eq!(STAGE_THINKING, "thinking about it");
-    // ...and it pulses at the queue's own interval until the first clip closes.
     assert_eq!(
         PROGRESS_PULSE,
         std::time::Duration::from_millis(150),
         "§F4.1 S3: 150 ms; the run reuses runqueue::PROGRESS_PULSE rather than its own timer"
     );
-    // After the first clip closes the label carries the count.
     assert_eq!(naivepost::narrate_run::writing(2, 5), "writing 2/5 clips");
     assert_eq!(naivepost::narrate_run::writing(0, 3), "writing 0/3 clips");
 }
 
-// --- S3: the log line, for every <why> the spec lists ---------------------------------------
-
 #[test]
 fn f4_1_s3_log_line() {
-    // Each reason spelled by narrate_rewrite::why, framed by log_line, matches §F4.1 S3 exactly.
     let cases: [(&str, usize); 4] = [
         ("there is no narration yet", 4),
         (
@@ -174,7 +153,7 @@ fn f4_1_s3_log_line() {
         );
     }
 
-    // And the reasons themselves come out of `why` in its precedence order, not just the frame.
+    // The reasons come out of `why` in its precedence order.
     assert_eq!(why(false, &[0], 3, 0, 0), "there is no narration yet");
     assert_eq!(
         why(false, &[1], 3, 1, 0),
@@ -186,8 +165,6 @@ fn f4_1_s3_log_line() {
     );
     assert_eq!(why(true, &[0], 3, 2, 1), "rewriting every line");
 }
-
-// --- S4: which clips the one call covers ----------------------------------------------------
 
 #[test]
 fn f4_1_s4_rewrite_toggle_off_writes_only_missing() {
@@ -244,8 +221,6 @@ fn f4_1_s4_written_log() {
     );
 }
 
-// --- S5: the captions-only voice stops after the write --------------------------------------
-
 #[test]
 fn f4_1_s5_captions_only_stops_before_speaking() {
     assert_eq!(
@@ -269,17 +244,13 @@ fn f4_1_s5_captions_only_stops_before_speaking() {
     );
 }
 
-// --- S6: the per-line checkpoint -----------------------------------------------------------
-
 #[test]
 fn f4_1_s6_speak_skips_blank_and_cached() {
     // Blank first: synthesizing "" would cache a mistake under a key that suppresses the line forever.
     assert_eq!(speak_line("", false), Speak::SkippedBlank);
     assert_eq!(speak_line("   \n\t ", false), Speak::SkippedBlank);
     assert_eq!(speak_line("", true), Speak::SkippedBlank);
-    // Not blank but already in the cache: spend nothing.
     assert_eq!(speak_line("said it already", true), Speak::SkippedCached);
-    // Otherwise hand it to F4.4.
     assert_eq!(speak_line("a new line", false), Speak::Synthesize);
 
     // The summary's indent is part of the spec: FOUR spaces, never `>>> `.
@@ -290,8 +261,6 @@ fn f4_1_s6_speak_skips_blank_and_cached() {
         "    narrate: 2 line(s) spoken, 3 already in the cache"
     );
 }
-
-// --- S7: the final statuses live on the status line -----------------------------------------
 
 #[test]
 fn f4_1_s7_done_statuses() {
@@ -305,8 +274,7 @@ fn f4_1_s7_done_statuses() {
         "narration failed \u{2014} see log"
     );
 
-    // They are RETURNED strings, so the door can put them where they are read: the prototype wrote
-    // them to the progress bar's hidden text, where nobody saw them (§F4.1 S7's bug note).
+    // Returned strings, so the door can put them where they are read (§F4.1 S7).
     assert_eq!(
         Outcome::Spoken {
             written: 3,
@@ -323,9 +291,7 @@ fn f4_1_s7_done_statuses() {
 
 #[test]
 fn f4_1_s7_stopped_ends_name_the_stage() {
-    // §S7's fourth ending: `<stage> stopped`, and the stage is whichever job ⏹ caught. The door reaches
-    // it through the live cancel switch (`cancel_leg::cancelled()`), which `runqueue::start_run` clears
-    // per run and `RunBar::press_stop` raises — so a stop can only ever name the stage it interrupted.
+    // The door reads the live cancel switch, cleared per run, so a stop names the stage it interrupted.
     assert_eq!(stopped_status(JOB_NARRATION), "narration stopped");
     assert_eq!(stopped_status(JOB_SPEAKING), "speaking stopped");
     assert_ne!(
@@ -334,8 +300,7 @@ fn f4_1_s7_stopped_ends_name_the_stage() {
         "a stop is not a finished narration"
     );
 
-    // The speaking half reports it: with the switch raised before the first line, nothing is dialled,
-    // nothing is counted, and the pass says it was cut short rather than reporting an ending.
+    // Switch raised before the first line: nothing dialled or counted, and the pass says it was cut short.
     naivepost::cancel_leg::reset_to(1);
     naivepost::cancel_leg::clear();
     let entries = vec![Entry {
@@ -386,7 +351,6 @@ fn f4_1_s7_stopped_ends_name_the_stage() {
         1,
         "the stopped pass dialled the synth for nothing"
     );
-    // And the sentence the run puts on the status line is the stage's own, not the done wording.
     assert_eq!(stopped_status(JOB_SPEAKING), "speaking stopped");
 }
 

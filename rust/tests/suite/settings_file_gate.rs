@@ -1,14 +1,5 @@
-//! §03-shell.md §6 — the settings file as the PROGRAM's own layer, not only a format.
-//!
-//! `tests/suite/settings_file.rs` pins the FORMAT (every key round-trips, the legacy file is taken over
-//! once, precedence, the environment below the dialog, `SUBTITLE_LANGUAGES`), and
-//! `tests/suite/machine_files_write.rs` pins the dialog's 600 ms beat and its own close. What these four
-//! assert is that the file exists on disk because the program wrote it: a click on the gear, a typed
-//! box and a closed MAIN window leave `llm.conf` behind at 0600; a launch with nothing but a legacy
-//! file beside the videos produces one; and the reader every request uses answers from that file
-//! rather than from a built-in default.
-//!
-//! Cited settings keys: LLM_MODEL, AUDIOCPP_SERVER, LLM_SERVER, LLM_API_KEY.
+//! §03-shell §6: the settings file exists because the program wrote it — a typed box and a closed main window leave
+//! `llm.conf` at 0600, a launch takes over a legacy file, and the request reader answers from the file.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -24,11 +15,9 @@ use naivepost::settings::{self, Paths};
 use naivepost::ui;
 use naivepost::ui::settings as ui_settings;
 
-/// The item's id, interpolated into every assertion message so a failure names the item.
 const ITEM: &str = "sec_03_shell_6_the_settings_file";
 
-/// One running GTK application for the two widget checks — GTK's main loop may only be started by the
-/// thread that runs it, so both share one round and each records that it got that far.
+/// One GTK application for the two widget checks; each records that it got that far.
 fn window_round() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
@@ -52,9 +41,8 @@ fn window_round() {
 static RAN_CLOSE: AtomicBool = AtomicBool::new(false);
 static RAN_IDENTICAL: AtomicBool = AtomicBool::new(false);
 
-/// A config/data pair under the temp dir named for THIS binary and pid, so no run reads another's
-/// leftovers and none writes the real `$HOME`. Pinned once for the round: the dialog reads the
-/// environment when it opens, so the pointer has to be set before any window is built.
+/// A config/data pair under a temp dir named for this binary and pid, pinned before any window is built
+/// (the dialog reads the environment when it opens).
 fn pin_config_home() -> PathBuf {
     let root = std::env::temp_dir().join(format!("np-s6-{}-gate", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -65,7 +53,6 @@ fn pin_config_home() -> PathBuf {
     root
 }
 
-/// A throwaway config/data pair for the two non-widget checks, per label so they never share a folder.
 struct Dirs {
     root: PathBuf,
     paths: Paths,
@@ -89,7 +76,6 @@ impl Dirs {
 
 static LABELS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The dialog's answer provider: nothing is probed here, only saved.
 fn echoing() -> ui_settings::Provider {
     std::sync::Arc::new(|_key, typed| Ok(format!("{typed} answered")))
 }
@@ -106,8 +92,7 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_default()
 }
 
-/// Pump the main context until `done` says so or the wait runs out — the dialog's timer and a window's
-/// close hook both run as the context turns, and `settle` is deliberately non-blocking.
+/// The dialog's timer and the window's close hook both run as the context turns; `settle` does not block.
 fn pump_until(deadline: std::time::Duration, done: impl Fn() -> bool) {
     let until = std::time::Instant::now() + deadline;
     while std::time::Instant::now() < until && !done() {
@@ -115,24 +100,20 @@ fn pump_until(deadline: std::time::Duration, done: impl Fn() -> bool) {
     }
 }
 
-/// S6: the wire. A person clicks the gear, types an id, and closes the MAIN WINDOW — not the dialog,
-/// which is a separate top level whose own close hook therefore never runs. §5's "on close" and §6's
-/// precedence "dialog box → this file" both hang on that path.
+/// S6: the person closes the main window, not the dialog, whose own close hook therefore never runs.
 fn check_main_window_close_lands_the_settings(app: &adw::Application) {
     let paths = settings::from_environment().expect("{ITEM}: the pinned config folder resolves");
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
     window.present();
 
-    // The gear is how anyone reaches the dialog at all, so the click goes through it.
     let gear = ui::settings_button(&window).expect("{ITEM}: the header bar has a Settings button");
     gear.emit_clicked();
     assert!(
         ui::dialog_open(&window),
         "{ITEM} S6: clicking the gear opens the dialog"
     );
-    // The gear's dialog is wired to the live provider; a canned one above it keeps the write identical
-    // without dialing a server (the accessors resolve against the LAST dialog opened).
+    // A canned provider keeps the write identical without dialing (the accessors resolve the last dialog opened).
     ui::open_settings(&window, echoing());
     settle();
 
@@ -184,8 +165,7 @@ fn check_main_window_close_lands_the_settings(app: &adw::Application) {
     );
 }
 
-/// S6 again: "written whole" must not mean "rewritten always". Closing a dialog that changed nothing
-/// leaves the bytes alone, which is what keeps the file's mtime meaning "last edited".
+/// S6: closing a dialog that changed nothing leaves the bytes alone, so the mtime still means "last edited".
 fn check_an_unchanged_setting_is_not_rewritten(app: &adw::Application) {
     let paths = settings::from_environment().expect("{ITEM}: the pinned config folder resolves");
     let body = read(&paths.conf_path());
@@ -203,7 +183,6 @@ fn check_an_unchanged_setting_is_not_rewritten(app: &adw::Application) {
     window.present();
     ui::open_settings(&window, echoing());
     settle();
-    // Press nothing, change nothing, close it.
     let dialog = ui_settings::open_settings_window().expect("{ITEM}: the dialog is open");
     dialog.close();
     pump_until(std::time::Duration::from_millis(200), || false);
@@ -242,8 +221,6 @@ fn sec_03_shell_6_the_settings_file_s6_an_unchanged_setting_is_not_rewritten() {
     );
 }
 
-/// S7: a launch finds no conf of its own but a legacy one beside the videos, and takes it over — once.
-/// This is the precedence layer being CREATED by starting the program, not by a test calling `save`.
 #[test]
 fn sec_03_shell_6_the_settings_file_s7_a_launch_with_no_conf_but_a_legacy_one_writes_the_file() {
     common::pin_private_cwd();
@@ -307,8 +284,6 @@ fn sec_03_shell_6_the_settings_file_s7_a_launch_with_no_conf_but_a_legacy_one_wr
     );
 }
 
-/// S7: the file is the layer under the dialog box, read back through the door every request actually
-/// uses — not through a copy of the chain in this test.
 #[test]
 fn sec_03_shell_6_the_settings_file_s7_the_file_is_the_layer_under_the_dialog_box() {
     common::pin_private_cwd();
@@ -317,7 +292,6 @@ fn sec_03_shell_6_the_settings_file_s7_the_file_is_the_layer_under_the_dialog_bo
     conf.audio_server = "http://cpp-box:8765".to_string();
     settings::save(&d.paths, &conf).expect("{ITEM} S7: setup writes the file");
 
-    // No environment at all: the file's own value wins over the shipped loopback.
     let no_env = |_: &str| None;
     let endpoint =
         naivepost::services::endpoint_for(&d.paths, naivepost::services::Server::Audio, no_env);
@@ -326,7 +300,7 @@ fn sec_03_shell_6_the_settings_file_s7_the_file_is_the_layer_under_the_dialog_bo
         "{ITEM} S7: the reader ignored the file and took a default"
     );
 
-    // Clear the box (§5 has no Save: an empty box IS the edit) and the default answers again.
+    // §5 has no Save: an empty box is the edit, and the default answers again.
     let mut cleared = settings::Conf::default();
     cleared.audio_server = String::new();
     settings::save(&d.paths, &cleared).expect("{ITEM} S7: setup writes the cleared file");
@@ -338,7 +312,6 @@ fn sec_03_shell_6_the_settings_file_s7_the_file_is_the_layer_under_the_dialog_bo
         "{ITEM} S7: a cleared box fell through to something other than the shipped default"
     );
 
-    // And the environment sits BELOW the box but above the default (§6's own sentence).
     let env = |name: &str| (name == "NAIVEPOST_TTS_URL").then(|| "http://env-box:9000".to_string());
     let from_env =
         naivepost::services::endpoint_for(&d.paths, naivepost::services::Server::Audio, env);

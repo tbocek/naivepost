@@ -1,10 +1,4 @@
-//! §04-prepare#6 — the strings Prepare writes, confirmed against the code.
-//!
-//! Every line here is a sentence a user or a log reader sees when something goes wrong or finishes, and
-//! each one was written because a vague version of it sent somebody looking in the wrong place. So these
-//! tests hold the spellings: not that a message exists, but that it names the model, the count and the
-//! remedy the way §6 says it does. The behaviour behind them belongs to the flow tests; what is pinned
-//! here is what the pass says out loud.
+//! §04-prepare#6: the strings Prepare writes, pinned as §6 spells them (the model, the count, the remedy).
 
 use std::path::PathBuf;
 
@@ -20,8 +14,7 @@ use naivepost::tools::retakes;
 use naivepost::tools::textedit::{self};
 use naivepost::transcribe;
 
-/// A settings folder of our own: the bench writes prompts through `Paths`, and a test that
-/// reached for the real `~/.config/naivepost` would edit what the person running it typed.
+/// Our own settings folder, so a test never edits the prompts in the real `~/.config/naivepost`.
 struct PromptDirs {
     root: PathBuf,
     paths: Paths,
@@ -61,13 +54,10 @@ static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 const BASE: &str = "lecture";
 const OTHER: &str = "crowd";
 
-// --- S7: the two hard failures of segments -------------------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s7_transcript_srt_tags_the_speaker_unless_it_is_unknown(
 ) {
-    // `transcript.srt` puts the speaker in brackets in front of each cue, and drops the tag for an
-    // unknown one: "[?]" would be shown as somebody's name.
+    // An unknown speaker's tag is dropped: "[?]" would be shown as somebody's name.
     let known = Line {
         start: 0.0,
         end: 2.0,
@@ -88,13 +78,10 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s7_tran
     );
 }
 
-// --- S8: meta.env's conditionals ------------------------------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s8_meta_env_holds_the_video_pair_only_for_footage(
 ) {
-    // INTERVAL and SCALE are always there; VIDEO_FILE/BASE only when there is footage. §1's own list of
-    // keys, so a script reading the file finds what it expects where it expects it.
+    // INTERVAL and SCALE always; VIDEO_FILE/BASE only with footage (§1's own list of keys).
     let project = naivepost::project::Project::default();
     let keys = |sources: Vec<naivepost::project::Source>| {
         let mut project = project.clone();
@@ -109,9 +96,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s8_meta
         .collect::<Vec<_>>()
     };
 
-    // A recording with footage puts the video pair in; a recording tagged narrator 1 puts the audio pair
-    // in beside it. Neither is ever present-but-empty — a script reading this file asks for the key, and an
-    // empty value would read as a path that exists.
+    // Never present-but-empty: an empty value would read as a path that exists.
     let with_footage = keys(vec![video_source(BASE, 1), audio_source(OTHER, 2)]);
     assert_eq!(
         with_footage,
@@ -126,14 +111,12 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s8_meta
         "footage plus a narrator's microphone means all six keys"
     );
 
-    // Footage alone: the audio pair is absent because nobody is tagged as the narrator, not blank.
     let footage_only = keys(vec![video_source(BASE, 0), audio_source(OTHER, 0)]);
     assert_eq!(
         footage_only,
         vec!["INTERVAL", "SCALE", "VIDEO_FILE", "VIDEO_BASE"]
     );
 
-    // No footage at all: the video pair goes, INTERVAL and SCALE stay.
     let audio_only = keys(vec![audio_source(BASE, 1)]);
     assert_eq!(
         audio_only,
@@ -171,13 +154,10 @@ fn pair(base: &str, file_name: &str, start: f64, video: bool) -> fix::Source {
     }
 }
 
-// --- S9: describe's speech block and its filing rules ---------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s9_the_speech_block_always_shows_all_three_headings(
 ) {
-    // A model told about a section it cannot see answers better than one left to wonder, so an empty
-    // section still gets its heading and a word for what is missing.
+    // An empty section still gets its heading and a word for what is missing.
     assert_eq!(
         describe::SPEECH_HEADINGS,
         [
@@ -195,8 +175,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s9_the_
          --- context after (do not describe) ---\n(none)\n"
     );
 
-    // Silence over the frames is an observation about the video, so it does not borrow `(none)` — that
-    // one means "no data here", this one means "nobody spoke".
+    // Silence over the frames says "nobody spoke", not `(none)`'s "no data here".
     assert_eq!(describe::NO_SPEECH, "(none)");
     assert_eq!(
         describe::NO_SPEECH_DURING,
@@ -221,20 +200,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s9_the_
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s9_an_old_shape_event_belongs_to_the_first_frame(
 ) {
-    // One EVENT for the whole batch, in the prototype's shape, has no stamp to place it by. The batch's
-    // first frame is the only frame it can be about: naming any later one would date a change to a second
-    // the answer never mentioned.
-
-    // And the line §3.2 says the prototype force-wrote for a batch's opening frame with nothing before it.
+    // §3.2's forced line for a batch's opening frame with nothing before it.
     assert_eq!(describe::Batch::SAME_WITHOUT_HISTORY, "Calm; same view.");
 }
-
-// --- S10: fix's two logs, offsets.tsv, session.txt ------------------------------------------------
 
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s10_offsets_tsv_pairs_footage_with_recording_and_says_so(
 ) {
-    // One row per footage/recording pair, each logged as which recording starts how far into which.
     let rows = fix::offsets_rows(&[
         pair(BASE, "lecture.mkv", 0.0, true),
         pair(OTHER, "crowd.wav", -1.0, false),
@@ -247,8 +219,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s10_off
         ">>> offset: lecture starts 1 s into crowd"
     );
 
-    // A fraction keeps only the digits it needs; a whole second loses the `.0` rather than reading as a
-    // measurement finer than the clock that produced it.
+    // A whole second loses the `.0` rather than reading finer than the clock that produced it.
     assert_eq!(
         fix::offsets_log(BASE, OTHER, -10.0),
         ">>> offset: lecture starts -10 s into crowd"
@@ -258,15 +229,13 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s10_off
         ">>> offset: lecture starts 0.25 s into crowd"
     );
 
-    // An all-audio session has nothing to pair, so nothing is logged.
     assert!(fix::offsets_rows(&[pair(OTHER, "crowd.wav", 0.0, false)]).is_empty());
 }
 
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s10_session_txt_carries_both_clocks_and_the_right_label(
 ) {
-    // `[<start>s-<end>s | mm:ss] LABEL: text` — seconds for the model that reads this file and answers in
-    // them, mm:ss for the person scanning it for a moment.
+    // Seconds for the model that answers in them, mm:ss for the person scanning for a moment.
     assert_eq!(
         fix::session_line(0.0, 4.0, "EVENT", "a slide changes"),
         "[0s-4s | 00:00] EVENT: a slide changes"
@@ -281,7 +250,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s10_ses
     assert_eq!(fix::label("stage", "SPEAKER_02", "crowd"), "SPEAKER_02");
     assert_eq!(fix::label("lecture", "EVENT", ""), "EVENT");
 
-    // Whole session: every row stamped, and a marked stretch folded to one line apiece.
     let rows = vec![
         event_row("lecture", 0.0, 4.0, "a slide changes"),
         speech_row("crowd", 5.0, 9.0, "SPEAKER_00", "welcome everyone"),
@@ -313,14 +281,10 @@ fn speech_row(source: &str, start: f64, end: f64, who: &str, text: &str) -> Sess
     }
 }
 
-// --- S11: retakes' four lines ---------------------------------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s11_a_lost_run_is_set_aside_and_the_pass_goes_on(
 ) {
-    // Three runs are pooled because they cost one request each and answer one question. Losing one is not
-    // a reason to lose what the other two agreed on, so the pass says which went and how many remain —
-    // the prototype threw all three away here.
+    // Losing one of the three pooled runs keeps what the other two agreed on, and says which went.
     let logs = retakes::run_set_aside_log(1, "no such line 40", 2);
     assert_eq!(logs.len(), 2);
     assert_eq!(
@@ -329,7 +293,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s11_a_l
     );
     assert_eq!(logs[1], ">>> retakes: going on with 2");
 
-    // Counted from one, because that is how a reader counts runs in a log.
     assert_eq!(
         retakes::run_set_aside_log(0, "x", 2)[0],
         "!!! retakes: run 1: x -- its answer is set aside"
@@ -344,18 +307,14 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s11_cac
         ">>> retakes: 2 of 3 run(s) answered from the cache"
     );
 
-    // Nothing said twice is the model's answer, not an absence of one — and silence in the log reads as a
-    // pass that never ran.
+    // Silence in the log would read as a pass that never ran.
     assert_eq!(retakes::no_retakes_log(), ">>> retakes: none");
 }
-
-// --- S12: joins -----------------------------------------------------------------------------------
 
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_the_join_pass_counts_joins_not_words(
 ) {
-    // Joins are the unit a reader checks the video against, and the cache half matters: a re-run that
-    // asked everything again looks the same as one that remembered nothing.
+    // The cache half matters: a re-run that asked everything again looks like one that remembered nothing.
     assert_eq!(
         textedit::joins_repaired_log(3, 1),
         ">>> text edit: 3 join(s) repaired, 1 from the cache"
@@ -369,9 +328,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_the
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_each_mark_gets_a_line_and_a_dedupe_note_names_the_earlier_copy(
 ) {
-    // One line per mark, spelled by `hand_edit.rs`'s own format string — `">>> text edit: {}-{} goes
-    // ({:?})"` with `mm_ss` at both ends and the words in quotes — because that line is what a person
-    // reads back to find the splice again on the timeline.
+    // Spelled by `hand_edit.rs`'s own format: the line a person reads to find the splice on the timeline.
     let mark_line = format!(
         ">>> text edit: {}-{} goes ({:?})",
         naivepost::tools::mm_ss(62.0),
@@ -380,8 +337,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_eac
     );
     assert_eq!(mark_line, ">>> text edit: 01:02-01:05 goes (\"so so\")");
 
-    // The dedupe note quotes the later saying and says which copy goes — the earlier one, because what was
-    // said last is what the speaker meant to keep.
+    // The earlier copy goes: what was said last is what the speaker meant to keep.
     assert_eq!(
         textedit::dedupe_note(70.0, "so so then"),
         "70: \"so so then\" said again straight after the cut -- the earlier one goes"
@@ -391,9 +347,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_eac
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_one_recording_still_writes_both_files(
 ) {
-    // A single take has no retakes, and still writes both files: final.txt with every word in it and an
-    // empty retakes.tsv. The empty file is what tells Cut the pass ran — leaving it out makes a clean
-    // recording indistinguishable from one that was never marked.
+    // The empty retakes.tsv tells Cut the pass ran; without it a clean take looks never marked.
     let root =
         std::env::temp_dir().join(format!("naivepost-details-strings-{}", std::process::id()));
     let dir = root.join("talk.naivepost");
@@ -413,14 +367,10 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s12_one
     std::fs::remove_dir_all(&root).ok();
 }
 
-// --- S13-S15: the prompt bench's tooltips ---------------------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s13_the_edit_mark_names_the_folder_that_holds_the_wording(
 ) {
-    // "the mark's tooltip \"Your wording is kept in ~/.config/naivepost/prompts, so a newer
-    // built-in prompt will not replace it. Reset puts it back.\"" — the sentence has to name the
-    // folder, because "kept in your settings" is where an editor looks for a file and finds none.
+    // The tooltip names the folder: "kept in your settings" sends an editor looking for a file that is not there.
     assert_eq!(
         bench::KEPT_TIP,
         "Your wording is kept in ~/.config/naivepost/prompts, so a newer built-in prompt will not replace it. Reset puts it back."
@@ -435,8 +385,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s13_the
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s14_reset_says_what_it_does_under_each_state(
 ) {
-    // "Reset live only while this machine holds an edit (\"Put the built-in wording back\" /
-    // \"This is the built-in wording, unchanged\")".
     assert_eq!(
         bench::reset_tip(&bench::ROWS[1], true),
         "Put the built-in wording back"
@@ -445,8 +393,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s14_res
         bench::reset_tip(&bench::ROWS[1], false),
         "This is the built-in wording, unchanged"
     );
-    // The User Context holds text and still has nothing to restore: it ships no wording, so a live
-    // Reset there would offer to throw the editor's own notes away.
+    // The User Context ships no wording, so a live Reset would throw the editor's own notes away.
     assert_eq!(
         bench::reset_tip(&bench::ROWS[0], true),
         "This is the built-in wording, unchanged"
@@ -487,14 +434,10 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s15_eve
     );
 }
 
-// --- S16-S17: the prompt files this machine may have inherited ------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s16_an_edit_kept_under_the_old_layout_is_adopted_once(
 ) {
-    // "legacy `prompts/<key>/General.txt|Default.txt` are read once and rewritten as
-    // `prompts/<key>.txt`" — the rewrite is what the bench's own store does, so adopting must not
-    // look like an edit that arrived twice, and it must not eat the old file on the way.
+    // Legacy `prompts/<key>/General.txt|Default.txt` is adopted as `prompts/<key>.txt`: not an edit, old file kept.
     let d = PromptDirs::new("adopt");
     std::fs::create_dir_all(d.legacy("cut", "General.txt").parent().unwrap()).unwrap();
     std::fs::write(d.legacy("cut", "General.txt"), "what four videos tuned\n").unwrap();
@@ -543,8 +486,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s16_an_
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s17_an_empty_prompt_file_is_no_prompt(
 ) {
-    // "an empty prompt file is no prompt" — a wording that says nothing would send the model no
-    // system prompt at all, so it reads as absent: no mark, and the shipped text in the box.
+    // An empty prompt file is no prompt: no mark, and the shipped text in the box.
     let d = PromptDirs::new("empty");
     std::fs::create_dir_all(d.legacy("fix", "Default.txt").parent().unwrap()).unwrap();
     std::fs::write(d.prompt("cut"), "").unwrap();
@@ -560,8 +502,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s17_an_
             "{} claims an edit it has not got",
             row.title
         );
-        // With no override the box shows what the build ships — which is `spec/prompts/<key>.md`'s
-        // fenced block, read through the same door the bench reads it with.
+        // No override: the box shows `spec/prompts/<key>.md`'s fenced block, read through the bench's door.
         assert_eq!(
             bench::text(&d.paths, &project, row),
             naivepost::prompts::shipped_text(row.key).unwrap_or_default(),
@@ -572,13 +513,10 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s17_an_
     std::fs::remove_dir_all(&d.root).ok();
 }
 
-// --- S18-S19: the bottom bar's two readouts --------------------------------------------------------
-
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s18_no_sources_says_where_to_add_them(
 ) {
-    // "\"no input files \u{2014} add some above\" (tooltip \"(no sources)\")" — the label points at the
-    // Add button, because the bottom bar has nothing to click.
+    // The label points at the Add button: the bottom bar has nothing to click.
     assert_eq!(prepare::NO_INPUTS, "no input files \u{2014} add some above");
     assert_eq!(prepare::NO_INPUTS_TIP, "(no sources)");
 }
@@ -586,7 +524,6 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s18_no_
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s19_the_outputs_readout_counts_and_stays_quiet_about_an_unmeasured_age(
 ) {
-    // Outputs "\"nothing yet\" / \"N files, size\" with \"newest <ago>\"".
     assert_eq!(
         prepare::outputs_readout(0, 0, None),
         ("nothing yet".to_string(), String::new())
@@ -617,5 +554,3 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_s19_the
     // Files with no measured age: the count is a fact, an invented age is not.
     assert_eq!(prepare::outputs_readout(4, 1024, None).1, "");
 }
-
-// --- S20-S21: the legacy wording rewritten by the read that needs it --------------------------------

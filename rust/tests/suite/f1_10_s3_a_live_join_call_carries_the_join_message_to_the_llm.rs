@@ -1,9 +1,4 @@
-//! F1.10 S3's live half over a socket, one scenario per binary.
-//!
-//! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so a
-//! fixture that re-points them cannot share a test binary with another: the shared env would
-//! make the second pass read the first one's settings and project folder. One binary each,
-//! sharing the harness in `tests/suite/join_live_harness.rs`.
+//! F1.10 S3's live half over a socket; its own binary because the fixture re-points process-wide env and cwd.
 
 use crate::suite::join_live_harness as harness;
 
@@ -15,7 +10,6 @@ use serde_json::Value;
 #[test]
 fn f1_10_s3_a_live_join_call_carries_the_join_message_to_the_llm() {
     let fixture = fixture("msg");
-    // One answer, kept whole: the scenario is about what went out.
     let llm = FakeLlm::start(vec![chat("", "")]);
     point_at(&llm.url());
     let lines = press(&fixture.tree, &fixture.project);
@@ -48,8 +42,7 @@ fn f1_10_s3_a_live_join_call_carries_the_join_message_to_the_llm() {
         "the shipped textedit wording rode in the system message"
     );
     let value: serde_json::Value = serde_json::from_str(&seen.body).expect("a JSON body");
-    // The switch rides in BOTH spellings (llama.cpp reads the top-level pair, other servers only
-    // what sits inside chat_template_kwargs), so a call that set one would think on half the installs.
+    // Both spellings: llama.cpp reads the top-level pair, other servers only `chat_template_kwargs`.
     assert_eq!(
         value.get("enable_thinking").and_then(Value::as_bool),
         Some(true),

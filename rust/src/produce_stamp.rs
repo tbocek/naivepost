@@ -1,6 +1,5 @@
-//! F5.3 What "up to date" means — `spec/08-produce.md` §F5.3. One hash of everything the render reads,
-//! kept in `produce/final.stamp` beside the video, so a ▶ over an unchanged project costs nothing: the
-//! encode is skipped and the file is left exactly as it was.
+//! F5.3 What "up to date" means (`spec/08-produce.md` §F5.3): one hash of everything the render reads, kept in
+//! `produce/final.stamp`, so a ▶ over an unchanged project skips the encode.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,13 +11,9 @@ use crate::narration;
 use crate::narration::Entry;
 use crate::project::{self, Produce};
 
-/// The stamp's own name, spelled out once so a test can pin that it sits beside the video rather than in
-/// the scratch folder with the clips (which are cleared at the start of every run).
 pub const STAMP_FILE: &str = "final.stamp";
 
 pub use crate::produce_render::stamp_written;
-
-// ---- the input -------------------------------------------------------------------
 
 pub fn wav_of(tree: &Tree, line: &Entry, voice: Option<&str>, roll: i32) -> Option<PathBuf> {
     if line.text.trim().is_empty() {
@@ -34,34 +29,25 @@ pub fn wav_of(tree: &Tree, line: &Entry, voice: Option<&str>, roll: i32) -> Opti
 
 #[derive(Debug)]
 pub struct Input<'a> {
-    /// §A's encoder settings. Hashed in full; the output path is not a setting (§ module doc).
+    /// Hashed in full; the output path is not a setting.
     pub settings: &'a Produce,
-    /// The segments the render would place, after the speed splits (the same list F5.2 S3 is handed).
     pub segs: &'a [Seg],
-    /// The narration lines, in the record's order — order is meaning here, so a re-order is a change.
+    /// In the record's order: a re-order is a change.
     pub lines: &'a [Entry],
-    /// The project's sources; only the footage ones carry a file whose size and mtime are weighed.
     pub sources: &'a [project::Source],
-    /// The cut's aspect, which decides the frame box of every clip.
     pub aspect: &'a str,
-    /// The selected voice: switching voices keeps every line and every setting and changes only the sound.
     pub voice: &'a str,
     pub fx: &'a [crate::cut::Fx],
-    /// The footage frame the encoder is given (`Materials::src_shape`), which decides the frame box of every
-    /// clip when the cut names no aspect. A different camera shape is a different picture.
+    /// `Materials::src_shape`: decides the frame box when the cut names no aspect.
     pub shape: (i32, i32),
-    /// Which picture row each recording is on, and the cut's hand shift for it: the render cuts a scene from the
-    /// recording on its camera's row and seeks by that shift (2026-11-20), so both change the video.
+    /// Each recording's picture row (with the cut's hand shift): the render cuts and seeks by them.
     pub rows: &'a std::collections::BTreeMap<String, i32>,
     pub shift: &'a std::collections::BTreeMap<String, f64>,
-    /// Where each clip from elsewhere starts (`Cut::placed`, 05 F2.10 S5): a clip moved under a scene is another picture.
     pub placed: &'a std::collections::BTreeMap<String, f64>,
 }
 
 impl<'a> Input<'a> {
-    /// The stamp with every line's own take, the one the render speaks ([`wav_of`] at `line.roll`): what the plan
-    /// writes and the gate reads alike. The plan stamped every line at roll 0 while the gate read each line's own,
-    /// so a project with one re-rolled line was never up to date.
+    /// Every line at its own take ([`wav_of`] at `line.roll`), so the plan and the gate stamp alike.
     pub fn stamp_rolled(&self, tree: &Tree, voice: Option<&str>) -> String {
         self.stamp_of(|line| wav_of(tree, line, voice, line.roll), disk_facts)
     }
@@ -74,8 +60,6 @@ impl<'a> Input<'a> {
         hash_text(&self.parts_of(wav, file_facts).join("\n"))
     }
 
-    /// The seven groups as `name=hash` lines, in order: what [`Input::stamp_of`] hashes, exposed so a test
-    /// can read one group's line without hashing anything.
     pub fn parts_of(
         &self,
         wav: impl Fn(&Entry) -> Option<PathBuf>,
@@ -87,7 +71,6 @@ impl<'a> Input<'a> {
             .collect()
     }
 
-    /// The same seven groups with their names kept.
     pub fn parts_named(
         &self,
         wav: impl Fn(&Entry) -> Option<PathBuf>,
@@ -107,20 +90,16 @@ impl<'a> Input<'a> {
             ("aspect", hash_text(self.aspect)),
             ("voice", hash_text(self.voice)),
             ("narration", hash_text("on")),
-            // Appended after the flowchart's seven: the three things the render reads that the diagram's
-            // wording folds into "the segments" — the effects drawn over them, the beds mixed under them and
-            // the frame they are drawn onto. Order is fixed here, like the seven above.
+            // After the flowchart's seven: what the diagram folds into "the segments". Order is fixed, like the seven.
             ("effects", hash_text(&effects_text(self.fx))),
-            // The bed lanes are gone (2026-11-22); their part stays as the hash of none, so a video made before is
-            // still up to date.
+            // The hash of no beds, so a video made when bed lanes existed stays up to date.
             ("beds", hash_text("")),
             (
                 "frame",
                 hash_text(&format!("{}x{}", self.shape.0, self.shape.1)),
             ),
         ];
-        // Which recording a scene is cut from and where in it: said only when there is anything to say, so a
-        // one-camera project's stamp is what it was and its video is not encoded again for nothing.
+        // Said only when there is anything to say, so a one-camera project's stamp is unchanged.
         if !self.rows.is_empty() || !self.shift.is_empty() || !self.placed.is_empty() {
             parts.push((
                 "cameras",
@@ -131,8 +110,6 @@ impl<'a> Input<'a> {
     }
 }
 
-// ---- what goes into each group ---------------------------------------------------
-
 fn settings_text(settings: &Produce) -> String {
     let mut text = String::new();
     text.push_str(&format!("container={:?}\n", settings.container));
@@ -140,13 +117,11 @@ fn settings_text(settings: &Produce) -> String {
     text.push_str(&format!("preset={:?}\n", settings.preset));
     text.push_str(&format!("resolution={:?}\n", settings.resolution));
     text.push_str(&format!("frame_rate={:?}\n", settings.frame_rate));
-    // The VFR tick is gone (08 §1); its old `vfr=false` line stays, so a video rendered with it off (the same frames
-    // as now) keeps its stamp, and one rendered with it on no longer matches and encodes again.
+    // The old `vfr=false` line stays, so a video rendered with the VFR tick off keeps its stamp.
     text.push_str("vfr=false\n");
-    // Frame-exact clips (08 §5): a video made before them drifted from the cut, so it is not up to date.
+    // A video made before frame-exact clips drifted from the cut (08 §5), so it is not up to date.
     text.push_str("clips=frame-exact\n");
-    // Each scene from its own camera (08 §5 S5, 2026-11-20): a video made before took every scene from the first camera
-    // listed, so with two cameras it is not up to date.
+    // A video made before took every scene from the first camera (08 §5 S5), so it is not up to date.
     text.push_str("cameras=by-row\n");
     text.push_str(&format!("mono={}\n", settings.mono));
     text.push_str(&format!("audio_kbps={}\n", settings.audio_kbps));
@@ -154,8 +129,7 @@ fn settings_text(settings: &Produce) -> String {
     let mut languages = settings.translate.clone();
     languages.sort();
     text.push_str(&format!("translate={}\n", languages.join(",")));
-    // P.policy.gameVolume (§10, 0.22 by default): how loud the original sits under the narration. Hidden
-    // when narration is off, but still hashed — a tick that changes the mix changes the file.
+    // P.policy.gameVolume: hashed even when hidden, since it changes the mix.
     text.push_str(&format!("game_volume={:.6}\n", settings.game_volume));
     text.push_str(&format!("crf={}\n", settings.crf));
     text.push_str(&format!("blurred_edges={}\n", settings.blurred_edges));
@@ -169,8 +143,6 @@ fn segments_text(segs: &[Seg]) -> String {
             "{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}",
             seg.s, seg.e, seg.ins, seg.dur, seg.rate, seg.mute, seg.lane, seg.ss
         ));
-        // The camera a scene is shown from is the recording it is cut from (2026-11-20). Said only off the first
-        // row, so a one-camera project hashes as it did.
         if seg.cam != 0 {
             text.push_str(&format!("\tcam={}", seg.cam));
         }
@@ -197,8 +169,7 @@ fn cameras_text(
     text
 }
 
-//  line that has never been spoken is not a line whose wav is zero bytes, and conflating them would let a
-/// failed synthesis look up to date.
+/// A line never spoken ("no wav") is not a zero-byte wav, so a failed synthesis never looks up to date.
 fn lines_text(
     lines: &[Entry],
     wav: &impl Fn(&Entry) -> Option<PathBuf>,
@@ -218,7 +189,7 @@ fn lines_text(
     text
 }
 
-//  "matter" for which kind is how an effect change would slip past the hash.
+/// Every field of every effect, even those one kind reads: guessing which matter lets a change slip past the hash.
 fn effects_text(fx: &[crate::cut::Fx]) -> String {
     let mut text = String::new();
     for effect in fx {
@@ -226,7 +197,7 @@ fn effects_text(fx: &[crate::cut::Fx]) -> String {
             "{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\n",
             effect.kind, effect.t, effect.dur, effect.trans, effect.tout, effect.ease, effect.stay,
             effect.cx, effect.cy, effect.hf, effect.wf, effect.rate, effect.snd, effect.gain,
-            // The empty field where a volume's lane was (gone 2026-11-22), so a stamp made before still matches.
+            // The empty field where a volume's lane was, so an older stamp still matches.
             effect.text, effect.src, effect.cam, ""
         ));
     }
@@ -262,8 +233,6 @@ pub fn disk_facts(path: &Path) -> (u64, u64) {
     (meta.len(), seconds)
 }
 
-// ---- where it lives and how it is read -------------------------------------------
-
 pub fn gate_stamp(
     tree: &Tree,
     settings: &Produce,
@@ -295,8 +264,7 @@ pub fn read_stamp(tree: &Tree) -> Option<String> {
     (!hash.is_empty()).then_some(hash)
 }
 
-/// Write the new stamp after a successful encode — F5.2 S10's step, and only ever reached through
-/// [`crate::produce_render::stamp_written`]. The folder is created because a first render has never had one.
+/// F5.2 S10, only through [`crate::produce_render::stamp_written`]; the folder may not exist yet.
 pub fn write_stamp(tree: &Tree, hash: &str) -> Result<(), String> {
     let path = tree.final_stamp();
     if let Some(dir) = path.parent() {
@@ -305,12 +273,9 @@ pub fn write_stamp(tree: &Tree, hash: &str) -> Result<(), String> {
     fs::write(&path, format!("{hash}\n")).map_err(|why| format!("{}: {why}", path.display()))
 }
 
-//  then write the new stamp. `None` on the left is a project that has never been produced.
 pub fn skip_encode(stored: Option<&str>, current: &str) -> bool {
     stored == Some(current)
 }
-
-// ---- what the log says -----------------------------------------------------------
 
 pub fn wrote_stamp_log(hash: &str) -> String {
     format!(">>> {STAMP_FILE}: {hash}")

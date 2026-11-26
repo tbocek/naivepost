@@ -1,6 +1,5 @@
-//! §05 F2.6 S1: a selection on a wave strip names the camera of the row it hangs under, `cam<N>` by the
-//! row's own number. First rewrite: the Nth of the cameras holding scenes, so on a two-camera page with
-//! scenes only on row 1 the strip under row 0 said `cam1` and row 1's said nothing.
+//! §05 F2.6 S1: a selection on a wave strip names the camera of the row it hangs under, `cam<N>` by the row's own
+//! number.
 
 use naivepost::ui::cut_select_press::camera_for_row;
 

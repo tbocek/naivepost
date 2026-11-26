@@ -1,10 +1,4 @@
-//! §03-shell.md F0.12 Add sources (from Prepare) — the files a session is made of.
-//!
-//! S0 refused while a run is on and abandoned when `sources/` could not be made; S1 chose from audio
-//! and video only; S2 copied into `sources/` or referenced in place; S3 added rows, skipping what is
-//! already there and giving slot 1 to the first untagged recording; S4 remembered the folder per
-//! kind; S5 counted what went in. All of it is [`naivepost::add_sources`]'s decision — the button and
-//! its chooser only forward (spec/00-principles.md §5).
+//! §03-shell.md F0.12 Add sources: every step is [`naivepost::add_sources`]'s decision; the button only forwards.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,9 +9,7 @@ use naivepost::add_sources;
 use naivepost::layout;
 use naivepost::project::{Project, Source};
 
-/// A throwaway application root with a project folder in it and a `card/` beside that, standing for
-/// where a session's files land from the camera: outside the project, which is what makes "copy into
-/// project" a question at all.
+/// An app root with a project folder and a `card/` outside it, which makes "copy into project" a question.
 fn workspace(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let root = temp_dir(tag);
     let dir = root.join("talk.naivepost");
@@ -27,14 +19,13 @@ fn workspace(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     (root, dir, card)
 }
 
-/// A file of `bytes` bytes under `dir`, so sizes differ and "same size" means something.
+/// `bytes` bytes, so sizes differ and "same size" means something.
 fn file(dir: &Path, name: &str, bytes: usize) -> PathBuf {
     let path = dir.join(name);
     fs::write(&path, vec![b'x'; bytes]).unwrap();
     path
 }
 
-/// The session plus the rows it already holds, for S3's and S4's "what was here before".
 fn session(rows: Vec<Source>) -> Project {
     Project {
         sources: rows,
@@ -67,7 +58,6 @@ fn f0_12_s0_a_copy_is_refused_while_a_run_is_on() {
         Err("a run is already active \u{2014} stop it first (\u{23f9})")
     );
     assert_eq!(add_sources::press(false), Ok(()));
-    // The sentence the user reads, pinned.
     assert_eq!(
         add_sources::RUN_REFUSAL,
         "a run is already active \u{2014} stop it first (\u{23f9})"
@@ -76,8 +66,7 @@ fn f0_12_s0_a_copy_is_refused_while_a_run_is_on() {
 
 #[test]
 fn f0_12_s0_a_copy_abandons_when_the_sources_folder_cannot_be_made() {
-    // S0's other half. A regular file where `sources/` has to go is the honest way to make the
-    // folder impossible: a mode bit would not stop root.
+    // S0: a file where `sources/` has to go makes the folder impossible; a mode bit would not stop root.
     let (root, dir, card) = workspace("s0-nodir");
     fs::write(dir.join("sources"), b"in the way").unwrap();
     let picked = file(&card, "mic.wav", 8);
@@ -104,7 +93,6 @@ fn f0_12_s1_the_chooser_is_titled_and_filtered_to_audio_and_video() {
     assert_eq!(add_sources::CHOOSER_TITLE, "Add sources");
     assert_eq!(add_sources::FILTER_NAME, "Audio and video");
 
-    // The spec's list, in its order: eight audio kinds then six video ones.
     assert_eq!(
         add_sources::MEDIA_EXT,
         [
@@ -115,7 +103,6 @@ fn f0_12_s1_the_chooser_is_titled_and_filtered_to_audio_and_video() {
     for ext in add_sources::MEDIA_EXT {
         let path = PathBuf::from(format!("take{ext}"));
         assert!(add_sources::is_media(&path), "{ext} is a source");
-        // Video defaults to footage; audio never does.
         assert_eq!(
             add_sources::is_video(&path),
             add_sources::VIDEO_EXT.contains(&ext),
@@ -123,18 +110,15 @@ fn f0_12_s1_the_chooser_is_titled_and_filtered_to_audio_and_video() {
         );
     }
 
-    // What the filter cannot offer is not a source either, whatever its name says.
     for name in ["notes.txt", "noext", "clip.MKVX", "archive.zip"] {
         assert!(
             !add_sources::is_media(&PathBuf::from(name)),
             "{name} is not media"
         );
     }
-    // And the filter's own case-insensitivity: a camera writes what it writes.
     assert!(add_sources::is_media(&PathBuf::from("CAM.MKV")));
     assert!(add_sources::is_video(&PathBuf::from("Take.WAV.mp4")));
 
-    // A .txt in the middle of an import is skipped rather than added.
     let (root, dir, card) = workspace("s1-txt");
     let txt = file(&card, "notes.txt", 5);
     let wav = file(&card, "mic.wav", 3);
@@ -169,13 +153,11 @@ fn f0_12_s2_copy_on_lands_in_sources_and_stores_the_one_path_rule() {
         found.paths,
         vec!["project:sources/cam.mkv", "project:sources/mic.wav"]
     );
-    // A stored path resolves back to the copy, by the one path rule.
     assert_eq!(
         layout::resolve(&root, &dir, &found.paths[0]),
         dir.join("sources/cam.mkv")
     );
 
-    // Nothing of the copy is left behind in flight.
     assert!(!dir.join("sources/cam.mkv.part").exists());
     assert_eq!(
         fs::read_dir(dir.join("sources")).unwrap().count(),
@@ -188,8 +170,7 @@ fn f0_12_s2_copy_on_lands_in_sources_and_stores_the_one_path_rule() {
 
 #[test]
 fn f0_12_s2_the_same_name_and_size_is_not_copied_again() {
-    // S2: same name and same size is the same file, re-picked. The bytes already in `sources/` are
-    // what the session gets — a copy would overwrite work with a file that merely looks alike.
+    // S2: same name and size is the same file re-picked; the bytes already in `sources/` stand.
     let (root, dir, card) = workspace("s2-same");
     fs::create_dir_all(dir.join("sources")).unwrap();
     fs::write(dir.join("sources/mic.wav"), b"the bytes already here").unwrap();
@@ -211,8 +192,7 @@ fn f0_12_s2_the_same_name_and_size_is_not_copied_again() {
 
 #[test]
 fn f0_12_s2_a_file_already_inside_the_project_is_added_in_place() {
-    // S2: a file the project already holds is added as it stands — copying it would be a rename onto
-    // its own name at best.
+    // S2: a file already inside the project is added as it stands.
     let (root, dir, _card) = workspace("s2-inside");
     fs::create_dir_all(dir.join("sources")).unwrap();
     let own = dir.join("sources/own.wav");
@@ -240,8 +220,7 @@ fn f0_12_s2_a_file_already_inside_the_project_is_added_in_place() {
 
 #[test]
 fn f0_12_s2_copy_off_references_in_place() {
-    // S2's no-branch: the file stays where it is and the session holds a reference, for footage that
-    // should not exist twice.
+    // S2's no-branch: the file stays where it is and the session holds a reference.
     let (root, dir, card) = workspace("s2-ref");
     let picked = file(&card, "cam.mkv", 6);
 
@@ -272,8 +251,7 @@ fn f0_12_s2_copy_off_references_in_place() {
 
 #[test]
 fn f0_12_s3_duplicates_and_non_media_are_skipped() {
-    // S3: the list is a set. Picking the same file twice, or something that cannot be a source, adds
-    // one row and says so in the counts.
+    // S3: picking the same file twice, or a non-source, adds one row.
     let (root, dir, card) = workspace("s3-dup");
     let wav = file(&card, "mic.wav", 4);
     let txt = file(&card, "notes.txt", 4);
@@ -296,8 +274,7 @@ fn f0_12_s3_duplicates_and_non_media_are_skipped() {
 
 #[test]
 fn f0_12_s3_footage_defaults_on_for_video_only() {
-    // S3: a video arrives as footage because that is what a video is for here; the row's own toggle
-    // is for the case where only its sound is wanted.
+    // S3: a video arrives as footage.
     let (root, dir, card) = workspace("s3-footage");
     let video = file(&card, "cam.mkv", 5);
     let audio = file(&card, "mic.wav", 5);
@@ -320,8 +297,7 @@ fn f0_12_s3_footage_defaults_on_for_video_only() {
 
 #[test]
 fn f0_12_s3_every_added_recording_starts_as_voice_1() {
-    // S3: a session is usually one person, so every recording added starts as voice 1, video and audio
-    // alike, and a row already in the list keeps what it had.
+    // S3: every recording added starts as voice 1; a row already listed keeps its own.
     let (root, dir, card) = workspace("s3-voice1");
     let video = file(&card, "cam.mkv", 5);
     let audio = file(&card, "mic.wav", 5);
@@ -350,13 +326,11 @@ fn f0_12_s5_the_status_counts_what_was_added() {
     let audio = file(&card, "mic.wav", 3);
     let txt = file(&card, "notes.txt", 3);
 
-    // Everything asked for went in.
     let mut project = Project::default();
     let all = crate::common::add_sources(&mut project, &root, &dir, &[video.clone(), audio], false)
         .unwrap();
     assert_eq!(all.status, "added 2 source(s)");
 
-    // One of three: the same file again and one that cannot be a source.
     let some = crate::common::add_sources(
         &mut project,
         &root,
@@ -370,7 +344,6 @@ fn f0_12_s5_the_status_counts_what_was_added() {
         "added 1 of 3 \u{2014} the rest were already in"
     );
 
-    // Nothing new at all.
     let none = crate::common::add_sources(&mut project, &root, &dir, &[video], false).unwrap();
     assert_eq!(none.status, "already in the session \u{2014} nothing added");
 
@@ -379,7 +352,6 @@ fn f0_12_s5_the_status_counts_what_was_added() {
 
 #[test]
 fn f0_12_s5_the_sentences_are_the_ones_the_spec_writes() {
-    // Pinning the wording apart from the counts, so a rephrase in the module is a red test.
     let (root, dir, card) = workspace("s5-words");
     let wav = file(&card, "mic.wav", 1);
 
@@ -392,8 +364,7 @@ fn f0_12_s5_the_sentences_are_the_ones_the_spec_writes() {
     fs::remove_dir_all(&root).ok();
 }
 
-/// A recording whose container was never closed: written to a pipe, so ffmpeg could not go back
-/// and put the length in the header. This is what a killed recorder leaves.
+/// Written to a pipe, so the header holds no length: what a killed recorder leaves.
 fn unclosed(at: &Path, audio_only: bool) {
     let source = if audio_only {
         "sine=frequency=440:duration=2"
@@ -415,7 +386,7 @@ fn real_tools() -> (String, String) {
     ("ffprobe".to_string(), "ffmpeg".to_string())
 }
 
-/// The audio a file decodes to, as one checksum: what "the same sound" means.
+/// The audio a file decodes to, as one checksum.
 fn sound_md5(path: &Path) -> String {
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
@@ -426,8 +397,7 @@ fn sound_md5(path: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// F0.12 S2b: a video whose header holds no length is written again on its way in, so the copy has
-/// one; the recording itself is left as it was.
+/// F0.12 S2b: a video with no length in its header is rewritten on its way in; the recording is left as it was.
 #[test]
 fn s2b_an_unclosed_video_is_mended_on_its_way_in() {
     let (_root, dir, card) = workspace("add_sources_s2b_video");
@@ -493,15 +463,13 @@ fn s2b_an_unclosed_video_is_mended_on_its_way_in() {
     );
     assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), written);
 
-    // The rows are added without another copy: the mended file is not written over byte for byte.
     let mut project = session(vec![]);
     let found = add_sources::add_rows_grouped(&mut project, &_root, &dir, &[picked], true, "");
     assert_eq!(found.added, 1);
     assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), written);
 }
 
-/// F0.12 S2b: a FLAC keeps its length in a header a stream copy carries over unchanged, so its
-/// samples are packed again; the sound is the same to the sample.
+/// F0.12 S2b: a FLAC's samples are packed again (a stream copy keeps the stale header); the sound is unchanged.
 #[test]
 fn s2b_an_unclosed_flac_is_mended_without_changing_a_sample() {
     let (_root, dir, card) = workspace("add_sources_s2b_flac");
@@ -530,8 +498,7 @@ fn s2b_an_unclosed_flac_is_mended_without_changing_a_sample() {
     );
 }
 
-/// F0.12 S2b: a closed recording is copied byte for byte, and a file ffprobe cannot read at all is
-/// copied as it is with nothing said: there is nothing a repair could start from.
+/// F0.12 S2b: a closed recording is copied byte for byte, and one ffprobe cannot read is copied silently.
 #[test]
 fn s2b_a_closed_or_unreadable_file_is_copied_as_it_is() {
     let (_root, dir, card) = workspace("add_sources_s2b_plain");
@@ -557,8 +524,7 @@ fn s2b_a_closed_or_unreadable_file_is_copied_as_it_is() {
     );
 }
 
-/// F0.12 S2b: when writing the file again gives no length either, the byte copy stands and the log
-/// says what the steps downstream will run into.
+/// F0.12 S2b: when rewriting gives no length either, the byte copy stands and the log warns.
 #[test]
 fn s2b_a_repair_that_fails_leaves_the_plain_copy_and_says_so() {
     let (_root, dir, card) = workspace("add_sources_s2b_failed");
@@ -594,8 +560,7 @@ fn s2b_a_repair_that_fails_leaves_the_plain_copy_and_says_so() {
         .is_some_and(|said| said.starts_with("!!! cam.mkv: no length in its header")));
 }
 
-/// 04 F1.15 S1: a video starts on "auto" (own sound off) once the list holds a sound recording; the first
-/// recording to arrive puts the videos already in on auto; one a person set afterwards keeps its setting.
+/// 04 F1.15 S1: videos go "auto" once a sound recording is listed, earlier ones too; a setting a person made stays.
 #[test]
 fn s3_a_video_beside_a_sound_recording_starts_on_auto() {
     let (root, dir, card) = workspace("add_sources_sound_auto");

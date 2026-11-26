@@ -1,5 +1,5 @@
-//! 05-cut §1's name plate, one more line: "sound: ‹recording›" on a video row that carries a separate
-//! recording's sound in place of its own (04 F1.15), so the link set on Prepare is seen on Cut.
+//! 05-cut §1's name plate, one more line: "sound: ‹recording›" on a video row that carries another recording's sound
+//! (04 F1.15), so the link set on Prepare is seen on Cut.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -7,16 +7,14 @@ use std::time::{Duration, Instant};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 thread_local! {
-    /// What each video carries, read at most once in [`FRESH`]: the plates are painted on every draw, and a draw
-    /// reads no file.
+    /// Read at most once in [`FRESH`]: plates paint on every draw, and a draw reads no file.
     static CARRIED: std::cell::RefCell<Option<(Instant, BTreeMap<String, String>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
 const FRESH: Duration = Duration::from_secs(2);
 
-/// The recording(s) whose sound the video `base` carries, or `None` when it plays its own. No window, no
-/// project or nothing lent answers `None`.
+/// `None` when it plays its own, or with no window, project or anything lent.
 pub fn carried(base: &str) -> Option<String> {
     CARRIED.with(|slot| {
         let mut slot = slot.borrow_mut();

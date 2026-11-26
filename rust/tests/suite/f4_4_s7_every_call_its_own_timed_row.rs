@@ -1,6 +1,5 @@
-//! F4.4 §09 §10 over a socket: every call one spoken line makes leaves its own timed row in
-//! `requests.tsv` — health, models, upload and speech, all service `audio`, each with the time it
-//! really spent on the wire. One scenario per binary; see the harness.
+//! F4.4 / §09 §10 over a socket: every call one spoken line makes (health, models, upload, speech) leaves its own
+//! timed `audio` row in `requests.tsv`. One scenario per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -14,7 +13,7 @@ use harness::*;
 fn f4_4_s7_every_call_its_own_timed_row() {
     let fixture = fixture("s7");
     write_reference(&fixture, b"RIFF fake reference");
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     let outcome = speak(&fixture, "calm", "en");
@@ -23,19 +22,13 @@ fn f4_4_s7_every_call_its_own_timed_row() {
         "the line was spoken: {:?}",
         outcome.refused()
     );
-    // Wait for the CONDITION the check depends on -- all four legs' rows in the file -- instead of guessing how
-    // long the writers need. `FakeAudio::drain` only knows when its own socket went quiet (a 900 ms gap), which
-    // says nothing about a row still being appended to `requests.tsv` by the leg that got the reply.
+    // Wait for all four rows in the file: `Fake::rest` knows only when its socket went quiet, not when a row lands.
     wait_until("the four timed rows land in requests.tsv", || {
         audio_rows(&fixture).len() >= 4
     });
 
     let rows = audio_rows(&fixture);
-    // The scenario's OWN rows, and only those. `requests.tsv` lives in the scenario folder, which is now
-    // pid-named -- but a row can still arrive from inside THIS process after the line was spoken: a background
-    // saver, or a second leg that ran while the first was being read. The four legs are identified by their own
-    // step/job/service columns (`speak`/`narrate`/`audio`, asserted per row below), so the count is made on the
-    // rows this action wrote rather than on every audio row the file happens to hold.
+    // Only this action's rows, told by their step/job/service columns: another leg in this process may append too.
     let kinds: Vec<&str> = rows
         .iter()
         .map(|row| row.split('\t').nth(6).unwrap_or(""))

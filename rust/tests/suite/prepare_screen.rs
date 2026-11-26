@@ -1,7 +1,4 @@
-//! §04-prepare#1-screen — the Prepare page's two readouts, its Freq control and what it does
-//! NOT carry, as plain logic. The widget side of the same rules is in
-//! `tests/suite/prepare_screen_widgets.rs`; this file holds the rules themselves so a rule can be
-//! checked without a display, which is what lets `shell::Shell` stay a renderer.
+//! §04-prepare#1-screen as plain logic: the Prepare page's two readouts and the controls it no longer carries.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,13 +9,11 @@ use naivepost::prepare;
 use naivepost::project::{Project, Source};
 use naivepost::shell::{Page, Shell};
 
-/// The two source paths these tests share: one footage row and one recording that is only listened
-/// to. `project:` + root-relative, as every path in a project is stored (§01).
+/// One footage row and one listened-only recording, stored `project:` + root-relative (§01).
 const LECTURE: &str = "project:sources/lecture.mkv";
 const MIC: &str = "project:sources/mic.wav";
 
-/// A shell sitting on Prepare, built from `Default` with the page set — `Shell` has no
-/// constructor because the window owns one and only switching moves it.
+/// `Shell` has no constructor (the window owns one), so it is built from `Default` with the page set.
 fn shell_on(page: Page) -> Shell {
     Shell {
         page,
@@ -31,10 +26,7 @@ fn prepare_shell() -> Shell {
     shell_on(Page::Prepare)
 }
 
-/// A scratch project folder: `Tree::new` only accepts a directory whose name ends in
-/// `.naivepost`, and every count below reads files off disk, so each test gets its own tree
-/// under /tmp rather than sharing one and stepping on another's counts. Same shape as the
-/// helpers in `tests/suite/cut_json.rs` — no `tempfile` crate here, the pid keeps runs apart.
+/// Its own `.naivepost` tree per test, since the counts read files off disk; the pid keeps runs apart.
 fn scratch(tag: &str) -> (PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!("naivepost-prep-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -58,9 +50,7 @@ fn source(path: &str, footage: bool) -> Source {
     }
 }
 
-/// The lane `prepare::count` derives for a source: its file name minus the extension. Repeated
-/// here rather than imported because it is private — the seeds below must land where the counter
-/// looks, and pinning the derivation is part of what these tests check.
+/// `prepare::count`'s lane (file name minus extension), repeated because it is private.
 fn lane_of(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     match name.rfind('.') {
@@ -69,8 +59,7 @@ fn lane_of(path: &str) -> String {
     }
 }
 
-/// Write `n` frame files into the frames folder of the source at `path`, the way F1.6's 250 ms
-/// grid extraction leaves them under `prepare/inputs/frames/<lane>/`.
+/// `n` frame files where F1.6's 250 ms grid extraction leaves them.
 fn seed_frames(tree: &Tree, path: &str, n: usize) {
     let dir = tree.frames_dir(&lane_of(path));
     fs::create_dir_all(&dir).expect("frames dir");
@@ -83,9 +72,7 @@ fn seed_frames(tree: &Tree, path: &str, n: usize) {
     }
 }
 
-/// Write a transcript with `n` non-empty lines plus a trailing blank, so the blank proves the
-/// reader counts lines rather than newlines. Lands at `transcript_tsv`, which is where
-/// `prepare::count` reads lines from.
+/// `n` lines plus a trailing blank, so the blank proves the reader counts lines, not newlines.
 fn seed_transcript(tree: &Tree, path: &str, n: usize) {
     let file = tree.transcript_tsv(&lane_of(path));
     if let Some(parent) = file.parent() {
@@ -99,8 +86,7 @@ fn seed_transcript(tree: &Tree, path: &str, n: usize) {
     fs::write(&file, text).expect("transcript");
 }
 
-/// §1 badge **6**: the Inputs row reads "N frames → M vision · L lines → K fixer". Both arrow
-/// pairs are required — the row predicts work, not files, so a single number would not do.
+/// §1 badge 6: the row predicts work, not files, so both arrow pairs are needed.
 #[test]
 fn sec_04_prepare_1_screen_s_inputs_readout_names_both_arms() {
     let counts = prepare::Counts {
@@ -112,7 +98,7 @@ fn sec_04_prepare_1_screen_s_inputs_readout_names_both_arms() {
         "9 frames \u{2192} 3 vision \u{b7} 26 lines \u{2192} 2 fixer",
         "the exact sentence §1 spells, arrows included"
     );
-    // The same string through the shell, which is what the label actually draws.
+    // Through the shell, which is what the label draws.
     let shell = prepare_shell();
     assert_eq!(
         shell.inputs(None, &Project::default(), &Default::default(), &Default::default()),
@@ -121,8 +107,6 @@ fn sec_04_prepare_1_screen_s_inputs_readout_names_both_arms() {
     );
 }
 
-/// The two divisors behind that sentence, named at their parameters: four frames per vision call
-/// (`P.machine.describeFramesPerReq`) and 25 lines per fixer block.
 #[test]
 fn sec_04_prepare_1_screen_s_inputs_divisors_are_the_named_parameters() {
     assert_eq!(naivepost::roles::vision_batches(4), 1);
@@ -133,15 +117,13 @@ fn sec_04_prepare_1_screen_s_inputs_divisors_are_the_named_parameters() {
         "// P.machine.describeFramesPerReq"
     );
 
-    // prepare::FIX_BLOCK_LINES = 25, the fixer's block size.
     assert_eq!(prepare::FIX_BLOCK_LINES, 25);
     assert_eq!(prepare::fixer_calls(25), 1);
     assert_eq!(prepare::fixer_calls(50), 2);
     assert_eq!(prepare::fixer_calls(51), 3, "// P.machine.fixBlockLines");
 }
 
-/// Counting over a real tree: only footage contributes frames (a file that is only listened to
-/// has none), while every source contributes its transcript lines.
+/// A file that is only listened to has no frames; every source contributes transcript lines.
 #[test]
 fn sec_04_prepare_1_screen_s_count_puts_frames_only_on_footage() {
     let (_keep, tree) = scratch("count");
@@ -166,8 +148,7 @@ fn sec_04_prepare_1_screen_s_count_puts_frames_only_on_footage() {
     );
 }
 
-/// §1 badge **6**'s "per-file tooltip": one line per source, in the project's own order, each
-/// carrying that file's own arithmetic. A source with nothing counted still gets its line.
+/// §1 badge 6's per-file tooltip: a source with nothing counted still gets its line.
 #[test]
 fn sec_04_prepare_1_screen_s_inputs_tip_is_one_line_per_source_in_order() {
     let (_keep, tree) = scratch("tip");
@@ -246,8 +227,7 @@ fn sec_04_prepare_1_screen_s_outputs_label_and_three_subfolder_tooltip() {
         total >= 10,
         "the count covers the whole prepare/ tree: {total}"
     );
-    // §6's half of the row, round-tripped through the same helpers the row uses rather than a literal
-    // the test invented: "N files, size" after §1's label.
+    // Round-tripped through the row's own helpers, not a literal the test invented.
     let (bytes, newest) = prepare::outputs_size(&tree);
     assert_eq!(
         shell.outputs(Some(&tree)),
@@ -265,7 +245,6 @@ fn sec_04_prepare_1_screen_s_outputs_label_and_three_subfolder_tooltip() {
         "label first, as §1 writes it"
     );
 
-    // The folder button's tooltip names all three subfolders the count spans.
     for sub in [
         "prepare/inputs/",
         "prepare/describe/",
@@ -277,8 +256,7 @@ fn sec_04_prepare_1_screen_s_outputs_label_and_three_subfolder_tooltip() {
             prepare::OUTPUTS_TIP
         );
     }
-    // And the page really puts it there: the label is built from the same constant, so a
-    // reworded tooltip cannot silently drop a subfolder.
+    // The label is built from the same constant, so a reworded tooltip cannot drop a subfolder.
     assert_eq!(
         prepare::NO_OUTPUTS,
         "nothing yet",
@@ -286,8 +264,6 @@ fn sec_04_prepare_1_screen_s_outputs_label_and_three_subfolder_tooltip() {
     );
 }
 
-/// The page's Outputs folder is the one the count came from, so the button cannot point
-/// somewhere else than the number describes.
 #[test]
 fn sec_04_prepare_1_screen_s_outputs_folder_is_what_was_counted() {
     let (_keep, tree) = scratch("samefolder");
@@ -302,9 +278,7 @@ fn sec_04_prepare_1_screen_s_outputs_folder_is_what_was_counted() {
     );
 }
 
-/// What the rewrite took away: no Style control and no Frame size control on this page. Style is
-/// `P.policy.markingPass` + `P.policy.cutMode` off the User Context (F0.7); frames keep the
-/// video's own size and are scaled only on the way to the model (F1.7).
+/// Style comes off the User Context (F0.7); frames keep their size and are scaled only for the model (F1.7).
 #[test]
 fn sec_04_prepare_1_screen_s_no_style_and_no_frame_size_control() {
     let banned = [
@@ -325,7 +299,6 @@ fn sec_04_prepare_1_screen_s_no_style_and_no_frame_size_control() {
             );
         }
     }
-    // The twelve prompts plus the User Context, and nothing else.
     assert_eq!(
         bench::ROWS.len(),
         13,
@@ -333,14 +306,11 @@ fn sec_04_prepare_1_screen_s_no_style_and_no_frame_size_control() {
     );
     assert_eq!(bench::ROWS[0].title, "User Context");
     assert!(bench::is_context(&bench::ROWS[0]));
-    // Language went the way Style did: the User Context says it and the policy holds it (P.policy.language),
-    // English when the context does not say.
+    // Language comes from the User Context too (P.policy.language), English when it does not say.
     assert_eq!(Project::default().policy.language.value, "en");
 }
 
-/// Nothing in the page's own module reaches outside the fixture-shaped paths: a source stored as
-/// `project:` + root-relative resolves inside the project, which is what makes the counts above
-/// mean this session's files.
+/// A source stored `project:` + root-relative resolves inside the project, so counts mean this session's files.
 #[test]
 fn sec_04_prepare_1_screen_s_counts_ignore_paths_that_are_not_there() {
     let (_keep, tree) = scratch("missing");
@@ -363,10 +333,7 @@ what this pins is that a missing file shows as zeros rather than vanishing: {tip
     );
 }
 
-/// §6's two readouts over NO project at all: the Inputs row says where to add sources and its tooltip
-/// says what was counted (nothing), and the Outputs row has neither a count nor an age to show. This is
-/// the state before Open, where a "0 files" or a "newest just now" would both be claims about a folder
-/// the app has never seen.
+/// Before Open, a "0 files" or "newest just now" would be claims about a folder the app has never seen.
 #[test]
 fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_readouts_say_no_sources_and_no_age_without_a_project(
 ) {
@@ -382,10 +349,8 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_readout
         Some(prepare::NO_INPUTS_TIP.to_string()),
         "and its tooltip says what the arithmetic covered"
     );
-    // No tree means no Outputs row content at all, so there is nothing for the age half to date.
     assert_eq!(shell.outputs(None), "", "no folder open, no sentence");
     assert_eq!(shell.outputs_tip(None), None, "and no tooltip either");
-    // A folder that exists but wrote nothing: §1's own empty state, with no age to hang on it.
     let (_keep, tree) = scratch("empty-readout");
     assert_eq!(
         shell.outputs(Some(&tree)),
@@ -397,8 +362,7 @@ fn sec_04_prepare_6_details_confirmed_against_the_code_verification_pass_readout
         None,
         "an empty folder has no newest file, so no \"newest <ago>\" is invented"
     );
-    // And every other page keeps its plain count with no tooltip of this kind: the age is Prepare's,
-    // because only Prepare's walk looks at stamps.
+    // The age is Prepare's alone: only Prepare's walk looks at stamps.
     let cut_shell = shell_on(Page::Cut);
     assert_eq!(
         cut_shell.outputs_tip(Some(&tree)),

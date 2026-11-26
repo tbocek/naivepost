@@ -1,5 +1,4 @@
-//! §05-cut#1-screen badge **1** — the preview's picture. `spec/inventory/cut.md` §A asks for
-//! "preview (GtkPicture contain-fit, min height 160, click toggles play)".
+//! §05-cut#1-screen badge 1 — the preview's picture (cut.md §A: "GtkPicture contain-fit, min height 160").
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -9,23 +8,19 @@ use crate::timeline;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::{self, cut_tracks};
 
-/// §A's own number: the picture never shrinks below this, however narrow the column gets.
+/// §A: the picture never shrinks below this.
 pub const PICTURE_MIN_HEIGHT: i32 = 160;
 
-/// §A's sentence for the click, spelled once here because it is this widget's tooltip.
 pub const CLICK_TIP: &str = "click toggles play";
 
 pub fn build() -> gtk::Button {
     let picture = gtk::Picture::new();
     picture.set_widget_name("preview-picture");
-    // Contain-fit (§A), so a 16:9 frame letterboxes inside the panel instead of squashing.
+    // Contain-fit (§A): a 16:9 frame letterboxes instead of squashing.
     picture.set_content_fit(gtk::ContentFit::Contain);
     picture.set_size_request(-1, PICTURE_MIN_HEIGHT);
     picture.set_can_shrink(true);
-    // The picture is the panel's content at whatever size the panel got (§A's paned gives it far
-    // more than `PREVIEW_PANEL_W` now), so it fills that box and contain-fits the frame inside it
-    // -- a picture that only asked for its minimum drew as a small plate in the middle of the
-    // panel.
+    // Fills whatever the paned gives the panel and contain-fits inside it, rather than drawing at its minimum.
     picture.set_hexpand(true);
     picture.set_vexpand(true);
 
@@ -61,7 +56,7 @@ fn find(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     None
 }
 
-/// Put one extracted frame on the panel. So a line move never waits on a decode.
+/// One extracted frame on the panel; a line move never waits on a decode.
 pub fn show_frame(window: &adw::ApplicationWindow, path: Option<&std::path::Path>) -> bool {
     let Some(picture) = picture(window) else {
         return false;
@@ -135,12 +130,6 @@ pub fn frame_shown() -> Option<std::path::PathBuf> {
     )
 }
 
-/// The frame the panel is showing, as the file it came from. Named for the same convention as
-/// [`preview_asked_for_test`]: the program never reads it back.
-pub fn frame_shown_for_test() -> Option<std::path::PathBuf> {
-    frame_shown()
-}
-
 pub fn preview_recording_base() -> Option<String> {
     CUT_PAGE.with(
         |CutPage {
@@ -167,19 +156,16 @@ pub fn preview_asked_for_test() -> Option<(String, f64)> {
 }
 
 pub fn refresh(window: &adw::ApplicationWindow) -> bool {
-    // F2.12 S7 first: a card is not the session's own picture, so a line standing on one shows the
-    // card's rendered frame and nothing else.
+    // F2.12 S7 first: a line standing on a card shows the card's rendered frame.
     if let Some((frame, held)) = crate::ui::cut_card_preview::card_frame(
         &ui::window::newest_review_cut(),
-        // The FRAME's second, not the clock's: a line standing on a stop keeps showing that stop's
-        // first frame (§F3.3 S4), and a card cannot be re-timed anyway.
+        // The FRAME's second, not the clock's: on a stop it keeps the stop's first frame (§F3.3 S4).
         crate::cut_speed_play::picture_second(
             &ui::window::newest_review_cut().fx,
             ui::line_position().t,
         ),
     ) {
-        // The held sentence belongs to the frame it explains: say it while the card is on the
-        // panel, because everywhere else on this page the picture moves when the clock does.
+        // Said while the card is up: everywhere else on this page the picture moves when the clock does.
         if let (Some(line), Some(status)) = (held, ui::find_status(window.upcast_ref())) {
             status.set_text(&line);
         }
@@ -202,15 +188,13 @@ pub fn refresh(window: &adw::ApplicationWindow) -> bool {
     if recordings.is_empty() {
         return show_frame(window, None);
     }
-    // The preview's row (the watched one, or the one the scene's lens picks) is a ROW of the
-    // colouring, and a row holds every file one camera filmed one after another.
+    // The preview's row is a ROW of the colouring, holding every file one camera filmed in turn.
     let row = ui::preview_row();
     let t = crate::cut_speed_play::picture_second(
         &ui::window::newest_review_cut().fx,
         ui::line_position().t,
     );
-    // A snapshot names the session it is rendering (`snapshot.rs`), because its folder is the
-    // fixture and not the working copy a real session writes frames into.
+    // A snapshot names its session (`snapshot.rs`): its folder is a fixture, not a working copy.
     let named = preview_recording_base();
     let chosen: Option<&timeline::Recording> = match named {
         Some(base) => recordings.iter().find(|recording| recording.base == base),
@@ -223,10 +207,8 @@ pub fn refresh(window: &adw::ApplicationWindow) -> bool {
     let Some(tree) = session_tree() else {
         return show_frame(window, None);
     };
-    // The frames on disk carry the FILE's own stamps, so the line's session second has to be
-    // converted before it can pick one.
-    // Same rule one door down: under a stop the panel shows the held frame, so that is the second asked for; a shift
-    // that moves the picture reads it on in the file, as the playing preview does (F3.13, 2026-11-20).
+    // Frames carry the FILE's own stamps, so the session second is converted first: under a stop the held frame's,
+    // moved by a picture-moving shift (F3.13), as the playing preview does.
     let shown = crate::cut_speed_play::picture_second(
         &ui::window::newest_review_cut().fx,
         ui::line_position().t,
@@ -249,8 +231,7 @@ pub fn refresh(window: &adw::ApplicationWindow) -> bool {
         }
         return true;
     };
-    // Frames are named on the file's own clock: its start instant plus the frame's second in the
-    // file (`frames::frame_file(start, at)`), and the first frame of every folder is second 0.
+    // Named on the file's clock (`frames::frame_file(start, at)`); every folder's first frame is second 0.
     let zero = paths
         .first()
         .and_then(|path| path.file_name())
@@ -261,8 +242,7 @@ pub fn refresh(window: &adw::ApplicationWindow) -> bool {
     let agreed =
         crate::effect_overlap::source_frame(first_footage_shape(), shown_shape(found.as_deref()));
     note_plate_shape(agreed);
-    // §8 (`unrenderable still ">>> the stop frame at m:ss cannot be shown in the preview: <err>"`):
-    // a stop holds a frame, and when the search above finds none the preview owes that sentence.
+    // §8 `unrenderable still`: when no frame is found under a stop, the preview owes that sentence.
     crate::ui::cut_stop_frame::say_missing_still(
         window,
         &ui::window::newest_review_cut().fx,
@@ -305,8 +285,7 @@ fn release_video() {
     }
 }
 
-/// The recording the picture shows at session second `t` (the preview's row, as [`refresh`] chooses
-/// it) and that second on the recording's own clock.
+/// On the preview's row, as [`refresh`] chooses it, and that second on the recording's own clock.
 pub fn picture_source(t: f64) -> Option<(timeline::Recording, f64)> {
     let cut_ = ui::window::newest_review_cut();
     let colouring = crate::ui::cut_cameras::row_spans(&cut_);
@@ -325,15 +304,13 @@ pub fn picture_source(t: f64) -> Option<(timeline::Recording, f64)> {
     Some((recording, local))
 }
 
-/// F3.13 (2026-11-20): how far the preview's camera picture is read ahead of the session clock at `t` — a shift
-/// that moves the picture ([`crate::fx_audio_shift::lead_at`]), on the row [`picture_source`] shows.
+/// F3.13: how far the camera picture is read ahead of the session clock at `t` (a picture-moving shift).
 pub fn picture_lead(t: f64) -> f64 {
     let cut_ = ui::window::newest_review_cut();
     crate::fx_audio_shift::lead_at(&cut_.segs, &cut_.fx, ui::preview_row() as i32, t)
 }
 
-/// [`picture_source`] as the preview SHOWS it: the second of the recording's file its picture is read at, moved on by
-/// [`picture_lead`] (never before the file's first second), and that lead.
+/// [`picture_source`] moved on by [`picture_lead`] (never before the file's first second), and that lead.
 pub fn shown_source(t: f64) -> Option<(timeline::Recording, f64, f64)> {
     let (recording, local) = picture_source(t)?;
     let lead = picture_lead(t);
@@ -384,7 +361,6 @@ pub fn note_line_moved(window: &adw::ApplicationWindow, at: f64) {
     refresh(window);
 }
 
-/// The click (§A: "click toggles play").
 fn shown_shape(path: Option<&std::path::Path>) -> Option<(i32, i32)> {
     let path = path?;
     if let Some(shape) = crate::ui::cut_picture_cache::held_shape(path) {
@@ -412,7 +388,7 @@ fn first_footage_shape() -> Option<(i32, i32)> {
     )
 }
 
-/// What the plate and every overlay on it are fitted to, as §9 says both sides must be.
+/// §9: the plate and every overlay on it are fitted to this.
 pub fn plate_shape() -> (i32, i32) {
     CUT_PAGE
         .with(
@@ -428,10 +404,7 @@ const FALLBACK_SHAPE: (i32, i32) = (
     crate::ui::window::PREVIEW_PANEL_H as i32,
 );
 
-/// The same note for a caller that knows the plate's shape from a file rather than from the page's
-/// own search: a snapshot staging its own frame (`snapshot_preview`) has the JPEG on disk and can
-/// say what it measures, instead of leaving the plate on `FALLBACK_SHAPE` and letting one set of
-/// fractions mean two different boxes in px.
+/// For a caller that knows the plate's shape from a file (`snapshot_preview`), so the fractions mean one px box.
 pub fn note_plate_shape(shape: (i32, i32)) {
     CUT_PAGE.with(
         |CutPage {

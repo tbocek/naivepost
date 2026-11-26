@@ -1,17 +1,6 @@
-// F2.9 — the footage/sound fork is AIMABLE on the painted band, and a paste asks the SOURCE for its file
-// second instead of guessing from the session clock.
-//
-// Two things the completion check found missing, both pinned here:
-//
-// * S1's scope came only from `cut_select::PLACEHOLDER_BANDS`, so no y on the real band ever answered
-//   `Surface::WaveStrip` and ⧉ Copy could not be aimed at a recording's sound. `cut_tracks::bands_for` now
-//   splits each camera row into picture + wave strip, so a press in the lower third answers `WaveStrip` and
-//   `sound_scope` names THAT row's own camera (`cam<N>`), never a stand-in literal.
-// * S2 passed the SESSION second straight through as a FILE second, so on any recording that does not
-//   start at 0:00 a pasted span asked the tape for material from later than the person pointed at.
-//   `cut_copy::file_seconds` converts through §B's `at(t)` now, shift included, clamped at the tape's head.
-//
-// Pure half needs no window; the geometry half builds one because `Geometry::of` reads the page's zoom.
+// F2.9: the footage/sound fork is aimable on the painted band (a press in a row's wave strip names that row's camera),
+// and a paste asks the source for its file second through §B's `at(t)`, shift included, clamped at the tape's head.
+// The pure half needs no window; the geometry half builds one because `Geometry::of` reads the page's zoom.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,7 +21,7 @@ static RAN_BAND_SCOPE: AtomicBool = AtomicBool::new(false);
 static RAN_FORK: AtomicBool = AtomicBool::new(false);
 static RAN_PIECES_NOT_STAND_IN: AtomicBool = AtomicBool::new(false);
 
-/// §B's `at(t)`, asked of the hand: which second INSIDE the source do these seconds come from?
+/// §B's `at(t)`: which second inside the source these seconds come from.
 fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
     let filmed = vec![
         Recording {
@@ -47,8 +36,7 @@ fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
         },
     ];
     let plain = Cut::default();
-    // A recording that starts AFTER zero is the case that used to be wrong: session 40 on a tape that opened
-    // at 0:30 is the tape's tenth second, not its fortieth.
+    // Session 40 on a tape that opened at 0:30 is the tape's tenth second, not its fortieth.
     let mic = Hand {
         from: 40.0,
         length: 6.0,
@@ -71,7 +59,6 @@ fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
         15.0,
         "and +5 s of slide makes it file 15"
     );
-    // Before the recording began there is nothing earlier on that lane: 0, not -10.
     let early = Hand {
         from: 20.0,
         length: 6.0,
@@ -105,7 +92,6 @@ fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
         10.0,
         "the run holding 40 is mic (starts 30)"
     );
-    // Unknown recording / no tapes at all: 0, the honest "nothing to convert against".
     let ghost = Hand {
         from: 40.0,
         length: 6.0,
@@ -129,8 +115,7 @@ fn s2_the_paste_asks_the_source_for_the_file_second_under_it() {
     RAN_FILE_SECONDS.store(true, Ordering::SeqCst);
 }
 
-/// The band's own geometry decides the scope, and the two halves of a camera row answer differently. Then the
-/// same scopes are shown to fork the way S2 says they must.
+/// The band's geometry decides the scope, and the same scopes fork the way S2 says.
 fn s1_a_picture_row_is_footage_and_a_wave_strip_names_that_rows_recording() {
     let app = adw::Application::builder()
         .application_id("org.gtk.naivepost.test.f29scope")
@@ -172,7 +157,6 @@ fn s1_a_picture_row_is_footage_and_a_wave_strip_names_that_rows_recording() {
         assert!(geo.names_ground(wave_y), "a wave-strip press is named ground, not blank gutter");
         assert_eq!(geo.surface_at(wave_y_row1), Surface::WaveStrip, "row 1 has one too");
 
-        // The scope a drag from there gets, and the recording it names — off the ROW, never a placeholder.
         let sound = cut_select_press::sound_scope(&geo, Surface::WaveStrip, wave_y);
         let expected = cut_select_press::camera_for_row(geo.row_count, 0).expect("row 0 has a camera");
         assert_eq!(sound.as_deref(), Some(expected.as_str()), "row 0's strip names row 0's camera");
@@ -230,9 +214,7 @@ fn s1_a_picture_row_is_footage_and_a_wave_strip_names_that_rows_recording() {
 }
 
 #[test]
-/// S2's "the strip paints the PASTE, not `footage_stretches`": a laid sound piece is a real clip that names
-/// the recording it stands in for and starts mid-file (`ss`) — what a stand-in built from kept footage could
-/// never produce, since a stand-in has no file and no offset.
+/// A laid sound piece is a real clip naming its recording and starting mid-file (`ss`), not a stand-in.
 fn s2_the_strip_draws_the_pieces_the_paste_laid() {
     let filmed = vec![Recording {
         base: "mic".to_string(),
@@ -282,7 +264,6 @@ fn s2_the_strip_draws_the_pieces_the_paste_laid() {
         );
         assert!(piece.s < piece.e, "piece {i} covers seconds");
     }
-    // The offset moves WITH the piece: the second stretch resumes mid-file, past the hole.
     assert_eq!(
         pieces[0].ss, 10.0,
         "the first piece opens at the converted file second"
@@ -295,7 +276,6 @@ fn s2_the_strip_draws_the_pieces_the_paste_laid() {
         pieces[0].lane,
         pieces[0].ins
     );
-    // Nothing under the span means nothing painted: the honest zero, not a full-width stand-in.
     let bare = Cut::default();
     assert!(
         cp::lay_pieces(&bare, "project:mic.mkv", &hand, 40.0, file_seconds).is_empty(),

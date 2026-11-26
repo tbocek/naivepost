@@ -1,6 +1,5 @@
-//! The profile's `Cut stutters` option (2026-11-22): the cut takes out the sound of a stutter the transcript fix wrote
-//! out of the text. A stutter is an emptied word repeating the word before it that kept its text ("der der"), or an
-//! emptied filler; a word emptied because the fix wrote several heard words as one is speech, and stays.
+//! The profile's `Cut stutters` option: the cut takes out a stutter the transcript fix wrote out of the text
+//! ("der der", an emptied filler); a word emptied because several heard words were written as one stays.
 
 use naivepost::profile;
 use naivepost::word_list::{self, Word};
@@ -68,7 +67,6 @@ fn f2_14_the_option_is_read_off_the_profile() {
         errors.iter().any(|e| e.contains("is no option")),
         "{errors:?}"
     );
-    // Split off for the window and joined back for the file.
     let (text, rows) = profile::split_options(&on);
     assert!(!text.contains("## options"));
     assert_eq!(

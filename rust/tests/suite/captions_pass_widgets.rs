@@ -1,15 +1,5 @@
-// F3.9 Captions proposed by the model — the WIRE: the pass's own door reaches the rules in
-// `naivepost::cut_captions`, and what they answer lands on the cut, the lane and the status line instead of
-// staying inside a callback. The trigger is §S2b's: `cut_suggest_land` → `cut_suggest_passes::run_after_cut`
-// asks this door after the cut lands, filtered by P.policy.captionsPass — F3.9 names no control.
-//
-// `rust/tests/suite/cut_captions_proposed.rs` proves the rules themselves (batching, the message, the two refusals,
-// the fades, the skip sentence); this file proves the Cut page can actually reach them. Before this round the
-// pass had no door at all: every rule was tested and nothing in the app called any of it.
-//
-// No live model is dialled here. The reply is fed through `ui::run_captions_pass_with_reply`, the same split
-// F3.4 makes with `text_drag_ended_with_source`: one seam for the telephone, one for the rule, so the page
-// test exercises placement against real page state without a network.
+//! F3.9 Captions proposed by the model through the page: the pass's door (asked by `run_after_cut`) reaches
+//! `naivepost::cut_captions` and lands on the cut, lane and status line. Replies are fed in; no model is dialled.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -33,8 +23,7 @@ fn batch_of_three() -> Vec<(u32, f64)> {
     vec![(1, 10.0), (2, 10.0), (3, 10.0)]
 }
 
-/// Three clips the pass sees as three: the live pass numbers the cut's KEPT runs, and touching segments are one
-/// run, so the clips stand apart -- 0-10, 15-25, 30-40 on the session clock, each 10 s as [`batch_of_three`] says.
+/// Kept runs 0-10, 15-25, 30-40, apart so the pass sees three clips (touching segments are one run).
 fn three_kept_clips() -> naivepost::cut::Cut {
     let mut cut_ = common::three_clips_cut();
     for (seg, start) in cut_.segs.iter_mut().zip([0.0, 15.0, 30.0]) {
@@ -44,15 +33,10 @@ fn three_kept_clips() -> naivepost::cut::Cut {
     cut_
 }
 
-// --- the round ----------------------------------------------------------------------------------------
-
 fn captions_round(app: &adw::Application) {
-    // --- (1) S5/S6: the pass places nothing when nothing was proposed, and says so ----------------
-    // The program's own door answers — F3.9 names no control, its trigger is `run_after_cut`. With no model
-    // dialled the pass gets no calls, so zero captions land and the cut is
-    // untouched — never invented words standing in for a proposal.
+    // (1) S5/S6: with nothing proposed the pass places nothing, and says so.
     let window = cut_page(app, &three_kept_clips());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
+    // Captions are off unless the context asks (P.policy.captionsPass).
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -77,9 +61,8 @@ fn captions_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) S5: a scripted reply lands through the SAME route, on the lane and in the cut --------
+    // (2) S5: a scripted reply lands through the same route, on the lane and in the cut.
     let window = cut_page(app, &three_kept_clips());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -93,8 +76,7 @@ fn captions_round(app: &adw::Application) {
             end: 3.0,
             text: "the reveal".into(),
         },
-        // A 0.2 s caption is under the floor: skipped silently while its neighbour still lands.
-        // P.policy.captionMinSeconds
+        // Under the floor (P.policy.captionMinSeconds): skipped silently while its neighbour lands.
         Call {
             clip: 2,
             start: 0.0,
@@ -146,9 +128,8 @@ fn captions_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (3) S4: a clip outside the batch loses the WHOLE reply, retried once, then skipped -------
+    // (3) S4: a clip outside the batch loses the whole reply, retried once, then skipped.
     let window = cut_page(app, &three_kept_clips());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -195,20 +176,14 @@ fn captions_round(app: &adw::Application) {
             .any(|line| line.contains("clip 9 is not one of the clips given (1 to 3)")),
         "the rejection reason reached the log, got {log:?}"
     );
-    // The retry limit is exactly one: `retries` says yes after the first rejection and no after the second,
-    // so the third attempt never happens (proved as a rule in cut_captions_proposed; pinned again here so a
-    // change to the seam's loop cannot quietly ask twice).
     assert!(cut_captions::retries(1), "one rejection owes one retry");
     assert!(!cut_captions::retries(2), "two rejections owe nothing more");
     RAN_SKIPPED_IS_SAID.store(true, Ordering::SeqCst);
     window.close();
     settle();
 
-    // --- (4) the gate: captionsPass off makes the pass refuse and place nothing -------------------
-    // No control greys out any more — F3.9 is a job of the run after the cut, not a button — so what the
-    // switch owns is the refusal itself, the same predicate `cut_suggest_passes::order` filters on.
+    // (4) captionsPass off makes the pass refuse and place nothing.
     let window = cut_page(app, &three_kept_clips());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -237,9 +212,8 @@ fn captions_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (5) ↶ takes the whole pass back ---------------------------------------------------------
+    // (5) ↶ takes the whole pass back.
     let window = cut_page(app, &three_kept_clips());
-    // Captions are off unless the context asks (P.policy.captionsPass); this page asks for them.
     naivepost::ui::window_policy::write_policy_field(
         "captionsPass",
         "on",
@@ -280,8 +254,7 @@ fn captions_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (6) the two cited parameters ----------------------------------------------------------------
-    // P.machine.captionBatch: five clips per request, three ranges over twelve clips, a short final batch.
+    // (6) P.machine.captionBatch: five clips per request, a short final batch.
     assert_eq!(cut_captions::BATCH, 5, "// P.machine.captionBatch");
     assert_eq!(
         crate::common::params::family("P.machine.captionBatch"),
@@ -300,9 +273,7 @@ fn captions_round(app: &adw::Application) {
         0,
         "nothing to caption asks nothing"
     );
-    // P.policy.captionMinSeconds: the floor the tool enforces and the pass skips quietly for. Read from
-    // `params::cut()` — this is a Cut-stage row, not a Prepare one, so `find` (which searches Prepare's rows)
-    // does not carry it.
+    // Read from `params::cut()`: `find` searches Prepare's rows only.
     assert_eq!(
         CAPTION_MIN_SECONDS, 0.3,
         "// P.policy.captionMinSeconds -- the value params.rs points at"
@@ -321,9 +292,7 @@ fn captions_round(app: &adw::Application) {
 
 #[test]
 fn f3_9_widget_the_captions_pass_door_places_what_it_is_answered() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at rust/ writes a stray
-    // `rust/session.naivepost/` into the repo.
+    // Pin cwd before anything builds: the press resolves the project from the working directory.
     let root = std::env::temp_dir().join(format!("np-captions-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");

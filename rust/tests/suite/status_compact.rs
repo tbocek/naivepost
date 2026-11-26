@@ -1,10 +1,9 @@
-//! 03-shell §2 (new) one spelling for the status line: counts as "3/12", parts joined by " · ".
+//! 03-shell §2: one spelling for the status line — counts as "3/12", parts joined by " · ".
 
 use naivepost::runqueue::{self, Queue};
 
 #[test]
 fn f0_5_the_status_line_has_one_spelling() {
-    // 10-htlc, 2026-11-13: "fix 2/2: 37 of 37, merging the timeline -- repairing join 26 of 33".
     let mut queue = Queue::default();
     queue.job(0, "fix", 2, 2);
     queue.push(0, 37, "chunk");
@@ -31,8 +30,6 @@ fn f0_5_the_status_line_has_one_spelling() {
     );
 }
 
-/// Before Prepare's first stage the status line says what is waited for (10-htlc, 2026-11-13: it stood empty over
-/// a pulsing bar for the 30 s a model read the User Context).
 #[test]
 fn f1_1_the_status_names_what_prepare_does_before_its_first_stage() {
     use naivepost::run_stages as worker;

@@ -4,11 +4,8 @@ use crate::cut::{Cut, Seg};
 use crate::cut_hear;
 use crate::timeline::Recording;
 
-/// Which row the preview's picture comes from when no row is watched. The picture is of the second under the
-/// red line, so the scene the LINE stands in decides: its camera is the one the cut shows there. The held scene
-/// decides only while an effect form is open (the form is about that scene) or when the line stands in no kept
-/// scene. First rewrite: the held scene always decided, so with one scene picked up and the line moved into the
-/// next, shown from the other camera, the preview showed the camera the cut does not show there (10-interview).
+/// The row the preview's picture comes from when none is watched: the scene under the line decides, the held one
+/// only while an effect form is open or when the line is in no kept scene.
 pub fn picture_row(cut_: &Cut, line: f64, held: Option<&Seg>, form_open: bool) -> i32 {
     let under_line = held_or_line_scene(cut_, Some(line), None);
     let badge = held_or_line_scene(cut_, Some(line), held);
@@ -23,8 +20,7 @@ pub fn picture_row(cut_: &Cut, line: f64, held: Option<&Seg>, form_open: bool) -
 /// F2.10 (`the scene under the line, or the held one`): which kept scene a lens or speaker badge means.
 pub fn held_or_line_scene(cut_: &Cut, line: Option<f64>, held: Option<&Seg>) -> Option<usize> {
     if let Some(held) = held {
-        // Found by identity, not by trusting the index the hand came from: a renumbering (an Add, a Remove)
-        // between the pick and the badge press would otherwise edit whatever moved into that slot.
+        // By identity, not index: an Add or Remove between the pick and the press would edit the wrong scene.
         return cut_
             .segs
             .iter()
@@ -48,16 +44,13 @@ pub fn filming_rows(seg: &Seg, recordings: &[Recording], rows: &[usize]) -> Vec<
     filming
 }
 
-/// The row a 🔍 press lands on: the FIRST filming row that is not the scene's current one, wrapping to the
-/// lowest when the scene already sits on the highest. `None` when there is nothing else to switch to — one
-/// camera filmed the whole span, so the badge has nowhere to go.
+/// The row a 🔍 press lands on: the first other filming row, wrapping; `None` when one camera filmed it all.
 pub fn next_filming_row(current: i32, filming: &[i32]) -> Option<i32> {
     let rotating: Vec<i32> = filming
         .iter()
         .filter(|row| **row != current)
         .copied()
         .collect();
-    // Wrap rather than stop: a scene on the top camera must still be able to get back to the bottom one.
     rotating
         .iter()
         .find(|row| **row > current)
@@ -65,14 +58,11 @@ pub fn next_filming_row(current: i32, filming: &[i32]) -> Option<i32> {
         .copied()
 }
 
-/// F2.10 S1 (`🔍 lens badge: which row its picture comes from`): is this scene's badge lit on that row? The
-/// badge answers the question the row asks — "are you shown from here" — rather than being told it is, so a
-/// scene drawn on three rows lights exactly one badge (`spec/inventory/cut.md` §A: the camera badge).
+/// F2.10 S1: whether this scene's lens badge is lit on that row, so a scene drawn on three rows lights one.
 pub fn shown_from(cam: i32, row: i32) -> bool {
     cam == row
 }
 
-/// F2.10 S1: the row a scene's picture is taken from — its `cam`, which is all the lens badge reads and writes.
 pub fn scene_row(scene: &Seg) -> i32 {
     scene.cam
 }
@@ -96,9 +86,7 @@ pub fn show_scene_from(
     ))
 }
 
-/// What a status calls a row: the recording lying on it, or `row N` counting from one. The fallback matters
-/// because a row can be empty — an emptied bottom row survives until its ✕ (`spec/inventory/cut.md` §B), and a
-/// lane's row may hold a file nothing names — and "the cut shows  here" is not a sentence.
+/// The recording lying on the row, or `row N` from one: a row can be empty (an emptied bottom row, a lane's).
 pub fn row_name(row: i32, recordings: &[Recording], rows: &[usize]) -> String {
     recordings
         .iter()
@@ -108,9 +96,7 @@ pub fn row_name(row: i32, recordings: &[Recording], rows: &[usize]) -> String {
         .unwrap_or_else(|| format!("row {}", row + 1))
 }
 
-/// The name plate over a row: the recording it speaks for, which part of that file it is showing, and the shift
-/// correction the page was opened with (**2** in `spec/img/05-rows.png`: "camera 2 (17-25-45) with its shift
-/// correction −19.00 s in the name plate").
+/// The name plate over a row: its recording, the part shown and the shift correction (**2** in `spec/img/05-rows.png`).
 pub fn name_plate(base: &str, shift: f64, off: f64) -> String {
     let mut plate = base.to_string();
     if off > 0.0 {
@@ -122,8 +108,7 @@ pub fn name_plate(base: &str, shift: f64, off: f64) -> String {
     plate
 }
 
-/// F2.10 S3 (`A click on a row watches it in the preview until ▶ takes the preview back to the cut`): which row
-/// the preview is showing, and whether this click has already been explained.
+/// F2.10 S3: the watched row, and whether this click has been explained yet.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Watch {
     pub row: Option<i32>,
@@ -131,8 +116,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// F2.10 S3 (`until ▶ takes the preview back to the cut`): clear the watch. `true` when something was handed
-    /// back, so the page only says the row is no longer watched when it had been.
+    /// F2.10 S3: ▶ clears the watch; `true` when something was handed back.
     pub fn play_hands_back(&mut self) -> bool {
         let was = self.row.take();
         self.said = false;
@@ -140,24 +124,20 @@ impl Watch {
     }
 }
 
-/// F2.10 S3: what a click on a row did — the row it watches, and the sentence to leave in the status line if
-/// the cut shows a different camera where the line stands.
+/// F2.10 S3: watch the row, and the status sentence when the cut shows another camera at the line.
 pub fn click_row(watch: &mut Watch, row: i32, segs: &[Seg], line: Option<f64>) -> Option<String> {
     watch.row = Some(row);
     watch.said = false;
     watch_status(watch, segs, line)
 }
 
-/// F2.10 S3 (`if the line is in a kept scene shown from another row, status says ONCE …`): the sentence, at most
-/// once per click. The page may call this on every move of the line without repeating itself; a fresh
-/// [`click_row`] arms it again.
+/// F2.10 S3: the sentence, once per click however often the line moves; a fresh [`click_row`] arms it again.
 pub fn watch_status(watch: &mut Watch, segs: &[Seg], line: Option<f64>) -> Option<String> {
     let watched = watch.row?;
     if watch.said {
         return None;
     }
-    // The half-open reading is cut_hear::scene_at's, and "kept" means a scene with footage under it — an insert
-    // brings its own picture and answers to no row.
+    // Half-open as in `cut_hear::scene_at`; an insert brings its own picture and answers to no row.
     let at = line?;
     let scene = segs
         .iter()

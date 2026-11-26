@@ -1,6 +1,5 @@
-//! F1.10 — a restart across a cut: the take after the cut opens with words said already shortly before it, so the
-//! first attempt goes from where those words were said first. 09-dao (an untouched autocut) kept the start of an
-//! abandoned attempt and then played the new take saying it all again.
+//! F1.10 — a restart across a cut: the take after the cut repeats words said shortly before it, so the first
+//! attempt goes from where those words were said first.
 
 use naivepost::tools::textedit::{restart_joins, RESTART_MIN_WORDS, RESTART_REACH_WORDS};
 
@@ -26,7 +25,6 @@ fn kept_text(words: &[String], kept: &[bool]) -> String {
 
 #[test]
 fn f1_10_a_restart_across_a_cut_drops_the_first_attempt() {
-    // 09-dao 20-37-43 → 20-39-45: the join model dropped "den Token ... bekommen." and kept the rest of the attempt.
     let first = "Und hier die entsprechende Studie dazu. Und das dritte Problem: Stimmen kann man kaufen. Das beste \
                  Beispiel sind die Curve Wars. Bei Curve entscheiden die Besitzer von";
     let dropped = "den Token, welche Pools als Belohnung bekommen.";
@@ -37,7 +35,7 @@ fn f1_10_a_restart_across_a_cut_drops_the_first_attempt() {
         &format!("{first} {dropped} {again}"),
         n_first..n_first + n_dropped,
     );
-    let notes = restart_joins(&words, &times, &mut kept);
+    let notes = restart_joins(&words, &times, &mut kept, &[]);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("started over after the cut"), "{notes:?}");
     assert_eq!(
@@ -56,7 +54,7 @@ fn f1_10_a_short_shared_opening_is_not_a_restart() {
         6..8,
     );
     let before = kept.clone();
-    assert!(restart_joins(&words, &times, &mut kept).is_empty());
+    assert!(restart_joins(&words, &times, &mut kept, &[]).is_empty());
     assert_eq!(kept, before);
 }
 
@@ -70,5 +68,20 @@ fn f1_10_a_repeat_further_back_than_the_reach_is_left_alone() {
     let n = text.split_whitespace().count();
     let cut_at = n - opening.split_whitespace().count() - 1;
     let (words, times, mut kept) = scene(&text, cut_at..cut_at + 1);
-    assert!(restart_joins(&words, &times, &mut kept).is_empty());
+    assert!(restart_joins(&words, &times, &mut kept, &[]).is_empty());
+}
+
+#[test]
+fn f1_10_a_restart_at_a_join_left_whole_drops_the_first_attempt() {
+    // The model kept the join whole, but the next take opens with a sentence and a half said just before it.
+    let first = "Und hier die entsprechende Studie dazu. Und das dritte Problem: Stimmen kann man kaufen. Das beste";
+    let again = "Und das dritte Problem: Stimmen kann man kaufen. Das beste Beispiel sind die Curve Wars.";
+    let seam = first.split_whitespace().count();
+    let (words, times, mut kept) = scene(&format!("{first} {again}"), 0..0);
+    let notes = restart_joins(&words, &times, &mut kept, &[seam]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(
+        kept_text(&words, &kept),
+        format!("Und hier die entsprechende Studie dazu. {again}"),
+    );
 }

@@ -1,7 +1,5 @@
-//! F1.3 S1 — `voice16k.wav` is decoded on the recording's own clock: a sound track that starts after the picture keeps
-//! that lead as silence, so word times, cut edges and envelopes are on the second Produce and ▶ seek to. First rewrite:
-//! OBS writes its sound 22 ms after the picture and everything sat 21 ms ahead of what the render cut (09-account).
-//! An older decode is moved over once: decoded again, and every time made from it moved later by the lead.
+//! F1.3 S1 — `voice16k.wav` is decoded on the recording's own clock: a sound track that starts after the picture
+//! keeps that lead as silence; an older decode is moved over once, with every time made from it.
 
 use std::process::Command;
 
@@ -86,7 +84,7 @@ fn f1_3_s1_the_decode_keeps_a_late_sound_tracks_lead() {
     let source = obs_like(&root);
     let lane = "2026-11-05 11-11-47";
     let out = decode_audio::ensure(&tree, lane, &source, "", &mut |_| {}).expect("decoded");
-    // The sound's 22 ms lead is silence in front: its first sound is where the file plays it, 0.022 s in.
+    // The 22 ms lead is silence in front: the first sound is 0.022 s in.
     let x = naivepost::wave_build::read_wav_samples(&out).unwrap();
     let first = x
         .iter()
@@ -113,7 +111,7 @@ fn f1_3_s1_an_older_decode_is_moved_to_the_recordings_clock_once() {
     let lane = "2026-11-05 11-11-47";
     let old = tree.voice16k_wav(lane);
     std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-    // The decode as it used to be made: no lead.
+    // An older decode: no lead.
     ffmpeg(&[
         "-i",
         source.to_str().unwrap(),
@@ -247,8 +245,6 @@ fn f1_3_s1_an_older_decode_is_moved_to_the_recordings_clock_once() {
     );
 }
 
-/// Review Prepare #7: a move cut short is tried again, and each time moves once: what moved before the failure is
-/// not moved a second time (first rewrite: the retry moved every file again, so those drifted 21 ms further).
 #[test]
 fn f1_3_s1_a_move_cut_short_moves_each_time_once_when_tried_again() {
     if !have_ffmpeg() {

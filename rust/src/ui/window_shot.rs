@@ -1,5 +1,4 @@
-//! §03-shell.md §1's bottom band — the run-bar row and the log expander under it, measured where they are
-//! actually DRAWN, and the one rule that decides how tall that band is.
+//! §03-shell §1's bottom band (run-bar row and log expander), measured where drawn, and how tall it rests.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -7,8 +6,7 @@ use gtk4 as gtk;
 /// The band's resting height: the run-bar row plus the log expander's header, nothing else.
 pub fn height_px(run_row: &gtk::Widget, log: &gtk::Expander) -> i32 {
     let row = run_row.measure(gtk::Orientation::Vertical, -1).0;
-    // An expander reports its OPEN height through `measure`; the collapsed band wants only its header, and
-    // GTK exposes that as the label widget's own height (that is literally what §1 counts).
+    // An expander's `measure` reports its OPEN height; the collapsed header is the label widget's own height.
     let header = log
         .label_widget()
         .map(|label| label.measure(gtk::Orientation::Vertical, -1).0)
@@ -28,20 +26,16 @@ pub fn band_px(run_row: &gtk::Widget, log: &gtk::Expander) -> i32 {
     if !log.is_expanded() {
         return collapsed;
     }
-    // §10's open height is what the log asks for, not what it needs: its scroller's own minimum is the smaller
-    // `LOG_MIN_BODY_PX`, so an open log gives way when the page needs the room.
+    // §10: the open log asks for this, but its scroller's minimum is `LOG_MIN_BODY_PX`, so it gives way.
     collapsed + super::window_bench::LOG_OPEN_PX
 }
 
-/// THE OPEN LOG'S HEIGHT WHEN NOTHING DRAGS THE DIVIDER — the headless answer to §1's "Expanding the log
-/// moves the divider up so the log gets room of its own".
 pub fn opened_px(divider: &gtk::Paned) -> Option<i32> {
     let bottom = divider.end_child()?;
     let log = super::window_divider::find_in(&bottom, "log-expander")?
         .downcast::<gtk::Expander>()
         .ok()?;
-    // THE COLLAPSED CASE IS THE RESTING CASE — leave it to `rest_split`, which is what the shell already
-    // asked and what §1's collapsed sentence counts. Asking here would move a shot that never opened its log.
+    // Collapsed is `rest_split`'s case; asking here would move a shot that never opened its log.
     if !log.is_expanded() {
         return None;
     }
@@ -69,14 +63,11 @@ pub fn opened_px(divider: &gtk::Paned) -> Option<i32> {
     Some(band)
 }
 
-/// Start the divider so the band is exactly [`height_px`] tall: the handle goes to `total − band`, leaving
-/// the page everything above it. Clamped inside the paned because a tiny window (a test that allocates a
-/// postage stamp) has no room for both halves.
+/// Clamped inside the paned: a tiny window has no room for both halves.
 pub fn rest_position(total: i32, band: i32) -> i32 {
     (total - band).clamp(0, total)
 }
 
-/// Where a widget is drawn, in the window's own coordinates: `(x, y, width, height)`.
 pub fn bounds_in_window_for_test(
     window: &gtk::Widget,
     named: &str,
@@ -91,9 +82,6 @@ pub fn bounds_in_window_for_test(
     ))
 }
 
-/// Is `named` drawn at all — non-empty box, top-left inside the window? This is what "on screen at once"
-/// means for a control: not that it exists in the tree, but that it got pixels. Test-read for the same
-/// reason as [`bounds_in_window_for_test`]: a running app has no use for the answer.
 pub fn is_on_screen_for_test(window: &gtk::Widget, named: &str) -> bool {
     let Some((x, y, w, h)) = bounds_in_window_for_test(window, named) else {
         return false;

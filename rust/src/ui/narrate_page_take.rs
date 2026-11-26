@@ -1,7 +1,5 @@
-//! §F4.6 — the take band and the sample plate: what ＋, －, ▶ on a take, and ▶ / ⏹ / ⟳ on the sample
-//! sentence do. Split out of `narrate_page.rs`, which is past its size budget; these doors are
-//! re-exported through it, so no caller's path changed. All state still lives in `NarrateState` behind
-//! `read_state` / `mutate` — this module keeps none of its own.
+//! §F4.6 — the take band and the sample plate: ＋, －, ▶ on a take, and ▶ / ⏹ / ⟳ on the sample sentence.
+//! All state lives in `NarrateState` behind `read_state` / `mutate`.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -13,10 +11,8 @@ use crate::ui::narrate_page::NarrateState;
 use crate::ui::narrate_page::{mutate, read_state, refresh, say, widget_in};
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
 
-/// **8** ＋ makes the selection a take, refused under P.eng.takeMinSeconds.
 pub fn press_take_add(window: &adw::ApplicationWindow, selection: (f64, f64)) -> String {
-    // §6 (`Take band messages`): with no drag on the band there is nothing to make a take OF, and that is a
-    // different sentence from "the selection was too short" — it names the button to use.
+    // §6: no drag on the band is a different sentence from "too short" — it names the button to use.
     if selection.1 <= selection.0 {
         return say(window, narrate_details::take_add_hint());
     }
@@ -38,7 +34,7 @@ pub fn press_take_add(window: &adw::ApplicationWindow, selection: (f64, f64)) ->
             "take added: {}–{} \u{2014} {}",
             crate::tools::mm_ss(selection.0),
             crate::tools::mm_ss(selection.1),
-            // §6 spells the mark as `P.machine.refWantSeconds` (14 s), NOT the ＋ press's own floor:
+            // §6's mark is `P.machine.refWantSeconds` (14 s), not the ＋ press's own floor.
             narrate_details::commit_status(
                 "takes",
                 takes.len(),
@@ -49,7 +45,6 @@ pub fn press_take_add(window: &adw::ApplicationWindow, selection: (f64, f64)) ->
     )
 }
 
-/// **8** − takes those seconds back out, splitting takes when they fall inside one.
 pub fn press_take_remove(window: &adw::ApplicationWindow, selection: (f64, f64)) -> String {
     if selection.1 <= selection.0 {
         return say(window, narrate_details::take_remove_hint());
@@ -61,7 +56,6 @@ pub fn press_take_remove(window: &adw::ApplicationWindow, selection: (f64, f64))
         s.takes = narrate_screen::remove_takes(&s.takes, selection);
         s.takes.clone()
     });
-    // S4: same rule as adding — subtracting seconds changes what the base was cut from.
     if let Some(why) = crate::ui::narrate_seed::note_takes_for_session(&takes) {
         return say(window, &format!("could not save the takes \u{2014} {why}"));
     }
@@ -75,14 +69,11 @@ pub fn press_take_remove(window: &adw::ApplicationWindow, selection: (f64, f64))
             "takes",
             takes.len(),
             takes.iter().map(|(a, b)| b - a).sum(),
-            // Same mark as the ＋ sentence: §6's "(14 s is plenty)" is `P.machine.refWantSeconds`, the
-            // length the reference aims for, not the 0.4 s floor a single take has to clear.
             narrate_details::REFERENCE_WANTED_SECONDS,
         ),
     )
 }
 
-/// One stretch the walk plays: the recording, its own seconds `from..to`, and the band second it starts at.
 struct Played {
     file: std::path::PathBuf,
     from: f64,
@@ -90,19 +81,15 @@ struct Played {
     band: f64,
 }
 
-/// The take walk a ▶ started: the stretches it plays in order, each from the recording it is cut from, which one
-/// sounds and when that one began.
 pub(crate) struct Walk {
     spans: Vec<Played>,
     at: usize,
     began: std::time::Instant,
-    /// How long past a span's end the clock waits for the player to end it: a player told the end
-    /// (ffplay's `-t`) gets half a second to exit by itself; one that cannot be told (`gst-play-1.0`) is ended
-    /// by the clock at the end itself, or it would play on into what is not picked.
+    /// How long past a span's end the clock waits: ffplay told `-t` gets half a second to exit; `gst-play-1.0`,
+    /// which cannot be told, is ended by the clock at the end itself.
     slack: f64,
 }
 
-/// Is a take walk playing?
 pub fn walking() -> bool {
     NARRATE_PAGE.with(|NarratePage { walk, .. }| walk.borrow().is_some())
 }
@@ -131,7 +118,6 @@ pub fn press_take_play(window: &adw::ApplicationWindow) -> String {
         return say(window, "no project folder is open \u{2014} nothing to play");
     };
     let project = crate::project::load(tree.dir()).unwrap_or_default();
-    // The band's seconds are the tape's: what the narrator says in the cut, across their recordings.
     let tape = crate::narrate_band_face::tape(&tree, &project, &s.voice);
     if tape.is_empty() {
         return say(
@@ -184,8 +170,6 @@ pub fn press_take_play(window: &adw::ApplicationWindow) -> String {
     say(window, &narrate_details::playing_takes(count, total, first))
 }
 
-/// A click on the band is "play from here" wherever the sound is going: a take walk starts again from the bar, and
-/// the preview's line moves to the same moment, so its ▶ starts there and a running preview jumps there.
 pub fn band_clicked(window: &adw::ApplicationWindow, band_second: f64) {
     if walking() {
         press_take_play(window);
@@ -201,8 +185,6 @@ pub fn band_clicked(window: &adw::ApplicationWindow, band_second: f64) {
     }
 }
 
-/// The walk's beat: the red bar follows the sounding stretch, and at its end the next one starts where it is
-/// picked, the bar jumping there; after the last, "takes played".
 fn walk_on(window: &adw::ApplicationWindow) {
     let window = window.clone();
     glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
@@ -220,7 +202,6 @@ fn walk_on(window: &adw::ApplicationWindow) {
             let played = &held.spans[held.at];
             let (start, end) = (played.band, played.band + played.to - played.from);
             let at = start + held.began.elapsed().as_secs_f64();
-            // The player's own exit is the end; the clock is the fallback for a player that lingers.
             if (narrate_sample::all_finished() && at > start + 0.2) || at >= end + held.slack {
                 if held.at + 1 >= held.spans.len() {
                     *walk = None;
@@ -262,10 +243,8 @@ fn walk_on(window: &adw::ApplicationWindow) {
     });
 }
 
-/// **12** ▶ speaks the sample, or says which click would clear what stops it.
 pub fn press_sample_play(window: &adw::ApplicationWindow) -> String {
-    // §6 (`Re-roll / sample refusals`, the three states of a playing sample): a ▶ over a sample that is
-    // HOLDING freezes it and says so — "sample paused — ▶ resumes, ⏹ starts over".
+    // §6's three states of a playing sample: ▶ over a held one thaws it.
     if narrate_sample::hold_paused(false).is_some() {
         return say(window, narrate_details::sample_playing_status());
     }
@@ -273,23 +252,19 @@ pub fn press_sample_play(window: &adw::ApplicationWindow) -> String {
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
         .map(|e| e.text().to_string())
         .unwrap_or_default();
-    // The ladder first: §6 lists busy / no-voice / empty-text as refusals that come BEFORE anything is
-    // heard, so a press with a cached take but the page busy still says "still synthesizing" rather
-    // than playing over the top of the run.
+    // §6's refusals come before anything is heard: a busy page says "still synthesizing" even with a cached take.
     let said = sample_ladder(&read_state(), &text);
     if said != narrate_details::sample_status() {
         return say(window, said);
     }
-    // A sample is already PLAYING (nothing was held, so the thaw above did not fire): §6's three states make
-    // this press a pause, not a second synthesis of the same words.
+    // Already playing: §6 makes this press a pause, not a second synthesis.
     if narrate_sample::hold_paused(true).is_some() {
         return say(window, narrate_details::sample_paused_status());
     }
-    // Past the ladder: a take already on disk answers at once, and hearing what exists is not a
-    // synthesis, so it must not set `busy` — that flag is what makes a later press read as work in    // flight, and a cache hit leaves nothing running.
+    // A take on disk answers at once without setting `busy`: a cache hit leaves nothing running.
     if let Some(heard) = sample_heard_if_any(&text) {
         return say(window, &heard);
-    } // Said BEFORE the leg starts: §6 names this sentence precisely so the bar never reads as done while
+    }
     say(window, said);
     run_sample_leg(window, 0);
     said.to_string()
@@ -301,7 +276,6 @@ fn sample_heard_if_any(text: &str) -> Option<String> {
     narrate_sample::already_heard(&tree, &voice, text)
 }
 
-/// Read the plate's own words and hand them to the speak.
 fn run_sample_leg(window: &adw::ApplicationWindow, roll: usize) {
     let s = read_state();
     let text = widget_in(window, "sample-sentence")
@@ -334,7 +308,6 @@ fn run_sample_leg(window: &adw::ApplicationWindow, roll: usize) {
     );
 }
 
-/// The four ways ▶ Sample refuses, in the order §6 lists them, then the working answer.
 fn sample_ladder(s: &NarrateState, text: &str) -> &'static str {
     if s.sample_busy {
         return narrate_details::busy_sample_status();
@@ -352,8 +325,6 @@ fn sample_ladder(s: &NarrateState, text: &str) -> &'static str {
 }
 
 pub fn press_sample_stop(window: &adw::ApplicationWindow) -> String {
-    // ⏹ gives up on the sample, which means both halves: the flag, and the player that may be holding
-    // the audio.
     let killed = narrate_sample::stop();
     mutate(|s| s.sample_busy = false);
     if killed > 0 {
@@ -378,8 +349,7 @@ pub fn press_sample_reroll(window: &adw::ApplicationWindow) -> String {
     if said != narrate_details::sample_status() {
         return say(window, said);
     }
-    // ⟳ is a NEW take of the same words, so it must not read from the cache: the speak runs with its
-    // roll count, which is what makes the log line say `take 2` and the file land under a fresh key.
+    // ⟳ is a new take: the roll count keys a fresh file and the log says `take 2`, never the cache.
     say(window, said);
     run_sample_leg(window, 1);
     said.to_string()

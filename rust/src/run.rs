@@ -3,35 +3,26 @@
 use crate::project::Project;
 use crate::shell::Page;
 
-/// S1's sentence when ▶ pauses a run: the stage in hand finishes first, because stopping a
-/// subprocess mid-way is how a half-written file gets left behind. The ellipsis is the spec's.
+/// S1: the stage in hand finishes first; stopping a subprocess mid-way leaves a half-written file.
 pub const PAUSING: &str = "pausing after the current stage\u{2026}";
-/// S1's sentence when ▶ resumes it.
 pub const RESUMED: &str = "resumed";
 
-/// ▶'s tooltip when nothing is busy (§2, em dash included).
 pub const PLAY_TOOLTIP: &str = "Run this step \u{2014} or resume what is paused";
-/// ▶'s tooltip while something is busy — the same button, so no second one goes dead.
 pub const PAUSE_TOOLTIP: &str = "Pause";
 
-/// The run bar's ▶ at rest: a play with a cog ([`crate::icons::RUN_ICON_SVG`]), because it runs the step and plays no
-/// video -- the transport ▶ beside the picture wears the plain one, and the two read as one button.
+/// A play with a cog: it runs the step and plays no video (the transport ▶ wears the plain one).
 pub const PLAY_ICON: &str = crate::icons::RUN_ICON;
 pub const PAUSE_ICON: &str = "media-playback-pause-symbolic";
 
-/// F0.3 S1's sentence once the page's preview has been stopped.
 pub const PLAYBACK_STOPPED: &str = "playback stopped";
-/// F0.3 S3's sentence while a run is being brought down. The ellipsis is the spec's, and it is
-/// honest: the stop only lands between subprocesses (S4), so the run is still going when this shows.
+/// F0.3 S3: the stop only lands between subprocesses (S4), so the run is still going while this shows.
 pub const STOPPING: &str = "stopping\u{2026}";
-/// F0.3 S3: the log says the press was taken, since what is running lets go at its next check, not at once.
+/// F0.3 S3: what is running lets go at its next check, not at once.
 pub const STOP_LOGGED: &str = ">>> stopping -- what is running now lets go at its next check";
 pub const STOP_ICON: &str = "media-playback-stop-symbolic";
-/// ⏹'s tooltip, §2's own words: what it ends, and why ⏸ is a different control.
 pub const STOP_TOOLTIP: &str =
     "Stop the run or the playback \u{2014} \u{23f8} is what parks one to carry on later";
 
-/// The page's own preview: the recording on Cut, the voice sample on Narrate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Transport {
     pub playing: bool,
@@ -39,14 +30,12 @@ pub struct Transport {
 }
 
 impl Transport {
-    /// Started but paused, so ▶ means resume rather than start.
     pub fn cued(self) -> bool {
         self.started && !self.playing
     }
 }
 
-/// The visible page's transport, if that page has one — Prepare and Produce never do, which is why
-/// they ignore a playing preview and run their step.
+/// Prepare and Produce never have one, so they ignore a playing preview and run their step.
 pub fn transport_for(page: Page, transport: Transport) -> Option<Transport> {
     match page {
         Page::Cut | Page::Narrate => Some(transport),
@@ -54,8 +43,7 @@ pub fn transport_for(page: Page, transport: Transport) -> Option<Transport> {
     }
 }
 
-/// The step ▶ runs on each page (S4). Cut's is suggesting a cut rather than the page itself: adding
-/// a selection is ＋ Add, and ⏹/▶ belong to the long job.
+/// S4: Cut's step suggests a cut; adding a selection is ＋ Add.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Prepare,
@@ -65,18 +53,6 @@ pub enum Step {
 }
 
 impl Step {
-    /// The flow this step is, named as the spec names it — for the log line and for a test to pin
-    /// the page-to-step mapping against.
-    pub fn flow(self) -> &'static str {
-        match self {
-            Self::Prepare => "F1.1 \u{b7} Prepare",
-            Self::Suggest => "F2.14 \u{b7} Suggest a cut",
-            Self::Narrate => "F4.1 \u{b7} Write and speak",
-            Self::Produce => "F5.1 \u{b7} Produce",
-        }
-    }
-
-    /// What the step is called on screen, for the status line and the log.
     pub fn label(self) -> &'static str {
         match self {
             Self::Prepare => "Prepare",
@@ -87,7 +63,6 @@ impl Step {
     }
 }
 
-/// S4: the step of a page.
 pub fn step(page: Page) -> Step {
     match page {
         Page::Prepare => Step::Prepare,
@@ -103,8 +78,7 @@ pub fn is_slot(slot: u32) -> bool {
     (1..=NARRATOR_SLOTS as u32).contains(&slot)
 }
 
-/// A slot as its 0-based index into the snapshot's `narrators` list, or `None` for a value that is
-/// not a slot — so no caller indexes that list with a wild number from a project file.
+/// `None` for a value that is not a slot, so no caller indexes `narrators` with a wild number.
 pub fn slot_index(slot: u32) -> Option<usize> {
     if is_slot(slot) {
         Some(slot as usize - 1)
@@ -113,7 +87,6 @@ pub fn slot_index(slot: u32) -> Option<usize> {
     }
 }
 
-/// The sources as they were when ▶ was pressed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub footage: Vec<String>,
@@ -122,8 +95,7 @@ pub struct Snapshot {
     pub narrators: Vec<Option<String>>,
 }
 
-/// S3: take the snapshot from the project's source list, using the same two questions the page
-/// answers — is it footage, and does it hold a narrator slot.
+/// S3: from the project's source list, with the page's two questions: footage, and a narrator slot.
 pub fn snapshot_sources(project: &Project) -> Snapshot {
     let mut snap = Snapshot {
         narrators: vec![None; NARRATOR_SLOTS],
@@ -146,14 +118,12 @@ pub fn snapshot_sources(project: &Project) -> Snapshot {
     snap
 }
 
-/// The subprocesses a run has out there right now.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Subprocesses {
     pids: Vec<u32>,
 }
 
 impl Subprocesses {
-    /// Note a child the run has started, so a stop can reach it.
     pub fn register(&mut self, pid: u32) {
         self.pids.push(pid);
     }
@@ -163,7 +133,6 @@ impl Subprocesses {
     }
 }
 
-/// What one press of ⏹ did. Like [`Pressed`], the UI draws from this and decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stopped {
     /// S1 with no run behind it: only the page's preview was going.
@@ -175,8 +144,7 @@ pub enum Stopped {
 }
 
 impl Stopped {
-    /// The sentence the status line shows after the press. An empty string means "say nothing" —
-    /// S2 must not blank a status line that already carries something.
+    /// Empty means "say nothing": S2 must not blank a status line that already carries something.
     pub fn status(&self) -> &'static str {
         match self {
             Self::TransportOnly => PLAYBACK_STOPPED,
@@ -186,17 +154,15 @@ impl Stopped {
     }
 }
 
-/// A run under way: which step, whether it is paused, and what it is working on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub step: Step,
     pub paused: bool,
-    /// startRun expands the log (F0.5 S1): a run that says nothing where you can see it did not run.
+    /// F0.5 S1: a run that says nothing where you can see it did not run.
     pub log_expanded: bool,
     pub sources: Snapshot,
 }
 
-/// What one press of ▶ did. The UI draws from this and forwards it; it decides nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pressed {
     /// S1: a run was under way, so ▶ was the pause button.
@@ -207,20 +173,17 @@ pub enum Pressed {
     Started { step: Step, sources: Snapshot },
 }
 
-/// The bar itself: at most one run, and the status line's current sentence.
 #[derive(Debug, Default)]
 pub struct RunBar {
     pub running: Option<Run>,
     pub status: String,
-    /// F0.3 S3: set by ⏹ and read by every loop between subprocesses. Not cleared here — the flow
-    /// that was stopped clears it when it has finished unwinding, so a later run cannot inherit it.
+    /// F0.3 S3: read between subprocesses; the stopped flow clears it once unwound, so a later run cannot inherit it.
     pub stop_flag: bool,
     pub cancelled: bool,
     pub run_epoch: u64,
 }
 
 impl RunBar {
-    /// S1 → S2 → S3 (+S5), in that precedence and no other.
     pub fn press_stop(
         &mut self,
         page: Page,
@@ -244,9 +207,7 @@ impl RunBar {
         run.paused = false;
         self.stop_flag = true;
         self.cancelled = true;
-        // The same press has to reach the legs already in flight on another thread, which cannot
-        // borrow this bar: §S3's "cancel the run context (aborts model and audio calls)" lands
-        // through the shared switch (§02-services#1 puts every request on it).
+        // Legs in flight on other threads hear the same press through the shared switch (§S3, §02-services#1).
         crate::cancel_leg::cancel_now();
         let killed = procs.kill_all();
         self.status = STOPPING.to_string();
@@ -254,10 +215,8 @@ impl RunBar {
         Stopped::RunStopped { killed }
     }
 
-    /// S1 → S2 → S3+S4, in that precedence and no other.
     pub fn press(&mut self, page: Page, transport: Transport, project: &Project) -> Pressed {
-        // S1: a run under way, so ▶ is the pause button and says so. Nothing else happens —
-        // pausing is not a new run and must not take a fresh snapshot of anything.
+        // S1: ▶ is the pause button; pausing is not a new run and takes no fresh snapshot.
         if let Some(run) = self.running.as_mut() {
             run.paused = !run.paused;
             self.status = if run.paused { PAUSING } else { RESUMED }.to_string();
@@ -270,8 +229,7 @@ impl RunBar {
             }
         }
 
-        // S3 then S4: snapshot the sources and run this page's step alone. The status line goes
-        // quiet because the run is about to overwrite it with its own progress (§2).
+        // S3 then S4: the status line goes quiet; the run is about to overwrite it with its progress (§2).
         let sources = snapshot_sources(project);
         let step = step(page);
         self.running = Some(Run {
@@ -285,7 +243,6 @@ impl RunBar {
     }
 }
 
-/// The run bar's two buttons as they should be drawn right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Controls {
     pub icon: &'static str,

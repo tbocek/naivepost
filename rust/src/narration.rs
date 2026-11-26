@@ -1,8 +1,4 @@
 //! The narration on disk: `narrate/narration.json` (spec/01-project-and-files.md §4).
-//!
-//! Pure data and file format — no UI here, so what a line says, where it sits and how
-//! its spoken take is named are all testable without a window (spec/00-principles.md §5,
-//! directive C).
 
 use std::fs;
 
@@ -19,12 +15,10 @@ pub struct Entry {
     /// The clip's bounds, copied verbatim from the cut (§4).
     pub s: f64,
     pub e: f64,
-    /// Seconds from the clip's start on the **recording's own clock**, rate ignored —
-    /// [`output_seconds`] turns that into output seconds.
+    /// Seconds from the clip's start on the recording's own clock, rate ignored ([`output_seconds`]).
     #[serde(skip_serializing_if = "is_zero_f64", default)]
     pub at: f64,
-    /// `""` is a line deleted on purpose — deliberately silent, and still an entry, so it survives
-    /// a rebuild of the rows instead of coming back as a blank to fill.
+    /// `""` is a line deleted on purpose: still an entry, so a rebuild does not bring it back as a blank to fill.
     pub text: String,
     pub emotion: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -43,24 +37,19 @@ pub struct Silent {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Narration {
-    // Always written: a narration with no lines writes `"entries": []`, which is a file
-    // that says every clip was heard and nothing was to be said.
+    // Always written: `"entries": []` says every clip was heard and nothing was to be said.
     pub entries: Vec<Entry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub silent: Vec<Silent>,
 }
 
-/// The performer this build speaks through and the blend delivered with it, both in the cache key
-/// so a take from before them is never served as a current one.
+/// The performer and blend this build speaks with; in the cache key so an older take is never served as current.
 const TTS_PREFIX: &str = "25e0.85";
 
-/// The voice that speaks the project's own audio: it adds nothing to the cache key, so a project
-/// narrated before the voice picker existed keeps every take it already had.
+/// Adds nothing to the cache key, so takes made before the voice picker still match.
 const OWN_VOICE: &str = "own";
 
-/// The parts of a take's name after the prefix, in the order they go on: `[roll#]`,
-/// then `[voice|]`, then `text|emotion`. Splitting them out keeps each salt added once and
-/// in one order, so a roll and a voice together read `25e0.85|2#aria|…`.
+/// The key after the prefix: `[roll#][voice|]text|emotion`, each salt once and in this order.
 fn key_body(entry: &Entry, voice: Option<&str>, emotion: &str) -> String {
     let mut body = format!("{}|{}", entry.text, emotion);
     if let Some(voice) = voice.filter(|v| *v != OWN_VOICE && *v != "narrator1") {
@@ -74,7 +63,6 @@ fn key_body(entry: &Entry, voice: Option<&str>, emotion: &str) -> String {
 }
 
 impl Narration {
-    /// Playing order: by clip, then by placement within it (§4).
     pub fn sort(&mut self) {
         sort_entries(&mut self.entries);
     }
@@ -83,8 +71,7 @@ impl Narration {
         self.silent.iter().any(|q| q.s == s && q.e == e)
     }
 
-    /// A clip left silent on purpose: its last line was deleted ("the clip at m:ss plays its own audio") and none
-    /// was added since. ▶ Write-and-speak neither asks the model about it nor lands a line in it (07 F4.1, 12 §3.24).
+    /// Its last line was deleted and none added since; ▶ Write-and-speak never writes into it (12 §3.24).
     pub fn left_silent(&self, s: f64, e: f64) -> bool {
         self.is_silent(s, e) && !self.has_line(s, e)
     }
@@ -96,13 +83,8 @@ impl Narration {
     }
 }
 
-/// The clip's output seconds a line sits at: `at` is on the recording's own clock, so a
-/// line stays on the same picture whatever speed the clip plays at, and the render
-/// divides by the rate again (§4).
-///
-/// A rate of nought or less leaves it where its own clock puts it: rate 0 is a stop, a
-/// still held on one frame, and dividing would put the line nowhere (or, worse, at minus
-/// infinity's neighbourhood) for want of an answer this file was not given.
+/// `at` divided by the clip's rate, so a line stays on its picture at any speed (§4).
+/// A rate of 0 or less (a still frame) leaves `at` as it is.
 pub fn output_seconds(at: f64, rate: f64) -> f64 {
     if rate <= 0.0 {
         return at;
@@ -116,8 +98,7 @@ pub fn tts_key(entry: &Entry, voice: Option<&str>, emotion_vector: Option<[f64; 
         Some(vector) => format_vector(&vector),
         None => entry.emotion.clone(),
     };
-    // The prefix stays first, so a take from before it is unreachable however the rest of the key
-    // is salted.
+    // The prefix stays first, so an older take is unreachable however the rest is salted.
     format!("{}|{}", TTS_PREFIX, key_body(entry, voice, &emotion))
 }
 
@@ -162,8 +143,7 @@ pub fn sort_entries(entries: &mut [Entry]) {
     entries.sort_by(|a, b| a.s.total_cmp(&b.s).then(a.at.total_cmp(&b.at)));
 }
 
-/// The lines a voice speaks: every entry with words. A blank line is a deliberate silence and is
-/// never spoken.
+/// Every entry with words; a blank line is a deliberate silence.
 pub fn lines_to_speak(entries: &[Entry]) -> Vec<Entry> {
     entries
         .iter()
@@ -176,8 +156,7 @@ pub fn has_lines(entries: &[Entry]) -> bool {
     entries.iter().any(|entry| !entry.text.trim().is_empty())
 }
 
-/// Read `narrate/narration.json`. A project that has never been narrated has no file, which is the
-/// same state as a narration with no entries.
+/// Read `narrate/narration.json`; no file is a narration with no entries.
 pub fn load(tree: &layout::Tree) -> Result<Narration, String> {
     let file = tree.narration_json();
     let text = match fs::read_to_string(&file) {
@@ -187,8 +166,7 @@ pub fn load(tree: &layout::Tree) -> Result<Narration, String> {
     };
     let mut narration: Narration =
         serde_json::from_str(&text).map_err(|err| format!("{}: {err}", file.display()))?;
-    // A hand-edited file may be out of playing order; it is put back here rather than left for
-    // every reader to notice.
+    // A hand-edited file may be out of playing order.
     narration.sort();
     Ok(narration)
 }

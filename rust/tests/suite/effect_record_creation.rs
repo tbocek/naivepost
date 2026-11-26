@@ -1,15 +1,9 @@
-// §06-effects#1-record — creating a record: a new effect carries exactly its kind's columns of §1's table.
-//
-// The reading side of §1 lives in `tests/suite/cut_six_effects_record.rs`; this file is the other direction — what a
-// record looks like when it is MADE. The rule under test is that `fx_record::blank` fills nothing beyond time,
-// length and kind, so every field the table marks `–` for a kind costs no key in `cut.json`, and the fields the
-// table DOES give read back as their kind's default (a caption with no box → lower third, a drawing → middle).
+// §06-effects §1 record: a new effect carries exactly its kind's columns, nothing beyond time, length and kind.
 
 use naivepost::cut::{self, EffectKind, Fx};
 use naivepost::fx_record as rec;
 use naivepost::layout::Tree;
 
-/// Every kind this build knows — the six columns of §1's table.
 const KINDS: [EffectKind; 6] = [
     EffectKind::Zoom,
     EffectKind::Speed,
@@ -19,8 +13,7 @@ const KINDS: [EffectKind; 6] = [
     EffectKind::Label,
 ];
 
-/// A throwaway project holding one cut file, written by hand so §1's legacy spellings arrive the way an old
-/// project writes them — through `cut::load`, where the migration happens.
+/// A throwaway project with one hand-written cut file, so legacy spellings go through `cut::load`'s migration.
 fn with_cut(tag: &str, text: &str) -> (std::path::PathBuf, Tree) {
     let root = std::env::temp_dir().join(format!(
         "naivepost-fxrec-create-{}-{tag}",
@@ -33,14 +26,11 @@ fn with_cut(tag: &str, text: &str) -> (std::path::PathBuf, Tree) {
     (root, Tree::new(&dir).unwrap())
 }
 
-/// §06-effects#1-record — the kind spelled into the file reads back as the same kind, so a recorded effect is
-/// never something the cut cannot hold; `"stop"` is Speed, not a seventh kind.
 #[test]
 fn sec_06_effects_1_record_s16_the_six_kinds_spell_their_way_back() {
     for kind in KINDS {
         let made = rec::blank(kind, 0.0, 1.0);
-        // `EffectKind::parse` is private to the crate, so the round trip is read back through `effect_kind`,
-        // which is parse on the stored string — the same door `uses` reads its column set through.
+        // `EffectKind::parse` is private, so the round trip goes through `effect_kind`.
         assert_eq!(
             made.effect_kind(),
             Some(kind),
@@ -48,7 +38,7 @@ fn sec_06_effects_1_record_s16_the_six_kinds_spell_their_way_back() {
             made.kind
         );
     }
-    // Never written as "stop": §1 reads a stop as a rate of nought on a speed.
+    // Never written as "stop": a stop is a rate of nought on a speed.
     let speed = rec::blank(EffectKind::Speed, 0.0, 1.0);
     assert_eq!(speed.kind, "speed");
     let stop_like = Fx {
@@ -61,8 +51,6 @@ fn sec_06_effects_1_record_s16_the_six_kinds_spell_their_way_back() {
     assert_ne!(speed.kind, "stop");
 }
 
-/// §06-effects#1-record — legacy spellings beside a new record: `view` → zoom and `mute` → `snd: "mute"`,
-/// read once on load, while the record written today comes back unchanged.
 #[test]
 fn sec_06_effects_1_record_s17_an_old_record_still_reads_after_the_new_one() {
     let fresh = rec::blank(EffectKind::Zoom, 30.0, 4.0);

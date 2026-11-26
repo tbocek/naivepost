@@ -1,9 +1,8 @@
-//! Retake marking, spec/02-services.md §3.4.
-//! The model names abandoned stretches; the app does the arithmetic. The tool result names the stretch that will actually be removed (after trimming to the words the later take repeats and placing edges on the audio), since the model's seconds are a guess. Refusals name themselves, merges are reported, and the ceiling comes back as a number.
+//! Retake marking (02-services §3.4): the model names abandoned stretches, the app does the arithmetic.
 
 use serde_json::json;
 
-/// How far from the end of an attempt its replacement may be and still be that attempt's retake. P.machine.retakeReachSeconds
+/// How far after an attempt its retake may start. P.machine.retakeReachSeconds
 pub const RETAKE_REACH_SECONDS: f64 = 180.0;
 
 /// A removal shorter than this is a breath, not an abandoned take. P.machine.retakeMinSeconds
@@ -12,11 +11,10 @@ pub const RETAKE_MIN_SECONDS: f64 = 0.3;
 /// A pause worth drawing in the retake brief. P.machine.retakePauseSeconds
 pub const RETAKE_PAUSE_SECONDS: f64 = 1.5;
 
-/// Refused when more than this share of the session's speech is called abandoned.
-/// P.machine.retakeCeil
+/// Refused past this share of the session's speech called abandoned. P.machine.retakeCeil
 pub const RETAKE_CEIL: f64 = 0.4;
 
-/// Longest line still a broken-off fragment; the brief keeps a tail this long with what came before. P.machine.retakeFragmentSeconds
+/// Longest line still a fragment; the brief keeps it with what came before. P.machine.retakeFragmentSeconds
 pub const RETAKE_FRAGMENT_SECONDS: f64 = 6.0;
 
 /// How much of the later take is read for the repeat. P.machine.againReachSeconds
@@ -27,9 +25,8 @@ pub struct Line {
     pub n: u32,
     pub start: f64,
     pub end: f64,
-    /// Who said it, as the transcript labels the line (`SPEAKER_00`).
     pub who: String,
-    /// What was said: the fixed transcript's words where the fix wrote them, else the recogniser's.
+    /// The fixed transcript's words where the fix wrote them, else the recogniser's.
     pub text: String,
 }
 
@@ -39,7 +36,6 @@ pub struct Mark {
     pub to: u32,
     /// What will actually be removed after trimming and edge placement; not `from`..`to`.
     pub removed: (f64, f64),
-    /// Whether the trim moved either edge off the lines named.
     pub trimmed: bool,
     pub again: Option<u32>,
 }
@@ -52,7 +48,7 @@ pub struct Marks {
 }
 
 impl Marks {
-    /// A session of transcript lines. `speech_seconds` is the seconds actually spoken, not wall-clock length, since silence cannot be abandoned.
+    /// `speech_seconds` is the seconds actually spoken: silence cannot be abandoned.
     pub fn new(lines: Vec<Line>, speech_seconds: f64) -> Marks {
         Marks {
             lines,
@@ -69,7 +65,7 @@ impl Marks {
         &self.marks
     }
 
-    /// `mark_abandoned` with the attempt's onset handed in (§12 §2): seconds up to the retake's first word go with the abandoned take. `0.0` leaves the trim's own end as the end of the cut.
+    /// Seconds up to the retake's first word go with the abandoned take (§12 §2); `0.0` keeps the trim's end.
     pub fn mark_abandoned_at(
         &mut self,
         from: u32,
@@ -78,7 +74,7 @@ impl Marks {
         trim: Trim,
         onset: f64,
     ) -> String {
-        // The range must name lines that exist; checked first since every other message quotes these numbers.
+        // Lines that exist first: every other message quotes these numbers.
         let (Some(first), Some(last)) = (self.lines.first(), self.lines.last()) else {
             return crate::tools::error("this session has no lines to mark");
         };
@@ -170,14 +166,12 @@ impl Marks {
             "again": again,
             "speech_marked": share,
             "ceiling": RETAKE_CEIL,
-            // §12 §2: the PLAYED cut loses everything up to the picked-up attempt's onset (`Retake::to`), so the model gets the wider pair in the same answer. The caller passes `onset`; without it the trim's end is the cut's end.
+            // §12 §2: the played cut loses everything up to the picked-up attempt's onset, so the model hears both.
             "cut_to_seconds": onset.max(removed_end),
-            // §12 §3: each verdict carries a one-sentence reason built from what this call did.
             "why": mark_reason(again, trimmed, merged),
         }))
     }
 
-    /// `unmark(from, to)`: a mark overlapping the range loses that stretch.
     pub fn unmark(&mut self, from: u32, to: u32) -> String {
         let (Some(first), Some(last)) = (self.lines.first(), self.lines.last()) else {
             return crate::tools::error("this session has no lines to unmark");
@@ -213,7 +207,7 @@ impl Marks {
         }))
     }
 
-    /// `get_lines(from, to)`: the lines again with the pause before each, including those under [`RETAKE_PAUSE_SECONDS`] (§3.4), where a speaker restarts.
+    /// With the pause before each, including those under [`RETAKE_PAUSE_SECONDS`] (§3.4), where a speaker restarts.
     pub fn lines_with_pause(&self, from: u32, to: u32) -> Vec<(&Line, f64)> {
         self.lines
             .iter()
@@ -256,7 +250,6 @@ impl Marks {
         marked.min(1.0)
     }
 
-    /// Seconds of speech the marks take out, each second once.
     pub fn marked_seconds(&self) -> f64 {
         self.marks
             .iter()
@@ -276,7 +269,6 @@ impl Marks {
     }
 }
 
-/// What a mark leaves once the repeated tail is trimmed and edges placed; supplied by the caller (word matching, waveform).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Trim {
     pub lead: f64,
@@ -291,7 +283,7 @@ impl Trim {
         }
     }
 
-    /// The stretch actually removed; each side is clamped so a trim cannot swallow the mark.
+    /// Each side clamped so a trim cannot swallow the mark.
     pub fn apply(&self, start: f64, end: f64) -> (f64, f64) {
         let mid = (start + end) / 2.0;
         let out_start = (start + self.lead).min(mid);
@@ -300,7 +292,6 @@ impl Trim {
     }
 }
 
-/// The one-sentence reason §12 §3 wants with every accepted mark ("whole take, never picked up", "merged into the mark already there").
 fn mark_reason(again: Option<u32>, trimmed: bool, merged: bool) -> &'static str {
     if merged {
         return "this stretch was already marked; the two became one";
@@ -324,7 +315,6 @@ pub struct Total {
     pub marks: usize,
 }
 
-/// S1: what one unusable marking pass says and what the pass does about it. `count` is the runs still standing.
 pub fn run_set_aside_log(run: usize, reason: &str, count: usize) -> Vec<String> {
     vec![
         format!(
@@ -335,7 +325,7 @@ pub fn run_set_aside_log(run: usize, reason: &str, count: usize) -> Vec<String> 
     ]
 }
 
-/// A draw whose server went after it had marked something: its marks stand, and no further draw is asked (§09 §2 S8).
+/// A draw whose server went after marking: its marks stand, no further draw is asked (§09 §2 S8).
 pub fn run_unreached_log(run: usize, reason: &str, marked: usize) -> String {
     format!(
         "!!! retakes: run {}: {reason} -- the {marked} stretch(es) it marked stand, no further run is asked",
@@ -347,7 +337,7 @@ pub fn cached_runs_log(cached: usize, total: usize) -> String {
     format!(">>> retakes: {cached} of {total} run(s) answered from the cache")
 }
 
-/// S1: a session with nothing said twice; said aloud since silence looks like a pass that never ran.
+/// Said aloud, since silence looks like a pass that never ran (S1).
 pub fn no_retakes_log() -> &'static str {
     ">>> retakes: none"
 }

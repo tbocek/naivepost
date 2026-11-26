@@ -1,8 +1,5 @@
-// F2.12 (Insert a card, still, video or sound) — spec/05-cut.md F2.12, spec/inventory/cut.md §G.
-// One test per step: where Insert may be placed (S1), which chooser opens and what kind of file came back (S2),
-// what the gesture answers before anything is asked (S3), what the form holds (S4), what each mode does to the
-// cut and says about it (S5), how a held card becomes an Edit (S6) and what the preview renders (S7). Every rule
-// is a plain function in naivepost::cut_insert, so nothing here needs a widget or a display.
+//! F2.12 Insert a card, still, video or sound (spec/05-cut.md; spec/inventory/cut.md §G) against
+//! `naivepost::cut_insert`, one test per step.
 
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_copy::footage_stretches;
@@ -42,9 +39,6 @@ fn band(start: f64, end: f64, sound: bool) -> Selection {
     Selection { start, end, scope }
 }
 
-// --- S1: a line or a selection -------------------------------------------------------------------------------
-
-/// F2.12 S1 — `Needs a line or a selection`: neither exists yet, so the refusal is §G's own sentence.
 #[test]
 fn f2_12_s1_with_nothing_placed_insert_refuses() {
     assert_eq!(ins::needs_place(None, None), Err(ins::NO_LINE_YET));
@@ -54,22 +48,17 @@ fn f2_12_s1_with_nothing_placed_insert_refuses() {
     );
 }
 
-/// F2.12 S1 — a red line is enough on its own: an insert replaces footage rather than choosing it, so the line
-/// and not a marked region is what §G's flow asks for first.
 #[test]
 fn f2_12_s1_a_line_alone_places_it() {
     assert_eq!(ins::needs_place(Some(42.5), None), Ok(42.5));
 }
 
-/// F2.12 S1 — a selection wins over the line and gives its own start: marking seconds and then pressing Insert
-/// is a sentence that says what those seconds are for.
 #[test]
 fn f2_12_s1_a_selection_wins_over_the_line() {
     let marked = band(30.0, 40.0, false);
     assert_eq!(ins::needs_place(Some(99.0), Some(&marked)), Ok(30.0));
 }
 
-/// F2.12 S1 — a drag may run either way (F2.6), so the insert goes at the earlier end of the band.
 #[test]
 fn f2_12_s1_a_band_dragged_backwards_places_at_its_start() {
     assert_eq!(
@@ -78,10 +67,6 @@ fn f2_12_s1_a_band_dragged_backwards_places_at_its_start() {
     );
 }
 
-// --- S2: the chooser and the file's kind ---------------------------------------------------------------------
-
-/// F2.12 S2 — `chooser "Insert a clip, image, animation or sound"`, and the sound wording for a sound-scoped
-/// selection: offering a tier board where the hand pointed at a waveform would be a picture nobody asked for.
 #[test]
 fn f2_12_s2_the_chooser_asks_for_what_the_scope_is() {
     assert_eq!(
@@ -98,8 +83,6 @@ fn f2_12_s2_the_chooser_asks_for_what_the_scope_is() {
     );
 }
 
-/// F2.12 S2 — `opening in ‹root›/assets`: the folder cards live in, shared by every project under the root
-/// (layout::assets_dir's rule rather than one of this flow's).
 #[test]
 fn f2_12_s2_the_chooser_opens_in_the_cards_folder() {
     let root = Path::new("/home/dev/lecture");
@@ -109,8 +92,6 @@ fn f2_12_s2_the_chooser_opens_in_the_cards_folder() {
     );
 }
 
-/// F2.12 S2 — `where the built-in SVG cards and CARDS.md are written on first use`, and nothing at all the
-/// second time: these are starting points, so the chooser never opens empty and never rewrites a card.
 #[test]
 fn f2_12_s2_the_cards_are_written_once() {
     let dir = std::env::temp_dir().join(format!("naivepost-cards-once-{}", std::process::id()));
@@ -127,7 +108,6 @@ fn f2_12_s2_the_cards_are_written_once() {
         "<svg>{{title}}</svg>"
     );
 
-    // Second open: nothing to write, and the folder says so by changing not at all.
     let second = ins::seed_cards(&dir, &cards);
     assert!(
         second.is_empty(),
@@ -136,7 +116,6 @@ fn f2_12_s2_the_cards_are_written_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// F2.12 S2 — never over a card someone edited: only the note is added to a folder holding a restyled board.
 #[test]
 fn f2_12_s2_an_edited_card_is_left_alone() {
     let dir = std::env::temp_dir().join(format!("naivepost-cards-kept-{}", std::process::id()));
@@ -158,8 +137,6 @@ fn f2_12_s2_an_edited_card_is_left_alone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// F2.12 S2 — the note carries what someone writing a card can get wrong silently: the hole declaration the
-/// form reads off the file.
 #[test]
 fn f2_12_s2_the_note_shows_the_declaration_the_form_reads() {
     assert_eq!(ins::CARD_GUIDE_FILE, "CARDS.md");
@@ -173,8 +150,7 @@ fn f2_12_s2_the_note_shows_the_declaration_the_form_reads() {
     );
 }
 
-/// F2.12 S2 — `insKind by extension: video|svg|audio|still`, read off the name and not off a probe, with the
-/// card's parameters stripped first: `?S=Dust II` is what makes it a different board, not part of its name.
+/// S2: the kind comes from the extension, not a probe, with the card's `?…` parameters stripped first.
 #[test]
 fn f2_12_s2_a_file_is_what_its_extension_says() {
     assert_eq!(ins::kind("a.mp4"), ins::Kind::Video);
@@ -199,10 +175,6 @@ fn f2_12_s2_a_file_is_what_its_extension_says() {
     );
 }
 
-// --- S3: what the gesture answers first ----------------------------------------------------------------------
-
-/// F2.12 S3 — `selection → its length, overwrite`: the two answers stay together, because the selection that
-/// gave the card its seconds is also what says those seconds are for.
 #[test]
 fn f2_12_s3_a_selection_lends_its_length_and_means_over() {
     let (splice, length) = ins::default_modes(Some(&band(30.0, 38.5, false)));
@@ -210,8 +182,7 @@ fn f2_12_s3_a_selection_lends_its_length_and_means_over() {
     assert_eq!(length, Some(8.5));
 }
 
-/// F2.12 S3 — `none → splice, the file's own length`: no length yet, because the file has to be chosen before
-/// its length can be read — inventing one at the press would put a number in the form the file contradicts.
+/// S3: no selection splices with no length yet: the file has to be chosen before its length can be read.
 #[test]
 fn f2_12_s3_no_selection_splices_and_leaves_the_length_to_the_file() {
     let (splice, length) = ins::default_modes(None);
@@ -219,8 +190,6 @@ fn f2_12_s3_no_selection_splices_and_leaves_the_length_to_the_file() {
     assert_eq!(length, None, "read once the chooser comes back");
 }
 
-/// F2.12 S3 — a band under `P.policy.minSceneSeconds` is too short to place seconds over, so it reads as no
-/// selection at all and the card goes between the footage instead of nowhere.
 #[test]
 fn f2_12_s3_a_band_under_the_floor_is_no_selection() {
     let (splice, length) = ins::default_modes(Some(&band(30.0, 30.4, false)));
@@ -228,11 +197,9 @@ fn f2_12_s3_a_band_under_the_floor_is_no_selection() {
     assert_eq!(length, None);
 }
 
-/// F2.12 S3 — `the file's own length … else P.policy.insertDefaultSeconds = 4`. A still has no seconds of its
-/// own, and an SVG whose CSS animation has no @keyframes in the file is drawn as a still: same fallback.
+/// S3: else P.policy.insertDefaultSeconds = 4, for a still and for an SVG whose CSS animation has no @keyframes.
 #[test]
 fn f2_12_s3_a_file_with_no_length_of_its_own_falls_back_to_four_seconds() {
-    // P.policy.insertDefaultSeconds = 4, catalogued from cut_insert::DEFAULT_SECONDS.
     assert_eq!(ins::DEFAULT_SECONDS, 4.0);
     assert_eq!(
         ins::default_length(Some(12.75)),
@@ -252,10 +219,7 @@ fn f2_12_s3_a_file_with_no_length_of_its_own_falls_back_to_four_seconds() {
     );
 }
 
-// --- S4: the form in the column ------------------------------------------------------------------------------
-
-/// F2.12 S4 — `one entry per declared card field`: the dialog comes out of the file, in the order the file asks,
-/// with the hint keeping any bar it contains.
+/// S4: one entry per declared card field, in the file's order, the hint keeping any bar it contains.
 #[test]
 fn f2_12_s4_the_card_declares_its_own_form() {
     let svg = br#"<svg>
@@ -283,8 +247,7 @@ fn f2_12_s4_the_card_declares_its_own_form() {
     assert!(fields[1].keep);
 }
 
-/// F2.12 S4 — a repeat of one key (compared without case) is dropped: two widgets writing one value would leave
-/// which wins to wherever the hand clicked. A declaration with no label says its key back.
+/// S4: a repeated key (case-insensitive) is dropped; a declaration with no label says its key back.
 #[test]
 fn f2_12_s4_one_hole_is_asked_for_once() {
     let svg = b"<!-- Input: Title | First | what is in it --> <!-- Input: title -->";
@@ -295,7 +258,6 @@ fn f2_12_s4_one_hole_is_asked_for_once() {
         ("Title", "First"),
         "the first wins"
     );
-    // A declaration with no label says its key back rather than leaving an entry nameless.
     let bare = ins::card_fields(b"<!-- Input: caption -->");
     assert_eq!(
         (bare[0].key.as_str(), bare[0].label.as_str()),
@@ -304,7 +266,6 @@ fn f2_12_s4_one_hole_is_asked_for_once() {
     assert_eq!(bare[0].hint, "", "and says nothing about it");
 }
 
-/// F2.12 S4 — the radios' wording, short (2026-11-20: "less text"): what the card does, in a few words.
 #[test]
 fn f2_12_s4_the_radios_say_what_they_do_in_few_words() {
     assert_eq!(ins::BETWEEN_LABEL, "Between \u{2014} the video gets longer");
@@ -322,9 +283,7 @@ fn f2_12_s4_the_radios_say_what_they_do_in_few_words() {
     assert!(ins::between_offered(ins::Kind::Video));
 }
 
-/// F2.12 S4 — `sound tick — shown only when there is a sound to answer for`: a sound insert IS the sound, so it has
-/// no question to ask. Over footage that carries sound, the question opens even
-/// for a file that brought none.
+/// S4: the sound tick shows only when there is a sound to answer for; a sound insert is the sound.
 #[test]
 fn f2_12_s4_the_sound_question_opens_only_when_it_has_an_answer() {
     assert!(
@@ -359,7 +318,6 @@ fn f2_12_s4_the_sound_question_opens_only_when_it_has_an_answer() {
     );
 }
 
-/// F2.12 S4 — one stored flag, two sentences: the tick says what the mode makes true (§G's wording both ways).
 #[test]
 fn f2_12_s4_the_tick_says_whichever_sentence_the_mode_means() {
     assert_eq!(ins::tick_label(true), "Silent");
@@ -368,8 +326,7 @@ fn f2_12_s4_the_tick_says_whichever_sentence_the_mode_means() {
     assert_eq!(ins::tick_label(false), ins::KEEP_LABEL);
 }
 
-/// F2.12 S4 — the Seconds entry as one answer: what was typed, the length the form last landed for text that is no
-/// number, and a refusal under `P.policy.minSceneSeconds` = 1.0, read from cut_select where §10's row is catalogued.
+/// S4: the Seconds entry: what was typed, the last landed length for non-numbers, a refusal under 1.0 s.
 #[test]
 fn f2_12_s4_seconds_keeps_the_last_length_for_junk_and_refuses_a_flash() {
     assert!(ins::seconds_accepts(1.0), "P.policy.minSceneSeconds");
@@ -397,11 +354,7 @@ fn f2_12_s4_seconds_keeps_the_last_length_for_junk_and_refuses_a_flash() {
     );
 }
 
-// --- S5: placing it ------------------------------------------------------------------------------------------
-
-/// F2.12 S5 — `spliced → s == e with dur`: the cut is opened there and the footage carries on from the very next
-/// frame, so no session second is given up (footage_stretches unchanged) while the finished video gets longer by
-/// exactly the card's own seconds.
+/// S5: spliced is `s == e` with `dur`: no session second is given up, and the video grows by the card's seconds.
 #[test]
 fn f2_12_s5_a_spliced_card_costs_no_session_time() {
     let mut cut = footage(&[(0.0, 30.0), (40.0, 60.0)]);
@@ -417,7 +370,6 @@ fn f2_12_s5_a_spliced_card_costs_no_session_time() {
     assert_eq!(card.dur, 4.0);
     assert_eq!(card.ins, CARD);
     assert!(card.is_insert() && !card.is_overwrite_insert());
-    // The footage under it is exactly as it was: the hole at 30–40 is still a hole.
     assert_eq!(
         footage_stretches(&cut, 0.0, 60.0),
         vec![(0.0, 30.0), (40.0, 60.0)]
@@ -430,8 +382,6 @@ fn f2_12_s5_a_spliced_card_costs_no_session_time() {
     assert_eq!(placed.segs.len(), 1);
 }
 
-/// F2.12 S5 — `overwriting → replaces those seconds`: the footage under the card is gone as － Remove would take
-/// it and everything outside the span survives untouched, byte for byte.
 #[test]
 fn f2_12_s5_over_takes_exactly_those_seconds() {
     let cut = footage(&[(0.0, 30.0), (40.0, 60.0)]);
@@ -472,9 +422,7 @@ fn f2_12_s5_over_takes_exactly_those_seconds() {
     );
 }
 
-/// F2.12 S5 — a card over a hole is drawn over nothing: it covers only the footage that is there, so an insert
-/// never becomes a scene out of thin air. With no footage at all under it the press is refused in words and the cut
-/// is left as it was (2026-11-19: it said "inserted" and placed nothing).
+/// S5: a card over a hole covers only the footage there; with none under it the press is refused in words.
 #[test]
 fn f2_12_s5_over_a_hole_covers_no_footage() {
     let mut cut = footage(&[(0.0, 30.0)]);
@@ -484,8 +432,6 @@ fn f2_12_s5_over_a_hole_covers_no_footage() {
     assert_eq!(cut, before, "there was no picture to put it over");
 }
 
-/// F2.12 S5 — `sound → over kept footage`, one piece per stretch, each carrying its own part of the file; the
-/// picture is left exactly as it was.
 #[test]
 fn f2_12_s5_a_sound_is_laid_over_every_kept_stretch() {
     let mut cut = footage(&[(0.0, 30.0), (40.0, 60.0)]);
@@ -516,8 +462,6 @@ fn f2_12_s5_a_sound_is_laid_over_every_kept_stretch() {
     );
 }
 
-/// F2.12 S5 — a sound with no picture under it refuses and changes nothing: `the cut keeps no footage at m:ss —
-/// <file> is a sound, and one needs a picture under it`.
 #[test]
 fn f2_12_s5_a_sound_with_no_picture_under_it_refuses() {
     let mut cut = footage(&[(0.0, 30.0)]);
@@ -530,8 +474,7 @@ fn f2_12_s5_a_sound_with_no_picture_under_it_refuses() {
     assert_eq!(cut, before, "a refusal edits nothing");
 }
 
-/// F2.12 S5 — the status line, whole: §G's template in its own order, including what the finished video now
-/// measures and the ↶ that takes it back. One decimal for the card's length, as §G spells `X s`.
+/// S5: the status line whole, in §G's order, with the video's new length and the ↶; one decimal for `X s`.
 #[test]
 fn f2_12_s5_the_status_names_the_card_and_both_lengths() {
     let mut cut = footage(&[(0.0, 30.0)]);
@@ -564,10 +507,7 @@ fn f2_12_s5_the_status_names_the_card_and_both_lengths() {
     );
 }
 
-// --- S6: a held card is edited, not duplicated -----------------------------------------------------------------
-
-/// F2.12 S6 — `Right-click or double left click a card … Insert becomes Edit`: holding one is a statement about
-/// what someone is working on. Footage is not held for an edit, because there are no answers to re-open.
+/// S6: a held card turns Insert into Edit; footage is not held for an edit, having no answers to re-open.
 #[test]
 fn f2_12_s6_a_held_card_turns_the_button_into_edit() {
     let card = Seg {
@@ -591,9 +531,7 @@ fn f2_12_s6_a_held_card_turns_the_button_into_edit() {
     assert_eq!(ins::edit_verb(false), "Insert");
 }
 
-/// F2.12 S6 — the card is found again by what it IS rather than where it was: a trim, a merge or another insert
-/// renumbers the list while the dialog is open, so a kept index would open the wrong card. Its parameters are
-/// part of its identity — tier.svg and tier.svg?S=Dust II are different boards.
+/// S6: the card is found again by what it is (file and parameters), not by an index a renumbering moves.
 #[test]
 fn f2_12_s6_the_card_is_re_found_by_identity() {
     let mut cut = Cut::default();
@@ -617,15 +555,12 @@ fn f2_12_s6_the_card_is_re_found_by_identity() {
         ins::find_card(&cut, "assets/tier.svg?S=Dust%20II", 20.0),
         Some(1)
     );
-    // Gone: ⌦ took it while the window was open, so §G's sentence is the answer rather than an edit of nothing.
+    // Gone (⌦ took it): §G's sentence rather than an edit of nothing.
     assert_eq!(ins::find_card(&cut, CARD, 99.0), None);
     assert_eq!(ins::GONE, "that card is no longer in the cut");
 }
 
-// --- S7: what the preview shows while it plays -----------------------------------------------------------------
-
-/// F2.12 S7 — `cards render at 8 fps (one frame for stills)`: a picture that never changes needs one texture and
-/// not sixty-four of the same one, and an SVG with a CSS animation but no @keyframes is drawn as a still.
+/// S7: cards render at 8 fps, one frame for a still (and an SVG whose CSS animation has no @keyframes).
 #[test]
 fn f2_12_s7_moving_pictures_render_at_eight_frames_a_second() {
     assert_eq!(ins::PREVIEW_FPS, 8.0);
@@ -644,8 +579,6 @@ fn f2_12_s7_moving_pictures_render_at_eight_frames_a_second() {
     );
 }
 
-/// F2.12 S7: the seconds each rendered frame stands at — the first included and the last one kept, because it is
-/// what plays in the card's final tenth of a second. Nothing to render answers with nothing.
 #[test]
 fn f2_12_s7_the_frames_are_counted_from_the_first() {
     assert_eq!(ins::frame_times(2.0, 8.0).len(), 16);
@@ -655,8 +588,6 @@ fn f2_12_s7_the_frames_are_counted_from_the_first() {
     assert_eq!(ins::frame_times(4.0, 0.0).len(), 0, "no rate, no frames");
 }
 
-/// F2.12 S7 — `nearest rendered frame shown`: nothing is decoded on the fly, so the playhead gets the closest
-/// texture that has arrived, and an empty strip shows nothing rather than guessing.
 #[test]
 fn f2_12_s7_the_nearest_rendered_frame_is_shown() {
     let times = ins::frame_times(1.0, 8.0);
@@ -674,9 +605,7 @@ fn f2_12_s7_the_nearest_rendered_frame_is_shown() {
     assert_eq!(ins::nearest_rendered(&[], 1.0), None);
 }
 
-/// F2.12 S7 — `48-texture cap` and `rendered via ffmpeg at ≤960 px`: a minute of a sting at 8 fps is four
-/// hundred and eighty textures nobody will look at, and the preview is a film strip in a column rather than the
-/// exported picture.
+/// S7: a 48-texture cap, rendered at ≤960 px: the preview is a film strip, not the exported picture.
 #[test]
 fn f2_12_s7_the_strip_is_capped_in_frames_and_pixels() {
     assert_eq!(ins::TEXTURE_CAP, 48);
@@ -684,9 +613,7 @@ fn f2_12_s7_the_strip_is_capped_in_frames_and_pixels() {
     assert_eq!(ins::preview_width(640), 640, "never widened");
 }
 
-/// F2.12 S7: how ffmpeg is asked for the frames — an argument vector only, so the shape of the call is testable
-/// and the running of it stays with subprocess. `-an` because a strip has no business decoding sound it will not
-/// play: a card's own audio is its own pipeline.
+/// S7: the ffmpeg arguments for the frames; `-an`, as a card's own audio is its own pipeline.
 #[test]
 fn f2_12_s7_the_render_asks_for_frames_and_no_sound() {
     let args = ins::ffmpeg_frames(
@@ -711,11 +638,7 @@ fn f2_12_s7_the_render_asks_for_frames_and_no_sound() {
         .find(|a| a.starts_with("fps="))
         .expect("the frame rate and width are the -vf filter");
     assert!(vf.starts_with("fps=8.000000"), "{vf}");
-    // The cap is `preview_width`'s answer, asked of the width handed in: 1920 comes down to 960 and nothing
-    // narrower is widened (S7 "rendered via ffmpeg at \u{2264}960 px", §I's `insPreviewW`). It is spelled as ffmpeg's
-    // own `if(gte(iw,CAP),CAP,iw)` rather than `min(...)`: both mean the same thing, and this is the spelling the
-    // live render test reads back off a real ffmpeg run (`tests/suite/f2_12_s7_card_preview.rs`), so one string is
-    // checked two ways instead of two strings drifting.
+    // `preview_width` caps 1920 at 960 and widens nothing, spelled as ffmpeg's `if(gte(iw,CAP),CAP,iw)`.
     assert!(
         vf.contains(r#"scale=if(gte(iw\,960)\,960\,iw):-2"#),
         "capped at 960 px: {vf}"
@@ -738,9 +661,6 @@ fn f2_12_s7_the_render_asks_for_frames_and_no_sound() {
     assert_eq!(args.last().unwrap(), "/tmp/strip/%03d.png");
 }
 
-/// F2.12 S7 — `a spliced card holds the footage while it plays on the wall clock`: the playhead cannot carry a
-/// card that costs no session time, so the picture waits under it — worth saying because everywhere else on this
-/// page the picture moves when the clock does.
 #[test]
 fn f2_12_s7_a_spliced_card_holds_the_footage() {
     assert_eq!(

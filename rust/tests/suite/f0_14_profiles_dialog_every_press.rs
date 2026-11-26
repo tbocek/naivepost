@@ -1,29 +1,13 @@
-//! F0.14 (spec/03-shell.md §5b), the Profiles window's controls through their REAL widgets: the list picks a
-//! profile; Save writes what the template box holds; Load… and Save as… raise one chooser each, answered through
-//! the door the chooser's response runs; 🗑 asks, Cancel keeps the profile and Delete removes it; ⓘ opens the
-//! syntax; Esc closes the window; and the view window's Edit template opens the editor on that profile.
+//! F0.14 (spec/03-shell.md §5b) — every control of the Profiles window through its real widget.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::common;
+use crate::common::find_in;
 use adw::prelude::*;
 use gtk4 as gtk;
 use naivepost::profile;
 use naivepost::ui::profiles_dialog as dialog;
-
-fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_in(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
-}
 
 fn named<W: IsA<gtk::Widget>>(window: &impl IsA<gtk::Widget>, name: &str) -> W {
     find_in(window.upcast_ref(), name)
@@ -39,7 +23,6 @@ fn text_of(view: &gtk::TextView) -> String {
         .to_string()
 }
 
-/// The visible message dialog asking `question`.
 fn asking(question: &str) -> Option<adw::MessageDialog> {
     gtk::Window::list_toplevels()
         .into_iter()
@@ -61,7 +44,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
         common::settle();
         let editor: gtk::TextView = named(&window, "profile-template");
 
-        // The list: picking Talk shows Talk.
         let list: gtk::DropDown = named(&window, "profiles-list");
         let model = list.model().expect("the list's rows");
         let talk = (0..model.n_items())
@@ -83,7 +65,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
             "Talk's template is in the box"
         );
 
-        // Save writes what the box holds now.
         editor.buffer().set_text("A talk, edited.");
         named::<gtk::Button>(&window, "profile-save").emit_clicked();
         let stored =
@@ -93,7 +74,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
             "Save wrote the edit: {stored}"
         );
 
-        // Save as…: one chooser, answered with a name in the profiles folder.
         let raised = dialog::choosers_raised_for_test();
         named::<gtk::Button>(&window, "profile-save-as").emit_clicked();
         assert_eq!(
@@ -117,7 +97,7 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
             Some(Some("Panel".into()))
         );
 
-        // Load…: one chooser, answered with a file from elsewhere: it comes in as New.
+        // Load…: a file from elsewhere comes in as New.
         std::fs::write(outside.join("theirs.txt"), "Someone else's context.").unwrap();
         named::<gtk::Button>(&window, "profile-load").emit_clicked();
         assert_eq!(dialog::choosers_raised_for_test(), raised + 2);
@@ -129,7 +109,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
         );
         assert!(text_of(&editor).contains("Someone else's context."));
 
-        // 🗑 on Panel: Cancel keeps it, Delete removes it.
         named::<gtk::Button>(&window, "profile-load").emit_clicked();
         dialog::answer_chooser_for_test(Some(&profile::dir(&paths).join("Panel.txt")));
         common::settle();
@@ -162,7 +141,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
             "back to New"
         );
 
-        // ⓘ opens the syntax.
         let help: gtk::MenuButton = named(&window, "profile-syntax");
         help.popup();
         common::settle();
@@ -172,7 +150,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
         );
         help.popdown();
 
-        // Esc closes the window, through its own key controller.
         let esc = window
             .observe_controllers()
             .iter::<glib::Object>()
@@ -190,7 +167,6 @@ fn f0_14_the_profiles_window_every_press_through_its_widget() {
         common::settle();
         assert!(!window.is_visible(), "Esc closed the Profiles window");
 
-        // The view window's Edit template opens the editor on that profile.
         let view = dialog::open_view(None, "Lecture", "A lecture.");
         common::settle();
         named::<gtk::Button>(&view, "profile-edit-template").emit_clicked();

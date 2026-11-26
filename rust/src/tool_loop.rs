@@ -1,9 +1,4 @@
-//! F6.1 — `spec/09-llm-and-tools.md` §2, the tool protocol.
-//!
-//! A model may keep asking for its job's tools for [`roles::TOOL_ROUNDS`] rounds. The loop is plain state and
-//! pure functions driven by two closures (ask the model, run a tool), so every §2 rule is testable with no
-//! server. Steps are numbered as the spec numbers them (S1 offer ... S7 exchange page). A log line names a
-//! step by its client name (`suggest`, `narrate`, `publish`, `transcript`), never its prompt key.
+//! F6.1 the tool protocol (09-llm-and-tools §2): plain state and pure functions over two closures.
 
 use std::collections::BTreeSet;
 
@@ -16,18 +11,12 @@ use crate::llm_budget;
 use crate::roles;
 use crate::tools::{self, Tool};
 
-/// machine.argsPreviewBytes — how much of a call's raw argument JSON a log line carries. Cut on bytes, then
-/// back to a character boundary so it never prints half a letter.
 pub const ARGS_PREVIEW_BYTES: usize = 60;
 
-/// §2 S3's one sentence, asked once. A question, because the model may be finished without having called
-/// `finish`; the next round is taken as finished whatever it says.
+/// §2 S3's one sentence, asked once; the next round is taken as finished whatever it says.
 pub const FINISH_NUDGE: &str = "Call finish when you are done, or continue with the tools.";
 
-/// The job's tools as the wire wants them: a name, and the description that tells the model when to reach for it.
-///
-/// Descriptions come from the caller, written by the section that owns each tool (`web_search`/`web_read` quote
-/// [`crate::prompts`]). A tool with no description yet is offered name-only rather than given an invented one.
+/// A tool with no description from its owning section is offered name-only rather than given an invented one.
 pub fn schemas(offered: &[Tool], describe: &dyn Fn(&Tool) -> Option<&'static str>) -> Vec<Value> {
     offered
         .iter()
@@ -44,8 +33,6 @@ pub fn schemas(offered: &[Tool], describe: &dyn Fn(&Tool) -> Option<&'static str
         .collect()
 }
 
-/// A call's arguments as the log shows them: raw JSON cut at [`ARGS_PREVIEW_BYTES`] on a character boundary,
-/// with `…` only when something was actually removed.
 pub fn args_preview(args: &str) -> String {
     if args.len() <= ARGS_PREVIEW_BYTES {
         return args.to_string();
@@ -58,13 +45,10 @@ pub fn args_preview(args: &str) -> String {
     format!("{}…", &args[..cut])
 }
 
-/// One call as the round line names it: `name{args}`, so a reader tells `finish` from `finish{}`.
 pub fn call_preview(call: &ToolCall) -> String {
     format!("{}{}", call.name, args_preview(&call.args))
 }
 
-/// Did the model ask for exactly what it asked last round? Name and arguments together: same name with
-/// different arguments is progress.
 pub fn same_calls(previous: &[ToolCall], calls: &[ToolCall]) -> bool {
     previous.len() == calls.len()
         && previous
@@ -73,8 +57,7 @@ pub fn same_calls(previous: &[ToolCall], calls: &[ToolCall]) -> bool {
             .all(|(was, now)| was.name == now.name && was.args == now.args)
 }
 
-/// `>>> <step>: round 2 of 8 — the model asked for get_lines{"from":1,"to":9}` (§2 S2 verbatim: em dash, calls
-/// joined by `", "`). An identical set to last round's says so instead: the tell for a model stuck in a loop.
+/// §2 S2 verbatim; an identical set to last round's says so instead (a model stuck in a loop).
 pub fn round_log(step: &str, round: u32, calls: &[ToolCall], repeats: bool) -> String {
     let asked = calls
         .iter()
@@ -100,11 +83,7 @@ pub enum Next {
     AskFinish,
 }
 
-/// S3: calls → run them; none and `finish` called → complete; none and the first quiet round → ask
-/// [`FINISH_NUDGE`] once; none again → taken as finished.
-///
-/// `silent_rounds` counts rounds already spent quiet, so 0 means "this one asks". The cap is
-/// [`tools::asked_to_finish`]'s, reused rather than restated.
+/// S3: calls run; `finish` completes; the first quiet round gets [`FINISH_NUDGE`] once, the next is finished.
 pub fn after_round(calls: &[ToolCall], finish_called: bool, silent_rounds: u32) -> Next {
     if !calls.is_empty() {
         return Next::RunTools;
@@ -118,16 +97,11 @@ pub fn after_round(calls: &[ToolCall], finish_called: bool, silent_rounds: u32) 
     Next::Finished
 }
 
-/// Whether this round's tools may run at all. The prototype ran the last round's calls and threw the results
-/// away (a web search is up to 45 s); §2 says the rewrite MUST NOT, so the loop stops before undeliverable work.
+/// §2: the last round's calls must not run only to have their results thrown away.
 pub fn runs_tools(round: u32) -> bool {
     !tools::rounds_exhausted(round)
 }
 
-/// `!!! <step>: still calling tools after 8 rounds — the step gets no answer from this call` (§2 S4 verbatim,
-/// counting from [`roles::TOOL_ROUNDS`]).
-///
-/// [`tools::exhausted_log`] carries an earlier item's shorter wording and its test still pins it.
 pub fn exhausted(step: &str) -> String {
     format!(
         "!!! {step}: still calling tools after {} rounds \u{2014} the step gets no answer from this call",
@@ -135,8 +109,6 @@ pub fn exhausted(step: &str) -> String {
     )
 }
 
-/// Which servers have already refused a `tools` field, so a second attempt simply does not send it (the
-/// prototype logged the refusal on every attempt).
 #[derive(Debug, Default, Clone)]
 pub struct Refused {
     servers: BTreeSet<String>,
@@ -147,20 +119,16 @@ impl Refused {
         Self::default()
     }
 
-    /// A server that answered "no tools" to this request.
     pub fn remember(&mut self, server: &str) {
         self.servers.insert(server.to_string());
     }
 
-    /// Has this server already said no? True means do not offer the field or log it again.
     pub fn server(&self, server: &str) -> bool {
         self.servers.contains(server)
     }
 }
 
-/// S5: an error on round 0 that is not a stop is read as a refusal of the `tools` field, so the identical
-/// request goes out again without it. The judgement is [`degraded::tools_fallback`]'s, which keeps a dead
-/// server (a transport death, a 500) from being misread as a refusal. A refusal already honoured is not asked twice.
+/// S5: a non-stop error on round 0 refuses `tools` ([`degraded::tools_fallback`]); asked again without, once.
 pub fn retry_without_tools(error: &str, round: u32, already_refused: bool) -> bool {
     if already_refused {
         return false;
@@ -171,13 +139,10 @@ pub fn retry_without_tools(error: &str, round: u32, already_refused: bool) -> bo
     ) && degraded::tools_refused(error)
 }
 
-/// `>>> <step>: the server refused the request with tools (<error>) -- asked again without them`. The reason
-/// is quoted because "refused" covers a 400 about a schema, a 501 and a proxy that strips the field.
 pub fn refused_log(step: &str, error: &str) -> String {
     format!(">>> {step}: the server refused the request with tools ({error}) -- asked again without them")
 }
 
-/// A tool's text back to the model. A problem is [`tools::error`]'s `{"error": "…"}`, an answer the model can act on.
 pub fn tool_result(call: &ToolCall) -> String {
     if call.result.is_empty() {
         return tools::error("the tool returned nothing");
@@ -185,14 +150,11 @@ pub fn tool_result(call: &ToolCall) -> String {
     call.result.clone()
 }
 
-/// A call as §7's page shows it: `[tool call name(args)]`, appended to the reply. Recording is a report on
-/// the work, never part of it: neither drawing the page nor a tool failing may fail the call.
 pub fn call_note(call: &ToolCall) -> String {
     format!("[tool call {}({})]", call.name, args_preview(&call.args))
 }
 
-/// The `tool` message carrying one result to the next round, one per call in the order asked (a reply naming
-/// answers by position reads them wrongly if shuffled).
+/// One per call, in the order asked: a reply naming answers by position reads them wrongly if shuffled.
 pub fn tool_message(call: &ToolCall) -> Message {
     Message {
         role: "tool".to_string(),
@@ -200,9 +162,7 @@ pub fn tool_message(call: &ToolCall) -> Message {
     }
 }
 
-/// §09 §5: a tool answer longer than the `room` the request has left, as the error the model gets instead and the
-/// line the log gets; `None` when it fits. The error says what to ask instead: `get_context` repeats the User Context
-/// every job already sends in its first messages (11-scaling's held the 44 637-char script), a range read can narrow.
+/// §09 §5: an answer longer than `room`, as the model's error and the log line; `None` when it fits.
 pub fn no_room(step: &str, call: &ToolCall, room: usize) -> Option<(String, String)> {
     let size = tool_result(call).chars().count();
     if size <= room {
@@ -225,8 +185,7 @@ pub fn no_room(step: &str, call: &ToolCall, room: usize) -> Option<(String, Stri
     Some((refusal, line))
 }
 
-/// The assistant turn that asked for the calls: whatever the model said alongside (often nothing; an empty text part
-/// is kept so the turn exists), then the calls themselves, so the next round knows what it asked for.
+/// What the model said (an empty text part keeps the turn) and its calls, so the next round knows what it asked.
 pub fn assistant_turn(turn: &Turn) -> Message {
     let mut parts = vec![Part::Text(turn.content.clone())];
     parts.extend(turn.calls.iter().map(|call| Part::Call {
@@ -239,7 +198,6 @@ pub fn assistant_turn(turn: &Turn) -> Message {
     }
 }
 
-/// One round's answer from the model.
 #[derive(Debug, Clone, Default)]
 pub struct Turn {
     pub content: String,
@@ -247,21 +205,16 @@ pub struct Turn {
     pub finish: bool,
 }
 
-/// How a run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Finished {
         asked_finish: bool,
     },
     Exhausted,
-    /// §2 S8: an ask got no answer — the server down, unreachable or refusing after §3's patience, or ⏹ — carrying
-    /// the ask's own sentence (which names the model and the server's fault). It is not the model's answer: the
-    /// caller says it once and asks nothing more, so no correction turn, no attempt and no "still calling tools".
+    /// §2 S8: no answer (server down, refusing, or ⏹), with the ask's own sentence; the caller says it once.
     Failed(String),
 }
 
-/// `!!! <step>: the call failed -- <why>`: the one line a caller says for [`Outcome::Failed`] (narration's own wording,
-/// §07 F4.1 S7, which every tool flow now shares).
 pub fn failed_log(step: &str, why: &str) -> String {
     format!("!!! {step}: the call failed -- {why}")
 }
@@ -270,18 +223,11 @@ pub fn failed_log(step: &str, why: &str) -> String {
 pub struct Run {
     pub messages: Vec<Message>,
     pub logs: Vec<String>,
-    /// Each call as §7's page notes it, `[tool call name(args)]` ([`call_note`]), in the order they ran.
     pub notes: Vec<String>,
     pub outcome: Outcome,
-    /// Which of §1's homes carried an announcement during this run, in the order they first did, so the two
-    /// hearing homes are observable on a live run ([`crate::decision_audit`] is the classifier).
     pub announced: Vec<&'static str>,
 }
 
-/// The line saying a round's calls went unanswered because the budget was spent (§2 S4's consequence).
-///
-/// It names the home the news should have travelled in ([`crate::decision_audit::Home::ToolResult`]), and
-/// is built from the predicate so it never promises a report that never arrives.
 pub fn unannounced_calls_log(step: &str, unrun: usize) -> String {
     let home = decision_audit::Home::ToolResult;
     if !decision_audit::change_is_announced(home) {
@@ -296,14 +242,7 @@ pub fn unannounced_calls_log(step: &str, unrun: usize) -> String {
 
 impl Run {}
 
-/// F6.1's loop in one call: ask, run what was asked for, feed the results back, stop at [`roles::TOOL_ROUNDS`].
-///
-/// A round with calls after the budget is spent is answered by S4 without running anything, so the loop asks
-/// once more than it can run tools: "still calling tools" is discovered on the ninth ask.
-///
-/// `ask` is the model (an `Err` is a transport or server error), `call` runs one tool and returns its text. An `Err`
-/// ends the run as [`Outcome::Failed`] with the ask's sentence, and the loop itself says nothing: the caller owns the
-/// one line ([`failed_log`]) and must not re-ask the model about a failure that was never its answer.
+/// F6.1's loop up to [`roles::TOOL_ROUNDS`]; an `ask` error ends it as [`Outcome::Failed`] for the caller to say.
 pub fn run(
     step: &str,
     messages: Vec<Message>,
@@ -314,10 +253,6 @@ pub fn run(
     run_saying(step, messages, offered, ask, call, &mut |_| {})
 }
 
-/// [`run`], each of its lines also said to `say` the moment it is decided: a round's line between that round's
-/// exchange lines and the next's, rather than every round's after the last (first rewrite: the caller printed
-/// [`Run::logs`] when the run was over, so on 11-news eight "round i of 8" lines followed the 27 requests they
-/// stood for). [`Run::logs`] still holds them all, for the caller that reads them.
 pub fn run_saying(
     step: &str,
     messages: Vec<Message>,
@@ -338,26 +273,20 @@ pub fn run_saying(
         run.logs.push(line);
     };
     let mut silent_rounds = 0u32;
-    // Whether the flow ended only because the nudge round passed without a `finish` call.
     let mut asked_finish = false;
     let mut previous: Vec<ToolCall> = Vec::new();
 
     for round in 1..=roles::TOOL_ROUNDS + 1 {
         let turn = match ask(&run.messages, offered) {
             Ok(turn) => turn,
-            // S5 is the caller's to honour (it owns the request and its refusal memory); S8: the loop stops with the
-            // ask's own sentence. First rewrite: the outcome stayed at `Exhausted`, the value it starts with, so a dead
-            // server read as a model that kept calling tools.
+            // S5 is the caller's to honour; S8: stop with the ask's own sentence, not `Exhausted`.
             Err(why) => {
                 run.outcome = Outcome::Failed(why);
                 return run;
             }
         };
 
-        // §2 S3's end signal is the `finish` CALL, not the absence of other calls: a model may ask for work AND say
-        // it is done in one round (`add_caption(…) + finish`). Dialling again would waste a request and, with the
-        // budget spent (§2 S4), end as "still calling tools"; so a round that called `finish` ENDS the run after its
-        // calls are answered below. `Turn::finish` means the same and is honoured too.
+        // S3's end is the `finish` call: a round may ask for work and finish at once, so it ends after its calls run.
         let closed = turn.finish
             || turn
                 .calls
@@ -365,7 +294,6 @@ pub fn run_saying(
                 .any(|call| call.name == Tool::Finish.name());
 
         if turn.calls.is_empty() {
-            // A model that was nudged and then called `finish` did call it, so the run is not recorded as having needed asking.
             if turn.finish {
                 run.outcome = Outcome::Finished {
                     asked_finish: false,
@@ -374,20 +302,17 @@ pub fn run_saying(
             }
             match after_round(&turn.calls, false, silent_rounds) {
                 Next::Finished => {
-                    // Complete without `finish`; `asked_finish` says whether an earlier round was nudged.
                     run.outcome = Outcome::Finished { asked_finish };
                     return run;
                 }
                 Next::AskFinish => {
-                    // Count the round as quiet *before* pushing the nudge: a second quiet round must fall through to Finished.
+                    // Counted before the nudge, so a second quiet round falls through to Finished.
                     silent_rounds += 1;
                     asked_finish = true;
                     let finish_home = decision_audit::Home::FinishAnswer;
                     if decision_audit::change_is_announced(finish_home)
                         && finish_home.may_act_in_same_conversation()
                     {
-                        // The model's own reply stays in the conversation, before the nudge that answers it (first
-                        // rewrite: dropped, so the next round was asked to finish work it could no longer see).
                         run.messages.push(assistant_turn(&turn));
                         run.messages.push(Message {
                             role: "user".to_string(),
@@ -402,11 +327,9 @@ pub fn run_saying(
             continue;
         }
 
-        // S4 before S2: nothing runs that cannot be delivered.
         if !runs_tools(round) {
             log(&mut run, exhausted(step));
-            // The model must not be left holding calls it never heard about; the audit decides whether that sentence is
-            // true ([`unannounced_calls_log`]), and when it is not, §2's line above stands alone.
+            // The model must not be left holding calls it never heard about, when the audit says so.
             if decision_audit::change_is_announced(decision_audit::Home::ToolResult) {
                 log(&mut run, unannounced_calls_log(step, turn.calls.len()));
             }
@@ -417,9 +340,7 @@ pub fn run_saying(
         let repeats = same_calls(&previous, &turn.calls);
         log(&mut run, round_log(step, round, &turn.calls, repeats));
         run.messages.push(assistant_turn(&turn));
-        // A `finish` its own checks refused (the tools' `{"error": …}`: retakes over the ceiling, upload text still
-        // missing) does not end the run: the model hears why and goes on (first rewrite: the run ended on the call, so
-        // the check list it answered with never reached the model).
+        // A `finish` its own checks refused does not end the run: the model hears why and goes on.
         let mut finish_refused = false;
         for asked in &turn.calls {
             let mut done = asked.clone();
@@ -427,26 +348,20 @@ pub fn run_saying(
             if asked.name == Tool::Finish.name() && is_refusal(&done.result) {
                 finish_refused = true;
             }
-            // §09 §5: the answer joins a request held to P.machine.promptMaxChars, so one that has no room is refused
-            // to the model here rather than refusing the next request (and the job's answer with it).
+            // §09 §5: refused to the model here rather than overflowing the next request (P.machine.promptMaxChars).
             let room =
                 llm_budget::PROMPT_MAX_CHARS.saturating_sub(llm_budget::chars(&run.messages));
             if let Some((refusal, line)) = no_room(step, &done, room) {
                 done.result = refusal;
                 log(&mut run, line);
             }
-            // S7: the note is the exchange page's, beside the next request's `tool` message; not a line of the window's log,
-            // where it only said the round line again (first rewrite: both went to the log, one under the other).
             run.notes.push(call_note(&done));
             run.messages.push(tool_message(&done));
-            // The result text just fed back IS §1's second home: per-item, so the model can act on it in this conversation.
             note_home(&mut run.announced, decision_audit::Home::ToolResult);
         }
         previous = turn.calls;
         silent_rounds = 0;
         if closed && !finish_refused {
-            // A `finish` that arrived with calls still ends the flow; its verdict on the WHOLE travelled in that result,
-            // so this run used §1's third home as well.
             note_home(&mut run.announced, decision_audit::Home::FinishAnswer);
             run.outcome = Outcome::Finished {
                 asked_finish: false,
@@ -455,20 +370,17 @@ pub fn run_saying(
         }
     }
 
-    // The budget is spent and the model went quiet only after the last round's tools ran: the other way a run ends without an answer.
     log(&mut run, exhausted(step));
     run.outcome = Outcome::Exhausted;
     run
 }
 
-/// Is a tool's answer a refusal (`{"error": "…"}`, [`crate::tools::error`])?
 fn is_refusal(result: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(result)
         .ok()
         .is_some_and(|value| value.get("error").is_some_and(serde_json::Value::is_string))
 }
 
-/// Record that one of §1's hearing homes carried news to the model during this run, once per home.
 pub fn note_home(announced: &mut Vec<&'static str>, home: decision_audit::Home) {
     let label = home.label();
     if !announced.contains(&label) {

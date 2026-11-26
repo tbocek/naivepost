@@ -1,10 +1,8 @@
-// F4.2 — the narration CALL's own three rules, pinned at the logic layer: no window, no run bar, no
-// scripted-reply door. (1) The streaming progress a call reports is ONE STEP PER CLOSED CLIP, in order,
-// never one jump at the end; (2) the answer may arrive as the `{"entries":[..]}` document OR as a plain
-// JSON list — both are the same answer, and an unreadable one is refused rather than read as silence;
-// (3) the fit gate inside the call names WHICH clip's lines will not fit (§12 #23), measured by the same
-// ladder the render runs, so a refusal says what to rewrite instead of letting Produce squeeze it later.
+// F4.2: the narration call's own rules at the logic layer: progress is one step per closed clip; the answer may be
+// the `{"entries":[..]}` document or a plain list, an unreadable one refused; the fit gate names which clip's lines
+// will not fit (§12 #23). Then the wire: the call dials the address the Settings hold.
 
+use crate::common::seg;
 use naivepost::cut::Seg;
 use naivepost::narrate_ask::unfitted_clips;
 use naivepost::narrate_call::drive;
@@ -16,14 +14,6 @@ fn two_clips() -> Vec<Seg> {
     vec![seg(0.0, 10.0), seg(10.0, 20.0)]
 }
 
-fn seg(s: f64, e: f64) -> Seg {
-    Seg {
-        s,
-        e,
-        ..Default::default()
-    }
-}
-
 /// One entry in the shape §F4.2 asks the model for: its own bounds echoed back, plus the placement.
 fn entry(start: f64, end: f64, at: f64, text: &str) -> String {
     format!(
@@ -31,21 +21,16 @@ fn entry(start: f64, end: f64, at: f64, text: &str) -> String {
     )
 }
 
-/// The wrapper document.
 fn document(entries: &[String]) -> String {
     format!("{{\"entries\":[{}]}}", entries.join(","))
 }
 
-/// The same answer with no wrapper: a plain JSON list.
 fn plain_list(entries: &[String]) -> String {
     format!("[{}]", entries.join(","))
 }
 
-/// A line comfortably short for a 10 s clip at the page's estimate rate.
 const SHORT_LINE: &str = "Proof of stake changed the whole cost.";
-/// ~420 characters: about 28 s of speech at the page's estimate rate, which no remedy in the ladder can
-/// absorb (grow 4 s → 14 s; slide to the lead → 13.7 s; speed up to 1.25x still leaves 22.4 s), so this is
-/// a genuine overrun and not a "tight" warning.
+/// ~28 s of speech: no remedy in the ladder absorbs it (grow to 14 s, slide to 13.7 s, ×1.25 still 22.4 s).
 const TOO_LONG_LINE: &str = "And that is why every single person who ever tried to explain the whole history of consensus mechanisms to a room full of newcomers ended up writing another thousand words about it, which nobody read, and then they wrote a second thousand about why the first thousand went unread, and a third about the argument those two started online, which outlasted the upgrade itself.";
 
 /// Everything fits: the gate is not what these first two checks are about.
@@ -70,15 +55,12 @@ fn f4_2_progress_reports_one_step_per_closed_clip() {
         |_| {},
     );
     got.expect("both clips were answered");
-    // The bug this pins: a callback list holding only (2,2) means the bar arrived in one jump at the
-    // end, which is exactly what §F4.2 forbids ("the bar moves per clip, not all at once").
+    // Only (2,2) would mean one jump at the end, which §F4.2 forbids.
     assert_eq!(
         steps,
         vec![(1, 2), (2, 2)],
         "one step per closed clip, in order"
     );
-    // And each step is worded by the module that owns the stage, so the bar shows a sentence and not
-    // a bare count.
     assert_eq!(naivepost::narrate_run::writing(1, 2), "writing 1/2 clips");
     assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
@@ -136,7 +118,6 @@ fn f4_2_a_plain_json_answer_is_accepted_as_well_as_the_entries_document() {
         refused.contains("could not be read") || refused.contains("expected a list of entries"),
         "the refusal names the shape problem: {refused}"
     );
-    // Every attempt was logged as a rejection, so the log says which try failed and why.
     drive(
         &clips,
         |_, _| Ok(junk.clone()),
@@ -176,20 +157,17 @@ fn f4_2_the_fit_gate_names_the_clip_whose_lines_will_not_fit() {
             },
         ]
     };
-    // Short lines: nothing for the gate to complain about.
     assert_eq!(
         unfitted_clips(&clips, &[], &written(SHORT_LINE)),
         Vec::<u32>::new(),
         "a line that fits is not named"
     );
-    // The long line sits on clip 2, so the gate answers [2] and nothing else.
     assert_eq!(
         unfitted_clips(&clips, &[], &written(TOO_LONG_LINE)),
         vec![2u32],
         "the gate names the clip whose lines overrun it"
     );
-    // And the refusal the caller gets carries that clip number, phrased as the fix rather than the
-    // symptom (§12 #23: rewrite shorter, do not let the render squeeze it).
+    // The refusal names the clip, phrased as the fix (§12 #23: rewrite shorter).
     let answer = document(&[
         entry(0.0, 10.0, 1.0, SHORT_LINE),
         entry(10.0, 20.0, 0.0, TOO_LONG_LINE),
@@ -222,24 +200,13 @@ fn f4_2_the_fit_gate_names_the_clip_whose_lines_will_not_fit() {
     .expect("a fitting answer passes the same gate");
 }
 
-// --- The wire: the call really dials the address the Settings hold ---------------------------------
-//
-// Headless on purpose. The same claim used to be made by pressing the shell's ▶ and watching the run bar,
-// which needed the window, the bar and the scripted-reply doors all in step and could not be made
-// deterministic. Here the seam is the one `narrate_live::ask_round` uses — it re-reads `llm.conf` per
-// request (§02-services#1) — so nothing hands an answer to the code: the request goes out over a socket
-// and the reply comes back over it.
-//
-// `XDG_CONFIG_HOME` is process-wide, so exactly ONE scenario lives in this binary (the guard below makes
-// that a panic rather than a silent race). Nothing outside the scenario root is written: NOT
-// `$HOME/.config/naivepost/llm.conf`, NOT `/etc/xdg` — sibling test binaries legitimately point
-// `$HOME/.config` at their own fakes, and overwriting that file steals their endpoint.
+// The wire, headless: `narrate_live::ask_round` re-reads `llm.conf` per request (§02-services#1), and the reply
+// comes back over a socket. `XDG_CONFIG_HOME` is process-wide, so one scenario per binary, writing nothing outside
+// its root (sibling binaries point `$HOME/.config` at their own fakes).
 
-/// Guard for the one-scenario-per-binary rule: `set_var` is process-wide.
 static WIRE_SCENARIOS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// A conf addressed at the fake writer, saved through the env the program will resolve. Returns the temp
-/// config folder it wrote under.
+/// A conf addressed at the fake writer, saved through the env the program resolves; returns its config folder.
 fn point_the_settings_at(fake_url: &str) -> std::path::PathBuf {
     if WIRE_SCENARIOS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
         panic!("two live scenarios in one binary: the process-wide env races");
@@ -251,9 +218,7 @@ fn point_the_settings_at(fake_url: &str) -> std::path::PathBuf {
         config_dir: root.join("naivepost"),
         data_dir: root.join("data"),
     };
-    // `Conf::default()` + field writes: `render` is line-ordered by key and `parse` keeps what it sees
-    // last, so a `..Default::default()` literal can silently leave `LLM_SERVER` empty — and an empty
-    // address means the call dials the compiled-in :8731 instead of the fake.
+    // Field writes on `Conf::default()`: `parse` keeps what it sees last, so a literal could leave `LLM_SERVER` empty.
     let mut conf = naivepost::settings::Conf::default();
     conf.server = fake_url.to_string();
     conf.model = "f42-wire-model".to_string();
@@ -273,8 +238,8 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         (0.0, 10.0, 1.0, SHORT_LINE, "calm"),
         (10.0, 20.0, 0.0, "", ""),
     ]);
-    let llm = FakeLlm::start(vec![answer]);
-    let _root = point_the_settings_at(&llm.url);
+    let llm = crate::common::Fake::start(vec![answer]);
+    let _root = point_the_settings_at(&llm.url());
     let session = _root.join("session.naivepost");
     std::fs::create_dir_all(&session).expect("session folder");
     let tree = naivepost::layout::Tree::new(&session).expect("a .naivepost folder is a project");
@@ -322,9 +287,8 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         round.requests, 2,
         "the content answer is followed by the finish nudge round"
     );
-    // What arrived on the wire, from the server's side. The fake hands back the request body; the path
-    // and verb are asserted through what the body itself is: a chat-completion body, not a probe.
-    let seen = llm.next_body();
+    // What arrived, from the server's side: a chat-completion body, not a probe.
+    let seen = llm.next_seen().body;
     assert!(
         seen.contains("messages"),
         "the chat body went out: {:.200}",
@@ -334,7 +298,6 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
         seen.contains("f42-wire-model"),
         "the model from the Settings file rode with the request"
     );
-    // And the answer that came back over that socket is the entries document, parsing to both clips.
     let parsed = naivepost::narrate_reply::entries_of(&round.answer)
         .expect("the answer off the socket reads as narration entries");
     assert_eq!(
@@ -349,83 +312,6 @@ fn f4_2_the_writer_really_dials_the_configured_address() {
     );
 }
 
-/// A fake LLM on a free loopback port: answers each ask with the next scripted reply, and keeps answering
-/// with the last one once they run out (so a retry sees the same answer, not a reset). Same shape as
-/// `tests/suite/narrate_live_harness.rs`, which pins cwd and allows one scenario per binary — this binary needs
-/// its own copy because that harness is included by path elsewhere.
-struct FakeLlm {
-    url: String,
-    received: std::sync::mpsc::Receiver<String>,
-}
-
-impl FakeLlm {
-    fn start(replies: Vec<String>) -> FakeLlm {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-        let port = listener.local_addr().expect("an address").port();
-        let (sender, received) = std::sync::mpsc::channel();
-        let script = std::sync::Arc::new(std::sync::Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    let mut stream = stream;
-                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-                    let mut request_line = String::new();
-                    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let mut length = 0usize;
-                    loop {
-                        let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                            break;
-                        }
-                        let lower = header.to_ascii_lowercase();
-                        if let Some(value) = lower.strip_prefix("content-length:") {
-                            length = value.trim().parse().unwrap_or(0);
-                        }
-                        if header.trim().is_empty() {
-                            break;
-                        }
-                    }
-                    let mut body = vec![0u8; length];
-                    let _ = reader.read_exact(&mut body);
-                    let _ = sender.send(String::from_utf8_lossy(&body).to_string());
-                    let reply = script
-                        .lock()
-                        .map(|mut list| match list.len() {
-                            0 => String::new(),
-                            1 => list[0].clone(),
-                            _ => list.remove(0),
-                        })
-                        .unwrap_or_default();
-                    let framed = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
-                        reply.len()
-                    );
-                    let _ = stream.write_all(framed.as_bytes());
-                    let _ = stream.flush();
-                });
-            }
-        });
-        FakeLlm {
-            url: format!("http://127.0.0.1:{port}"),
-            received,
-        }
-    }
-
-    /// The next request body, waiting long enough for a real dial.
-    fn next_body(&self) -> String {
-        self.received
-            .recv_timeout(std::time::Duration::from_secs(25))
-            .expect("the narration ask reached the fake server")
-    }
-}
-
-/// Wrap an entries document in the chat envelope a real server answers with.
 fn entries_answer(entries: &[(f64, f64, f64, &str, &str)]) -> String {
     let list: Vec<serde_json::Value> = entries
         .iter()

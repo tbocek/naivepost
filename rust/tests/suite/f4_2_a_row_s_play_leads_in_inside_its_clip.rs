@@ -1,6 +1,5 @@
 //! §07 §1: a row's ▶ leads its line in from three seconds ahead, never from before its own clip starts nor over an
-//! earlier line of the clip. First rewrite: the floor was 0, so a line a second into its clip was led in from the
-//! clip before.
+//! earlier line of the clip.
 
 use naivepost::narrate_screen::{audition, audition_floor, Audition};
 use naivepost::narration::Entry;

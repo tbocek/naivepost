@@ -1,8 +1,6 @@
-// F3.1 S4 (2026-11-20, the person: "why zoom so slow? … do all 3"): the zoom form's Curve is a choice, Ease in-out
-// first and the answer a new zoom gets; picking Linear lands at once, and another answer of the form keeps the curve
-// it holds (it used to read "Linear" whatever the record had, so any answer flattened an eased zoom).
-//
-// One application, one `connect_activate`, exactly one `Application::run` (`_files` runs this file on its own).
+// F3.1 S4: the zoom form's Curve is a choice, Ease in-out first and the answer a new zoom gets; picking Linear lands
+// at once, and another answer of the form keeps the curve it holds.
+// One application, one `Application::run`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -87,7 +85,6 @@ fn round(app: &adw::Application) {
     choice.set_selected(0);
     settle();
     assert_eq!(the_zoom().ease, fx_zoom::EASE_IN_OUT);
-    // Another answer of the form keeps the curve it holds.
     naivepost::ui::cut_zoom_hand::zoom_entry("zoom-field-length")
         .expect("the length field")
         .set_text("4");

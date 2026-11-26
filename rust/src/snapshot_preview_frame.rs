@@ -1,5 +1,4 @@
-//! The `06-preview` screen's second image: the preview FRAMED, painted on its own at a legible size the way
-//! `snapshot_lane` paints the lane on its own.
+//! The `06-preview` screen's second image: the preview framed, painted on its own at a legible size.
 
 use std::path::Path;
 
@@ -8,20 +7,15 @@ use gtk4 as gtk;
 use crate::cut::Cut;
 use crate::ui::cut_preview_frame::{self, Held};
 
-/// The frame's shape in the spec's own picture (`spec/img/06-preview.png` is a 16:9 frame): not a tuning value,
-/// just the box the two images are compared at.
 const FRAME_W: f64 = 960.0;
 const FRAME_H: f64 = 540.0;
 
-/// Is this screen's SUBJECT the framed preview? §06-effects#2's second picture (`spec/img/06-preview.png`) is the
-/// frame during the zoom and the caption -- record, dimmed surround, stroked camera rect, fitted caption, a stop's
-/// still -- not the page with a blue plate in it, so the frame takes `<name>.png` and the page goes beside it.
+/// The frame is the subject (§06-effects §2): it takes `<name>.png`, the page goes beside it.
 pub fn is_frame_subject(screen: &str) -> bool {
     screen == "06-preview"
 }
 
-/// Paint the paused preview of `cut` at second `t` into `out`, with `frame` as the picture behind it. Returns the
-/// log sentence naming what was drawn, so a wrong staging shows up in the run's output rather than as a blank PNG.
+/// Returns the log sentence naming what was drawn, so a wrong staging shows in the output, not as a blank PNG.
 pub fn write_png(
     cut: &Cut,
     t: f64,
@@ -56,8 +50,7 @@ pub fn write_png(
         drawn.push_str(&format!(" | plate: {plate_said}"));
     }
     let (file_w, file_h) = crate::snapshot_face::png_size(out);
-    // The staged frame's pixels decide the fitted box, exactly as they do inside `draw_into`: same path, same
-    // door, so the rect printed here is the rect that was painted.
+    // The staged frame's pixels decide the fitted box as in `draw_into`, so the printed rect is the painted one.
     let source = frame
         .and_then(|path| gtk::gdk_pixbuf::Pixbuf::from_file(path).ok())
         .map(|pixbuf| (pixbuf.width() as f64, pixbuf.height() as f64))
@@ -91,8 +84,7 @@ fn plate_on_rect(
     rect: (f64, f64, f64, f64),
     room_px: f64,
 ) -> Option<String> {
-    // same door the live panel's refresh uses (`fx_lane::plate_debt_at` + `fx_lane::plate_for`), and its room is
-    // measured through `fx_lane::room_px` exactly as the page measures its own plate's.
+    // Through the live panel's own doors (`fx_lane::plate_debt_at`, `plate_for`, `room_px`).
     let text = crate::fx_lane::plate_for(
         crate::fx_lane::plate_debt_at(&cut.fx, t),
         crate::fx_lane::room_px(room_px, 0.0),
@@ -106,7 +98,6 @@ fn plate_on_rect(
         (rect.0 + rect.2 / 2.0 - box_w / 2.0).clamp(rect.0, (rect.0 + rect.2 - box_w).max(rect.0));
     let y =
         (rect.1 + rect.3 / 2.0 - box_h / 2.0).clamp(rect.1, (rect.1 + rect.3 - box_h).max(rect.1));
-    // Dark plate, white words: it sits over the picture, and this reads on either ground.
     cr.set_source_rgba(0.0, 0.0, 0.0, 0.78);
     cr.rectangle(x, y, box_w, box_h);
     let _ = cr.fill();
@@ -119,15 +110,12 @@ fn plate_on_rect(
     Some(text)
 }
 
-/// The plate's own type size and padding in the 960x540 frame: big enough to read at the size the two images are
-/// compared at, small enough that one line fits inside a zoomed camera rect.
+/// Readable at the compared size, small enough that one line fits a zoomed camera rect.
 const PLATE_FONT_PX: f64 = 22.0;
 const PLATE_PAD_X: f64 = 10.0;
 const PLATE_PAD_Y: f64 = 6.0;
 
-/// The same paint with a second out-param for the plate's words, so `write_png` can print them.
-#[allow(clippy::too_many_arguments)] // five inputs plus two out-params and the plate's room: the plate's room cannot
-                                     // be derived here (only the caller knows what plate it is painting), and a struct for it would be one field.
+#[allow(clippy::too_many_arguments)] // the plate's room is the caller's; a struct for it would be one field
 fn draw_into(
     cr: &cairo::Context,
     cut: &Cut,
@@ -138,8 +126,7 @@ fn draw_into(
     plate_said: &mut String,
     plate_room_px: f64,
 ) {
-    // The recorded picture first, contain-fitted exactly as the panel's `GtkPicture` fits it: every fraction the
-    // camera and the caption carry is measured against THAT box, so the fit has to be computed before the ink.
+    // Contain-fitted as the panel's `GtkPicture` fits it: every fraction is measured against that box.
     let picture = frame.and_then(|path| gtk::gdk_pixbuf::Pixbuf::from_file(path).ok());
     let source = picture
         .as_ref()
@@ -147,13 +134,10 @@ fn draw_into(
         .unwrap_or((FRAME_W, FRAME_H));
     let fit = cut_preview_frame::fit_size(source.0, source.1, FRAME_W, FRAME_H);
     let (ox, oy) = ((FRAME_W - fit.0) / 2.0, (FRAME_H - fit.1) / 2.0);
-    // Letterbox black first: the panel's own plate is dark, and painting the ground keeps "dimmed" and "outside
-    // the picture" from being the same colour and hiding where the frame ends.
+    // Letterbox black first, so "dimmed" and "outside the picture" are not the same colour.
     cr.set_source_rgb(0.0, 0.0, 0.0);
     let _ = cr.paint();
     if let Some(pixbuf) = picture.as_ref() {
-        // The file, through the preview's own raster door (path in, cairo surface out) — the same conversion the
-        // svg overlay uses, so a staged jpg and a staged png land as the same pixels.
         let raster = frame.and_then(cut_preview_frame::raster_surface_for_test);
         let _ = cr.save();
         cr.translate(ox, oy);
@@ -165,8 +149,7 @@ fn draw_into(
             let _ = cr.set_source_surface(&surface, 0.0, 0.0);
             let _ = cr.paint();
         } else {
-            // No surface (a path gdk-pixbuf could not hand back): the pixbuf's bytes go through here instead, and
-            // the picture still shows rather than leaving the shot a black plate.
+            // No surface: the pixbuf's bytes go through here, so the shot is not a black plate.
             cr.scale(
                 fit.0 / pixbuf.width() as f64,
                 fit.1 / pixbuf.height() as f64,
@@ -178,8 +161,6 @@ fn draw_into(
         }
         let _ = cr.restore();
     }
-    // Every mark is painted in the fitted box's px, which is what `fit` means to the painter — so the whole frame
-    // is translated once and the two halves can be handed the plain `describe`/`observe` pair they already take.
     let _ = cr.save();
     cr.translate(ox, oy);
     let held = Held {
@@ -195,8 +176,7 @@ fn draw_into(
         cut_preview_frame::paint_playing(cr, &frame_state, &seen);
     } else {
         cut_preview_frame::paint_paused(cr, &frame_state, &seen);
-        // …and the plate that goes WITH the stroked rect (§2: "rect stroked white with a plate"), which only the
-        // live panel's label can supply — see [`plate_on_rect`].
+        // The plate that goes with the stroked rect (§2), which only the live panel's label supplies.
         let rect = cut_preview_frame::camera_rect_px(&seen.camera, fit);
         *plate_said = plate_on_rect(cr, cut, t, rect, plate_room_px)
             .unwrap_or_else(|| "none (no debt worth a line here)".to_string());
@@ -213,9 +193,6 @@ fn draw_into(
     );
 }
 
-/// A pixbuf's pixels as a cairo surface. `cut_preview_frame::raster_surface_for_test` is the same door and takes a
-/// PATH; this is the fallback for a frame whose file path gdk-pixbuf did not keep (a staged PNG always keeps one,
-/// so in practice this is the second door, not the first).
 fn raster_of(pixbuf: &gtk::gdk_pixbuf::Pixbuf) -> Option<cairo::ImageSurface> {
     let (w, h) = (pixbuf.width(), pixbuf.height());
     if w <= 0 || h <= 0 {

@@ -1,28 +1,19 @@
-//! §05-cut#1-screen "Pictures": the film strip's pictures cut ON THE FLY from the recording itself, at the second
-//! each cell stands on, and kept in the temp folder (`<temp>/naivepost-thumbs/`) so a second visit costs nothing.
-//! Prepare's frames are what the model reads; at the band's zoom they were either too sparse (one a second, or one
-//! a scene) or missing on a recording Prepare had not reached. A cell whose picture is not cut yet shows Prepare's
-//! frame for that second when there is one, else the slate, and the band repaints as pictures land.
-//!
-//! The seconds asked for sit on a grid that follows the zoom: [`FINEST_STEP_S`] doubled until one step covers a
-//! cell, so a zoom in by two reuses every second picture already cut and a scroll asks only for the new edge.
-//! Work goes newest-ask first (a fast scroll's stale asks are what is left waiting, and past [`QUEUE_MAX`] they are
-//! dropped and asked again if their cell comes back), cut by [`WORKERS`] ffmpeg processes at a time.
+//! §05-cut#1-screen "Pictures": the film strip's pictures cut on the fly from the recording and kept in
+//! `<temp>/naivepost-thumbs/`. Seconds sit on a grid that follows the zoom, so zooming reuses pictures already cut;
+//! work goes newest-ask first. Until a picture lands, a cell shows Prepare's frame or the slate.
 
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 
-/// The pictures are cut this tall: crisp up to the band's tallest row, about 8 kB each as JPEG.
+/// Crisp up to the band's tallest row, about 8 kB each as JPEG.
 pub const PICTURE_HEIGHT_PX: u32 = 180;
-/// The finest grid the band asks on, the same 250 ms Prepare's frames sit on (§F1.6).
+/// The same 250 ms Prepare's frames sit on (§F1.6).
 pub const FINEST_STEP_S: f64 = 0.25;
-/// ffmpeg processes cutting at once.
 const WORKERS: usize = 3;
-/// Asks kept waiting; older ones are dropped (and asked again when their cell is drawn again).
+/// Older asks are dropped (and asked again when their cell is drawn again).
 const QUEUE_MAX: usize = 96;
 
-/// One picture to cut: the recording, the second in it, and where the picture goes.
 #[derive(Clone)]
 pub(crate) struct Job {
     file: PathBuf,
@@ -30,15 +21,13 @@ pub(crate) struct Job {
     out: PathBuf,
 }
 
-/// The shared queue the workers take from: newest at the end.
+/// Newest at the end.
 pub(crate) type Queue = Arc<(Mutex<Vec<Job>>, Condvar)>;
 
-/// Where the pictures are kept: the temp folder's `naivepost-thumbs/`, one folder per recording file.
 pub fn cache_root() -> PathBuf {
     std::env::temp_dir().join("naivepost-thumbs")
 }
 
-/// The grid step for a cell `cell_seconds` wide: [`FINEST_STEP_S`] doubled until one step covers the cell.
 pub fn step_for(cell_seconds: f64) -> f64 {
     let mut step = FINEST_STEP_S;
     while step < cell_seconds && step < 3600.0 {
@@ -47,13 +36,11 @@ pub fn step_for(cell_seconds: f64) -> f64 {
     step
 }
 
-/// The second a cell asks for: its own, snapped to the step's grid.
 pub fn snapped(second: f64, step: f64) -> f64 {
     ((second.max(0.0) / step).round() * step).max(0.0)
 }
 
-/// The picture of `file` at `second` (already snapped), if it is cut; otherwise asks for it once and answers
-/// `None`, and the band repaints when it lands. A live draw's door: it never blocks.
+/// Never blocks: otherwise asks for it once and answers `None`, and the band repaints when it lands.
 pub fn picture_at(file: &Path, second: f64) -> Option<PathBuf> {
     let folder = folder_of(file)?;
     let out = folder.join(format!("{}.jpg", (second * 1000.0).round() as u64));
@@ -82,7 +69,6 @@ pub fn picture_at(file: &Path, second: f64) -> Option<PathBuf> {
     None
 }
 
-/// How many pictures are cut and known, and how many are still asked for: what a test waits on.
 pub fn counts_for_test() -> (usize, usize) {
     (
         CUT_PAGE.with(|CutPage { present, .. }| present.borrow().len()),
@@ -95,7 +81,7 @@ pub fn counts_for_test() -> (usize, usize) {
     )
 }
 
-/// The recording's cache folder: named by its path, size and mtime, so an edited or replaced file gets new pictures.
+/// Named by path, size and mtime, so an edited or replaced file gets new pictures.
 fn folder_of(file: &Path) -> Option<PathBuf> {
     if let Some(known) =
         CUT_PAGE.with(|CutPage { folders, .. }| folders.borrow().get(file).cloned())
@@ -123,7 +109,6 @@ fn folder_of(file: &Path) -> Option<PathBuf> {
     found
 }
 
-/// Queue one picture, starting the workers and the loop that collects their answers on the first ask.
 fn ask(job: Job) {
     let queue = CUT_PAGE.with(|CutPage { queue: slot, .. }| {
         slot.borrow_mut()
@@ -149,7 +134,6 @@ fn ask(job: Job) {
     let mut jobs = jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     jobs.push(job);
     if jobs.len() > QUEUE_MAX {
-        // The oldest asks are the cells a scroll has left: drop them, and let a redraw ask again.
         let surplus = jobs.len() - QUEUE_MAX;
         let dropped: Vec<Job> = jobs.drain(..surplus).collect();
         CUT_PAGE.with(
@@ -167,7 +151,6 @@ fn ask(job: Job) {
     wake.notify_one();
 }
 
-/// One worker: take the newest ask, cut it, say how it went.
 fn work(queue: &Queue, tell: &mpsc::Sender<(PathBuf, bool)>) {
     let (jobs, wake) = &**queue;
     loop {
@@ -189,8 +172,8 @@ fn work(queue: &Queue, tell: &mpsc::Sender<(PathBuf, bool)>) {
     }
 }
 
-/// ffmpeg seeks to the second (before `-i`: a keyframe jump, then decoded up to the second) and writes one picture,
-/// first under a temporary name and then renamed, so a draw never reads half a file.
+/// Seeks before `-i` (keyframe jump, then decoded up to the second) and writes under a temporary name, then renames,
+/// so a draw never reads half a file.
 fn cut_picture(job: &Job) -> bool {
     let Some(folder) = job.out.parent() else {
         return false;
@@ -222,7 +205,7 @@ fn cut_picture(job: &Job) -> bool {
     landed
 }
 
-/// On the GTK thread: take the workers' answers, note them, and repaint the band once per landed batch.
+/// On the GTK thread: one band repaint per landed batch.
 fn collect(told: mpsc::Receiver<(PathBuf, bool)>) {
     glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
         let mut landed = false;

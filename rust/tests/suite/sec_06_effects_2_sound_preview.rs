@@ -1,12 +1,5 @@
-// §06-effects#2-the-lane-and-the-preview — the sound answer a SPEED carries, read by the PREVIEW MIXER.
-//
-// `fx_lane::mute_silences_the_preview` and its twin `previewable_sound` are the rules; what §2 asks for is that
-// the preview OBEYS them: "the two 1× sound answers cannot be previewed; mute mutes the preview"
-// (inventory/effects.md §A.3), and §9's row `Speed, sound mute; Stop … MUST: silence the whole bed, as the
-// preview does`. A rule nothing calls is a description of the program, so every test here goes through the door
-// the tick goes through — `cut_hear::mix_at`, whose `gain` is the number handed to every pipeline — plus the two
-// other doors that ask the same question while paused (`fx_volume::heard_while_paused`) and while playing
-// (`cut_play_leg::route`). Plain data throughout: no widget, no display, no socket.
+// §06-effects §2: the preview obeys a speed's sound answer ("the two 1× sound answers cannot be previewed; mute
+// mutes the preview", inventory/effects.md §A.3), through `cut_hear::mix_at` and the paused and playing doors.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -38,25 +31,21 @@ fn footage() -> Vec<Seg> {
     }]
 }
 
-/// §06-effects#2 + inventory/effects.md §A.3 (`The earliest covering effect's answer wins`): two speeds over one
-/// second are decided by the first listed, for silence exactly as for the rate.
+/// §A.3 "The earliest covering effect's answer wins": of two speeds over one second the first listed decides.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_the_first_covering_speed_answers_for_silence() {
     let earlier = speed(9.0, 8.0, 2.0, "");
     let later = speed(11.0, 2.0, 2.0, "mute");
-    // Listed first, starting earlier: `""` wins at 12 s, so the `mute` underneath it is not heard.
     let both = [earlier.clone(), later.clone()];
     assert!(
         !cut_hear::mix_at(&footage(), &both, 12.0, 1.0).bed_silenced,
         "the earliest covering answer is the empty one, so the bed stays audible"
     );
-    // Same two effects, opposite order: the walk takes the FIRST COVERING one, and at 12 s both cover it.
     let swapped = [later.clone(), earlier.clone()];
     assert!(
         cut_hear::mix_at(&footage(), &swapped, 12.0, 1.0).bed_silenced,
         "listed first, the silent answer is the one that decides"
     );
-    // Where only the later one reaches, it decides whatever the order.
     for order in [&both, &swapped] {
         assert!(
             cut_hear::mix_at(&footage(), order, 12.5, 1.0).bed_silenced
@@ -64,8 +53,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_first_covering_speed_answers
             "the mix and the rule agree at 12.5 s whatever the order"
         );
     }
-    // A stop needs no special case: §1 migrated a legacy silence to `snd: "mute"`, so a silent stop arrives here
-    // already carrying the answer this walk reads.
+    // A stop needs no special case: §1 migrated a legacy silence to `snd: "mute"`.
     let stop = speed(10.0, 2.0, 0.0, "mute");
     assert!(fx_record::is_stop(&stop), "rate 0 is a stop");
     assert!(
@@ -79,12 +67,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_first_covering_speed_answers
     );
 }
 
-/// §06-effects#2 (`Only "1× to the scene's end" draws the dashed debt tail`), read off the real lane bar: the
-/// scene-end record's bar wears the dashed tail and its effect-end neighbour does not, and the two differ ONLY in
-/// the sound answer — which is the pair §2 says cannot be previewed. `sec_06_effects_2_lane_preview_wired.rs`
-/// pins the same answer from the wired file's own single activation; this file's checks are the silent-speed
-/// ones, so the tail pair is repeated here through the same doors (`set_line_position` + `refresh_effects_lane`)
-/// rather than being left to a binary that may have stopped for an unrelated reason.
+/// §2's dashed debt tail on the real lane bar: the scene-end record wears it, its effect-end neighbour does not.
 fn the_scene_end_sound_wears_the_tail_and_its_neighbour_does_not(app: &adw::Application) {
     let scene_snd = speed(10.0, 5.0, 1.0, "scene");
     let own_snd = speed(20.0, 5.0, 1.0, "own");
@@ -117,8 +100,6 @@ fn the_scene_end_sound_wears_the_tail_and_its_neighbour_does_not(app: &adw::Appl
     RAN_TAIL.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// §06-effects#2's dashed debt tail on the real lane bar: the `scene` record's bar wears it, the `own` neighbour
-/// beside it does not. Asserted through `run_once`, like every other check in this binary.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_only_the_scene_end_sound_wears_the_tail() {
     run_once();
@@ -129,8 +110,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_only_the_scene_end_sound_wears_t
     );
 }
 
-/// §06-effects#2 (`mute mutes the preview`) + §A.6 (`Preview gain applies even paused`): the PAUSED door asks the
-/// same question, so parking the red line inside a silent stretch gives silence without a moving frame.
+/// §2 "mute mutes the preview" + §A.6 "Preview gain applies even paused": the paused door answers silence too.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_a_parked_line_in_a_silent_stretch_is_silent() {
     let muted = speed(10.0, 4.0, 2.0, "mute");
@@ -143,7 +123,6 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_a_parked_line_in_a_silent_stretc
         fx_volume::heard_while_paused(std::slice::from_ref(&muted), 9.0) > 0.0,
         "paused outside it"
     );
-    // Still volume's own rule where no speed asks for silence: the two doors cannot grow separate answers.
     let loud = Fx {
         kind: "volume".into(),
         t: 12.0,
@@ -156,7 +135,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_a_parked_line_in_a_silent_stretc
         cut_hear::gain_under(std::slice::from_ref(&loud), 14.0),
         "a raised passage is still heard raised"
     );
-    // …and a silent speed outranks it over the seconds they share: the bed is the bed.
+    // A silent speed outranks the volume over the seconds they share: the bed is the bed.
     assert_eq!(
         fx_volume::heard_while_paused(&[loud0(), muted], 13.0),
         0.0,
@@ -164,7 +143,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_a_parked_line_in_a_silent_stretc
     );
 }
 
-/// A volume effect raised to ×2 over 12..16 — for the last check above, kept out of its assertions.
+/// A volume effect raised to ×2 over 12..16.
 fn loud0() -> Fx {
     Fx {
         kind: "volume".into(),
@@ -175,20 +154,13 @@ fn loud0() -> Fx {
     }
 }
 
-// --- the two 1× sound answers: said about while they are being heard --------------------------------------------
-
-/// Set by the wired check when it reaches its last line, and read by both entry tests. Shared across threads on
-/// purpose: GTK runs `connect_activate` on a thread of its own (observed `ThreadId(5)` against the test's
-/// `ThreadId(3)`), so a flag set inside the activation is invisible to the entry test unless it is shared.
+/// Set by the wired check at its last line; shared across threads, since GTK runs `connect_activate` on its own.
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The same for the tail check, which is the second step of the one activation.
 static RAN_TAIL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// …and for the two checks that place a speed by CLICKING the toolbar and the form's own buttons.
 static RAN_SCENE_CLICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_MUTE_CLICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Why the activation stopped, if it did — a panic inside GTK's activate is non-unwinding, so without this an
-/// entry test reports only "never ran". Same shape as `sec_06_effects_2_lane_preview_wired.rs`.
+/// Why the activation stopped, if it did: a panic inside GTK's activate does not unwind.
 static STOP_REASON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
     std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
 
@@ -197,9 +169,7 @@ fn render_only_sentence() -> &'static str {
     naivepost::effect_overlap::says_render_only("scene").expect("`scene` earns the sentence")
 }
 
-/// What `apply_mix`'s own door hands the log for a sound answer — `preview_sound::report_sound_clock_change`
-/// called through the same seam the tick calls it, so a check reads what that door CHOSE to say. The wording is
-/// its own to pick (and `says_render_only`'s to hold); this only catches it.
+/// What `apply_mix`'s door hands the log for a sound answer, through the seam the tick calls it by.
 fn notice_for(snd: &str) -> Option<String> {
     let said = std::cell::RefCell::new(Vec::<String>::new());
     ui::preview_sound::report_sound_clock_change(
@@ -211,19 +181,15 @@ fn notice_for(snd: &str) -> Option<String> {
     said.into_inner().into_iter().next()
 }
 
-/// §06-effects#2 (`the two 1× sound answers cannot be previewed`; §9's `it SHOULD say "sound at 1× in the render
-/// only"`), through the door the tick goes through: a speed whose sound needs its own clock is said about from
-/// `ui::apply_mix`, ONCE on entry — not once per 100 ms, and not only when the speed form placed it.
+/// §2 / §9 ("sound at 1× in the render only"): a two-clock speed is said about from `ui::apply_mix` once on entry.
 fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     let window = common::cut_page(app, &Cut::default());
     let scene_speed = speed(10.0, 4.0, 2.0, "scene");
-    // The mix itself carries the question, which is what lets any door ask it.
     let asked = cut_hear::mix_at(&footage(), std::slice::from_ref(&scene_speed), 11.0, 1.0);
     assert!(
         asked.sound_needs_two_clocks,
         "a `scene` speed needs a clock the preview does not have"
     );
-    // §9's sentence, in §9's words, and only for the two answers that need a second clock.
     println!("PREVIEW NOTICE: {}", render_only_sentence());
     assert_eq!(notice_for("scene").as_deref(), Some(render_only_sentence()));
     assert_eq!(
@@ -233,9 +199,7 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     for snd in ["", "pitch", "mute"] {
         assert_eq!(notice_for(snd), None, "`{snd}` owes no sentence");
     }
-    // Before it (9 s): nothing owed. Then three ticks INSIDE it: one sentence for the entry, not three — which
-    // is what the state the door keeps on the player is FOR, exactly as `report_mute_change`'s twin avoids
-    // printing one mute eight times per second.
+    // Before it (9 s) nothing is owed; three ticks inside it say one sentence, not three.
     ui::apply_mix(&footage(), &[], 9.0);
     assert!(
         !ui::preview_sound::sound_clock_noticed(),
@@ -263,8 +227,7 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
         ui::preview_sound::sound_clock_noticed(),
         "re-entering says it again"
     );
-    // And the answers the preview CAN copy leave that state alone: promising something it is already doing would
-    // be worse than silence.
+    // The answers the preview can copy leave that state alone.
     for snd in ["", "pitch", "mute"] {
         let effect = speed(10.0, 4.0, 2.0, snd);
         let mix = ui::apply_mix(&footage(), std::slice::from_ref(&effect), 11.0);
@@ -282,8 +245,7 @@ fn a_two_clock_speed_says_so_in_the_preview(app: &adw::Application) {
     RAN.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Mark a stretch on the selection ground — the same seam a drag leaves behind — so the Speed form has seconds
-/// to work on. Same call `tests/suite/speed_form_widgets.rs` makes for its own S1.
+/// Mark a stretch on the selection ground, as a drag leaves it, so the Speed form has seconds to work on.
 fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     let band = ui::draw_selection(
         window,
@@ -296,8 +258,7 @@ fn mark_band(window: &adw::ApplicationWindow, from: f64, to: f64) {
     settle();
 }
 
-/// Choose a dropdown row the way the toolkit delivers a popover pick: `set_selected` emits `notify::selected`,
-/// the signal a click inside the popover raises. Copied from `speed_form_widgets.rs`, which defines it locally.
+/// Choose a dropdown row the way a popover pick arrives: `set_selected` emits `notify::selected`.
 fn choose(window: &adw::ApplicationWindow, name: &str, index: usize) {
     common::widget(window, name)
         .downcast::<gtk::DropDown>()
@@ -306,10 +267,8 @@ fn choose(window: &adw::ApplicationWindow, name: &str, index: usize) {
     settle();
 }
 
-/// Open the Speed form over `from..to` by CLICKING the toolbar's ✚ Effect row and its Speed entry, pick the sound
-/// answer at `sound_row` (`cut_speed::SOUND_CHOICES`: 0 with-the-picture, 1 pitched, 2 own, 3 scene, 4 Silent),
-/// set the length, and land the form's answer (F3.8 S5: no Apply — the door the typing pause fires). Nothing here
-/// calls a rule directly.
+/// Open the Speed form over `from..to` by clicking ✚ Effect → Speed, pick `sound_row` (`cut_speed::SOUND_CHOICES`),
+/// set the length, and land the form's answer (F3.8 S5).
 fn place_speed_by_click(
     app: &adw::Application,
     from: f64,
@@ -347,11 +306,9 @@ fn only_speed(cut: &Cut) -> &naivepost::cut::Fx {
     speeds[0]
 }
 
-/// §06-effects#2 (`the two 1× sound answers cannot be previewed`), reached the way a person reaches it: ✚ Effect
-/// ▾ → Speed on the toolbar, the sound row chosen in the form, the answer landed — and then the preview's OWN mix
-/// door asked what it can do with what that click wrote.
+/// §2 "the two 1× sound answers cannot be previewed", reached by clicking ✚ Effect ▾ → Speed, then the mix door.
 fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application) {
-    // A 4 s band at 30..34, "1× to the scene's end" (row 3), length 4.
+    // A 4 s band at 30..34, "1× to the scene's end" (row 3).
     let window = place_speed_by_click(app, 30.0, 34.0, 3, "4");
     let cut = ui::window_preview::newest_review_cut();
     let placed = only_speed(&cut);
@@ -360,7 +317,6 @@ fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application)
         "the row the click chose stored the scene-end answer"
     );
     let inside = placed.t + placed.dur / 2.0;
-    // The tick's own door, at a second inside what the click placed.
     let mix = ui::apply_mix(&cut.segs, &cut.fx, inside);
     assert!(
         mix.sound_needs_two_clocks,
@@ -371,7 +327,6 @@ fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application)
         "entering the stretch said §9's sentence once: {}",
         render_only_sentence()
     );
-    // Another tick INSIDE the same stretch says nothing again — the notice is per entry, not per 100 ms.
     for _ in 0..3 {
         ui::apply_mix(&cut.segs, &cut.fx, inside);
     }
@@ -395,9 +350,7 @@ fn placed_scene_sound_speed_is_said_about_in_the_preview(app: &adw::Application)
     settle();
 }
 
-/// §06-effects#2 (`mute mutes the preview`) + §9's `silence the whole bed`, again through the click path: the
-/// Silent row lands `snd: "mute"`, and both preview doors answer silence for the whole bed — the playing mix and
-/// a parked line alike (§A.6 "Preview gain applies even paused").
+/// §2 "mute mutes the preview" + §9 "silence the whole bed" through the click path: playing and paused alike.
 fn placed_silent_speed_silences_the_preview_bed(app: &adw::Application) {
     let window = place_speed_by_click(app, 30.0, 34.0, 4, "4");
     let cut = ui::window_preview::newest_review_cut();
@@ -431,7 +384,6 @@ fn placed_silent_speed_silences_the_preview_bed(app: &adw::Application) {
     settle();
 }
 
-/// The item's name, carried by the check above: the click path proves the wire, the logic tests prove the rule.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s5_a_placed_scene_sound_speed_is_said_about_in_the_preview(
 ) {
@@ -453,8 +405,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s5_a_silent_speed_silences_the_prev
     );
 }
 
-/// One application, one activation, one run — the shape every wired file here uses, because `g_application_run`
-/// refuses a second claimant. Each entry test below asserts on what that single activation managed to do.
+/// One activation per binary (`g_application_run` refuses a second claimant); each entry test asserts on it.
 fn run_once() {
     let root = std::env::temp_dir().join(format!("np-sec06-sound-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
@@ -466,8 +417,7 @@ fn run_once() {
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(move |app| {
-            // A panic raised inside GTK's `connect_activate` is non-unwinding — an abort with nothing readable
-            // printed — so it is caught here and named, and the entry test reports WHICH check died.
+            // A panic inside `connect_activate` does not unwind, so it is caught and named here.
             if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 a_two_clock_speed_says_so_in_the_preview(app)
             })) {
@@ -479,8 +429,6 @@ fn run_once() {
                 let reason = format_check_panic(&e);
                 STOP_REASON.lock().unwrap().get_or_insert(reason);
             }
-            // Each clicked check gets its own catch: a panic inside GTK's activate is non-unwinding, so an
-            // uncaught one would abort the process and leave every entry test reporting "never ran".
             for (check, done) in [
                 (
                     &placed_scene_sound_speed_is_said_about_in_the_preview
@@ -507,9 +455,7 @@ fn run_once() {
     });
 }
 
-/// The payload `catch_unwind` handed back, as one line. A failed assert's own message is printed by the panic
-/// hook and swallowed when libtest captures this binary's stdout, so it is written to a file here too: a check
-/// that dies says WHICH assertion killed it instead of "a panic with no message".
+/// The `catch_unwind` payload as one line, also written to a file: libtest swallows the panic hook's message.
 fn format_check_panic(payload: &(dyn std::any::Any + Send)) -> String {
     let text = payload
         .downcast_ref::<String>()
@@ -548,13 +494,11 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_answers_the_preview_can_copy
     );
 }
 
-/// The reason the activation stopped, if it stopped early.
 fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
 
-/// §06-effects#2: the PLAYING leg routes the same silence, because the tick hands its gain straight to the
-/// player — a mute that only the paused door honoured would un-mute the moment ▶ was pressed.
+/// §2: the playing leg routes the same silence; a mute only the paused door honoured would un-mute on ▶.
 #[test]
 fn sec_06_effects_2_the_lane_and_the_preview_s8_the_playing_leg_routes_the_same_silence() {
     let cut = naivepost::cut::Cut {
@@ -571,8 +515,7 @@ fn sec_06_effects_2_the_lane_and_the_preview_s8_the_playing_leg_routes_the_same_
         cut_play_leg::route(&cut, 9.0, 1.0).gain > 0.0,
         "and everything else runs at the slider"
     );
-    // The rate still travels: silence is a gain question, never a rate one. What is routed is the speed's own
-    // flat rate (`cut_speed_play::flat_rate_at`), the rate the render plays these seconds at.
+    // Silence is a gain question, never a rate one: the speed's flat rate still travels.
     assert_eq!(
         cut_play_leg::route(&cut, 11.0, 1.0).rate,
         1.5,

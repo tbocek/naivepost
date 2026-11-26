@@ -1,7 +1,5 @@
-// F2.14 §S2b's failure half: the model mode's ▶ dialled a server that is not there.
-//
-// The rules module answers with a sentence; this proves the press path shows it and touches nothing:
-// no cut written, no run left open, and a status line that claims no cut.
+// F2.14 §S2b's failure half: the model mode's ▶ dials a server that is not there: the sentence shows, no cut is
+// written and no run is left open.
 
 use adw::prelude::*;
 use naivepost::project::Origin;
@@ -15,13 +13,11 @@ use press_fixture::{one_scene_cut, point_llm_at, Fixture};
 use crate::common;
 use common::{settle, status_text};
 
-use crate::suite::captions_wire_harness as harness;
-
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn round(app: &adw::Application) {
     // A port nothing listens on: what a server that is down looks like to `ureq`.
-    let dead = harness::FakeLlm::dead_port();
+    let dead = crate::common::dead_port();
     point_llm_at(&format!("http://127.0.0.1:{dead}"));
     let f = Fixture::fresh("press-dead")
         .with_timeline()
@@ -39,7 +35,7 @@ fn round(app: &adw::Application) {
     ui::play_button(&window)
         .expect("the run bar has a ▶")
         .emit_by_name::<()>("clicked", &[]);
-    // Suggest asks on a worker (§03-shell §1, F2.14 "Where it runs"): the press lands when it answers.
+    // Suggest asks on a worker (§03-shell §1): the press lands when it answers.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(60)),
         "the suggest workers answered"

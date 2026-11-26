@@ -1,13 +1,6 @@
-// F2.14 S3b "At most one breath at a join": "a join with an insert in it is left alone", asked of the cards of the
-// cut the suggestion lands onto, in the words arm and the model's alike.
-//
-// The cards a suggestion lands with are the cut's own (S3), so the breath rule asks those. First rewrite: the words
-// arm asked an empty list, so a card at a join never protected its breaths there, and the model's arm asked the
-// cards its press had read, missing one placed while the model ran.
-//
-// The sounds are made here as `tests/suite/cut_breaths.rs` makes them: speech a 150 Hz voice, a breath noise near
-// 3 kHz, 25 dB under it. One recording, the demo project's `lecture`: a sentence ending on an inhale, two seconds
-// cut out, then an inhale and the next sentence.
+// F2.14 S3b: "a join with an insert in it is left alone", asked of the cards of the cut the suggestion lands onto
+// (S3), in the words arm and the model's alike.
+// Sounds as `cut_breaths.rs` makes them: speech a 150 Hz voice, a breath noise near 3 kHz, 25 dB under it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -92,7 +85,6 @@ fn wav(samples: &[i16]) -> Vec<u8> {
     out
 }
 
-/// Where the first clip of the landed cut ends.
 fn first_end(cut: &Cut) -> f64 {
     cut.segs
         .iter()
@@ -142,37 +134,28 @@ fn round(app: &adw::Application) {
         ui::seed_review_cut(&cut);
         ui::reopen_history_on(&cut);
     };
+    let answer = Applied {
+        segs: spans.to_vec(),
+        ..Default::default()
+    };
+    // What the worker reads while the run works, with no card at the join yet: the press's own cut had none.
+    let proposed = naivepost::cut_breaths::proposed(&f.tree, &f.project, &spans);
     // The rule is live on these sounds: with nothing at the join, the clip before ends where its breath begins.
     on_screen(Vec::new());
-    let bare = cut_suggest_land::land_spans(&window, &spans);
+    let bare = cut_suggest_land::land_breathed(&window, &answer, &proposed);
     assert!(
         first_end(&bare) < join - 0.2,
         "two breaths at a bare join become one: {:?}",
         bare.segs
     );
-    // The words arm, a card at the join on screen: both breaths stay.
-    on_screen(vec![card.clone()]);
-    let words = cut_suggest_land::land_spans(&window, &spans);
-    assert_eq!(
-        first_end(&words),
-        join,
-        "the words arm leaves a join with a card in it alone: {:?}",
-        words.segs
-    );
-    // The model's arm, the card placed while the model ran (its press read none): both breaths stay.
+    // A card placed at the join while the run worked: both arms land through this door, and both breaths stay.
     on_screen(vec![card]);
-    let model = cut_suggest_land::land(
-        &window,
-        &Applied {
-            segs: spans.to_vec(),
-            ..Default::default()
-        },
-    );
+    let landed = cut_suggest_land::land_breathed(&window, &answer, &proposed);
     assert_eq!(
-        first_end(&model),
+        first_end(&landed),
         join,
-        "the model's arm asks the cut it lands onto: {:?}",
-        model.segs
+        "a join with a card in the cut it lands onto is left alone: {:?}",
+        landed.segs
     );
     cut_suggest_land::point_session_at(None);
     window.close();

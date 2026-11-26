@@ -1,5 +1,5 @@
-//! F3.4 ✐ Text (caption) by hand — the page half of the flow: the arm, the form drawer, the live answers —
-//! plus F3.2's Aspect-ratio dropdown door, which reads and repaints the same readout row.
+//! F3.4 ✐ Text (caption) by hand — the arm, the form drawer, the live answers — plus F3.2's Aspect-ratio dropdown,
+//! which repaints the same readout row.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -20,8 +20,7 @@ use crate::ui::window::{
 use crate::ui::{cut_form_buttons, cut_form_frame, cut_form_live};
 
 pub fn press_text_item(window: &adw::ApplicationWindow) -> String {
-    // A marked stretch outranks the line for the tail's wording; a band under every effect's floor for "marked"
-    // (cut_speed::MIN_MARKED_SECONDS) is not a band at all, exactly as F3.3 reads it.
+    // A marked stretch outranks the line; a band under `cut_speed::MIN_MARKED_SECONDS` is not a band (as F3.3).
     let marked = cut_form_buttons::marked_band();
     match fx_text::arm(text_armed()) {
         fx_text::Press::Armed => {
@@ -31,8 +30,7 @@ pub fn press_text_item(window: &adw::ApplicationWindow) -> String {
         fx_text::Press::Disarmed => {
             set_text_armed(false);
             close_text_form(window);
-            // `fx_text` spells the arm's words but no disarm sentence, so this reuses the one shape
-            // `press_zoom_item` gives for taking an arm off -- one wording, never two near-duplicates.
+            // `fx_text` has no disarm sentence, so this is the shape `press_zoom_item` gives for taking an arm off.
             "text disarmed \u{2014} the picture stops waiting for a box".to_string()
         }
     }
@@ -55,7 +53,6 @@ pub(crate) fn close_text_form(window: &adw::ApplicationWindow) {
     if let Some(holder) = text_form_box_raw(window) {
         holder.set_visible(false);
     }
-    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
@@ -63,8 +60,7 @@ pub(crate) fn close_text_form(window: &adw::ApplicationWindow) {
 }
 
 pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
-    // Hidden FIRST, before anything is touched: while invisible its children cannot read as "already parented
-    // here" to a later pass, and the clear below then removes exactly what this holder owns.
+    // Hidden first: while invisible its children cannot read as "already parented here" to a later pass.
     let Some(holder) = text_form_box_raw(window) else {
         return;
     };
@@ -82,10 +78,7 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     heading.add_css_class("title-4");
     heading.set_widget_name("text-heading");
 
-    // Words: a TextView, NOT an Entry, ON PURPOSE. `fx_text::WORDS_ROWS` is three lines tall and Enter must
-    // start a new line inside those three; a one-line `gtk::Entry` ends the field on Enter, which would leave
-    // no way to break a line at all. A later refactor that "simplifies" this to an Entry silently breaks the
-    // multi-line rule, so the type itself is the documentation.
+    // A TextView, not an Entry, on purpose: Enter must start a new line inside `fx_text::WORDS_ROWS`.
     let words_row = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let words_key = gtk::Label::new(Some(fx_text::FORM_FIELDS[0]));
     words_key.set_xalign(0.0);
@@ -94,8 +87,6 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     words_view.set_widget_name("text-field-words");
     words_view.set_wrap_mode(gtk::WrapMode::WordChar);
     words_view.set_tooltip_text(Some(fx_text::WORDS_HELP));
-    // Three rows of roughly 18 px each; the exact pixel height is a layout matter, the ROW COUNT is the rule.
-    // Width is deliberately not asked for: the box takes the column's own (§S3).
     words_view.set_size_request(-1, 18 * fx_text::WORDS_ROWS as i32);
     words_view.set_hexpand(true);
     words_view.set_halign(gtk::Align::Fill);
@@ -104,8 +95,6 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     }
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_child(Some(&words_view));
-    // Horizontal scroll stays OFF the window's side (the TextView wraps), vertical only, so three rows of
-    // typed text never widen the form column.
     scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
     scroller.set_hexpand(true);
     scroller.set_halign(gtk::Align::Fill);
@@ -133,9 +122,7 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
         "text-field-fade-out",
         &trim_seconds(fx.tout),
     ));
-    // Curve: one choice today, shown as a label rather than a dropdown with nothing in it — the same shape and
-    // the same words the zoom and speed forms use, because `fx_text::apply` feeds this through
-    // `fx_zoom::curve_stored` and all three forms must offer what that function understands.
+    // One curve today, shown as a label: `fx_text::apply` feeds it through `fx_zoom::curve_stored`, as zoom and speed.
     let curve_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let curve_key = gtk::Label::new(Some(fx_text::FORM_FIELDS[4]));
     curve_key.set_xalign(0.0);
@@ -145,7 +132,7 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     curve_row.append(&curve_key);
     curve_row.append(&curve_value);
 
-    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
+    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given; ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("text");
 
     holder.append(&heading);
@@ -155,12 +142,8 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     holder.append(&curve_row);
     holder.append(&footer);
     holder.set_visible(true);
-    // Stored only now that the widgets exist and belong to THIS window: `text_form_open()` then always means
-    // "there is a form on screen behind it", never "a value was parked somewhere".
     set_text_form(Some(caption_form_of(fx)));
     cut_form_live::begin(window, "text");
-    // Wired after the widgets are in the tree, so the lookup by name finds them: the words and the three numbers
-    // land after their pause (F3.8 S5).
     cut_form_buttons::wire_live_fields(window, "text", |win| {
         let _ = land_text_form(win);
     });
@@ -191,7 +174,6 @@ pub fn text_armed() -> bool {
     )
 }
 
-/// Take the caption arm down WITHOUT touching an open form — the mirror of `cut_svg::release_svg_arm_only`.
 pub fn release_text_arm_only() {
     set_text_armed(false);
 }
@@ -220,12 +202,10 @@ fn set_text_form(form: Option<fx_text::Form>) {
     );
 }
 
-/// Read one of the caption form's entries back from THIS window's tree.
 fn text_entry(name: &str) -> Option<gtk::Entry> {
     text_entry_of(&current_text_window().unwrap_or_default(), name)
 }
 
-/// The window that last drew a caption form, if any — the owner `text_form_owner` compares against.
 fn current_text_window() -> Option<adw::ApplicationWindow> {
     CUT_PAGE.with(
         |CutPage {
@@ -244,9 +224,8 @@ fn text_form_owner(window: &adw::ApplicationWindow) -> bool {
     )
 }
 
-/// F3.4 S3: one answer. Reads the words, the three numbers and the box back into an [`fx_text::Form`], hands it to
-/// [`fx_text::apply`] (no words is a refusal) and lands the caption through [`cut_form_live::land`] — in place on
-/// the caption the form was opened on, or as the new one the first valid answer creates.
+/// F3.4 S3: one answer through [`fx_text::apply`] (no words is a refusal), landed in place on the caption the form
+/// was opened on, or as the new one the first valid answer creates.
 pub fn land_text_form(window: &adw::ApplicationWindow) -> String {
     if !text_form_owner(window) {
         return "no caption form on this page \u{2014} press \u{275d} Text first".to_string();
@@ -254,8 +233,7 @@ pub fn land_text_form(window: &adw::ApplicationWindow) -> String {
     let Some(stored) = text_form_open() else {
         return "no caption form open \u{2014} press \u{275d} Text first".to_string();
     };
-    // A non-parsing entry keeps what the form already held rather than becoming zero, so a half-typed number
-    // cannot silently place a 0-second caption -- the same rule `land_speed_form` holds to.
+    // A non-parsing entry keeps what the form held, so a half-typed number cannot place a 0-second caption.
     let read = |name: &str, keep: f64| -> f64 {
         text_entry(name)
             .map(|entry| entry.text().trim().to_string())
@@ -274,16 +252,13 @@ pub fn land_text_form(window: &adw::ApplicationWindow) -> String {
     set_text_form(Some(form.clone()));
     match fx_text::apply(&form) {
         Ok(fx) => {
-            // The sentence is `fx_record`'s own ("Text recorded — ↶ Undo takes it back"), reused rather than
-            // composed here: a hand-placed caption and a dropdown-recorded one are the same news about the same kind.
+            // `fx_record`'s own sentence: a hand-placed caption and a dropdown-recorded one are the same news.
             let said = fx_record::recorded_status(cut::EffectKind::Text);
             cut_form_live::land(window, "text", fx, &said);
-            // The box is on the picture now; the arm has done its work (as Apply took it down).
             set_text_armed(false);
             said
         }
         Err(reason) => {
-            // Verbatim, form still open. No record, no history write.
             cut_form_live::refuse(window, "text", &reason);
             reason
         }
@@ -295,8 +270,7 @@ pub fn text_type_words(window: &adw::ApplicationWindow, words: &str) -> String {
         .and_then(|w| w.downcast::<gtk::TextView>().ok())
         .map(|view| {
             view.buffer().set_text(words);
-            // The page already watches this buffer for typing (`note_typing`), so the repaint that follows is the
-            // one a keystroke gets; nothing is poked around the buffer behind its back.
+            // The page watches this buffer (`note_typing`), so the repaint is the one a keystroke gets.
             format!("typed {words}")
         })
         .unwrap_or_else(|| {
@@ -323,7 +297,6 @@ fn text_words() -> Option<String> {
     )
 }
 
-/// Esc releases the arm or closes an open caption form; the caption stays as last written.
 pub fn press_text_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if text_form_open().is_some() && text_form_owner(window) {
         let said = cut_form_live::closed_words("text");
@@ -332,7 +305,6 @@ pub fn press_text_esc(window: &adw::ApplicationWindow) -> Option<String> {
         return Some(said);
     }
     if text_armed() {
-        // An arm with no form of this window's behind it: Esc takes the arm alone down.
         set_text_armed(false);
         return Some("text released \u{2014} no box was drawn".to_string());
     }
@@ -350,7 +322,6 @@ pub fn text_drag_ended_with_source(
     source: (f64, f64),
 ) -> String {
     let choice = fx_text::drag_choice(from, to);
-    // The line is known only if this session ever placed one, read through the same seam Paste/Insert/Speed use.
     let line = cut_form_buttons::known_line();
     let selection = cut_form_buttons::marked_band();
     match fx_text::place(choice, line, selection, source) {
@@ -361,17 +332,12 @@ pub fn text_drag_ended_with_source(
                 fx_text::form_title(fx.t)
             )
         }
-        // No seconds to place it at: no line and no selection. NO form is drawn -- a chooser with no moment to
-        // happen in cannot be answered. The wording is `fx_zoom::NO_LINE`, shared with ⊕ Zoom because §F3.4
-        // spells no refusal of its own for this branch (`fx_text::NO_WORDS` is about empty WORDS, a different
-        // missing thing), so one sentence stays written down once.
+        // No line and no selection: no form, since a chooser with no moment cannot be answered. §F3.4 spells no
+        // refusal for this, so it shares ⊕ Zoom's `fx_zoom::NO_LINE`.
         None => fx_zoom::NO_LINE.to_string(),
     }
 }
 
-/// The gesture's door: `from`/`to` are pointer positions on the preview panel, mapped onto the picture
-/// ([`crate::ui::cut_preview_frame::drag_on_picture`]) exactly as a zoom's box is, so the drawn box is stored as
-/// fractions of the picture it was drawn on.
 pub fn text_drag_ended(
     window: &adw::ApplicationWindow,
     from: (f64, f64),
@@ -391,9 +357,8 @@ fn record_box(record: &cut::Fx) -> fx_text::Box_ {
     }
 }
 
-/// F3.4 S5 / F3.8 S3: a caption's box moved or sized on the preview. With the caption form open on that record the
-/// new box is the form's answer and lands through its door ([`land_text_form`], the visit's one ↶, the form holding
-/// the box); with none, the gesture is a step of its own. A box that moved nowhere writes nothing.
+/// F3.4 S5 / F3.8 S3: with the caption form open on that record the new box lands through [`land_text_form`];
+/// with none, the gesture is a step of its own. A box that moved nowhere writes nothing.
 pub(crate) fn write_text_record(window: &adw::ApplicationWindow, index: usize, record: &cut::Fx) {
     let mut edited = crate::ui::window_preview::newest_review_cut();
     let Some(was) = edited.fx.get(index).cloned() else {
@@ -421,12 +386,8 @@ pub fn press_aspect(window: &adw::ApplicationWindow, choice: &str) -> String {
     let mut cut_ = crate::ui::window_preview::newest_review_cut();
     let status = fx_aspect::apply(&mut cut_, choice);
     record_edit(window, &cut_);
-    // The shape changes what the preview frames, so the lane and the preview redraw in the same turn as the
-    // zoom that may have just arrived — a bar left off screen for a zoom that exists is a lie about the cut.
     refresh_effects_lane(window);
-    // And every readout rides the shared refresh path (the one F2.6/F2.9/F2.13 already use), with the aspect
-    // row repainted inside it from the LIVE cut. A row still showing 16:9 after ↶ took a stored 9:16 away
-    // would be a stale look rather than today's answer, which is the rule this page holds to.
+    // The aspect row repaints from the live cut, so ↶ never leaves a stale 9:16 showing.
     refresh_selection_readout(window);
     log_line(&status);
     status

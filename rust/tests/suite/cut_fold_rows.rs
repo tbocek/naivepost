@@ -1,7 +1,5 @@
-// F2.11 (Folds and rows) — spec/05-cut.md F2.11, with spec/inventory/cut.md §B normative for what a fold is.
-// One test per branch of the two steps: which stretches may be folded, what a press does to one, where its badge
-// sits (S1), and the two ✕ that take rows away (S2). Every rule is a plain function in naivepost::cut_fold or
-// naivepost::timeline, so nothing here needs a widget or a display.
+//! F2.11 Folds and rows (spec/05-cut.md; spec/inventory/cut.md §B for what a fold is) against `naivepost::cut_fold`
+//! and `naivepost::timeline`.
 
 use crate::common;
 use common::seg as clip;
@@ -13,9 +11,7 @@ use naivepost::timeline::{self, filmed_runs, Recording, Span};
 /// The one camera of the fixture: 0–120 filmed, so `filmed_runs` answers a single run.
 const CAM: &str = "17-25-06";
 
-/// Pixels per second for the badge tests — §1's reading of `P.eng.pixelsPerSecond`, 4 px/s at 1×, which is what
-/// draws the fixture's 10 s hole 40 px wide (a badge fits) and a 0.5 s gap 2 px wide (it does not). Seconds are what
-/// the model stores, so most assertions below ask in seconds; PPS appears only where a rule is drawn in pixels.
+/// §1's 4 px/s at 1×: the fixture's 10 s hole is 40 px (a badge fits), a 0.5 s gap 2 px (it does not).
 const PPS: f64 = 4.0;
 
 fn recording(base: &str, start: f64, end: f64) -> Recording {
@@ -26,12 +22,10 @@ fn recording(base: &str, start: f64, end: f64) -> Recording {
     }
 }
 
-/// One camera that filmed 0–120.
 fn one() -> Vec<Recording> {
     vec![recording(CAM, 0.0, 120.0)]
 }
 
-/// A card at `at`: it owns no footage of its own.
 fn card(at: f64) -> Seg {
     Seg {
         s: at,
@@ -50,13 +44,11 @@ fn dropped() -> Cut {
     cut
 }
 
-/// The laid-out band a badge is placed on: the runs, the cut's own folds, and the gutter every span starts after.
 fn band(cut: &Cut, recordings: &[Recording]) -> Span {
     let runs = filmed_runs(recordings);
     Span::new(timeline::cells(&runs, &cut.folds), PPS, GUTTER_PX)
 }
 
-/// The badge over `gap`, or none — most badge assertions are about one gap among three.
 fn badge_at(badges: &[fold::Badge], gap: (f64, f64)) -> Option<fold::Badge> {
     badges.iter().copied().find(|badge| badge.gap == gap)
 }
@@ -65,10 +57,7 @@ fn is_close(got: f64, want: f64) -> bool {
     (got - want).abs() < 1e-9
 }
 
-// --- S1: which stretches a fold may cover -------------------------------------------------------------------
-
-/// F2.11 (Folds and rows) S1 — `Folds cover stretches the cut drops (holes between kept clips; each filmed run's
-/// head and tail)`: exactly those three, in time order, and nothing else.
+/// S1: folds cover what the cut drops (holes between kept clips; each filmed run's head and tail), in time order.
 #[test]
 fn f2_11_s1_a_fold_covers_what_the_cut_drops() {
     let runs = filmed_runs(&one());
@@ -81,8 +70,6 @@ fn f2_11_s1_a_fold_covers_what_the_cut_drops() {
     );
 }
 
-/// F2.11 (Folds and rows) S1 — `not unfilmed time, which is never laid out`: a fold is offered over seconds the
-/// page draws, so nothing beyond a recording's end is a gap, and a project with nothing filmed has no gaps at all.
 #[test]
 fn f2_11_s1_unfilmed_time_is_never_a_gap() {
     let runs = filmed_runs(&one());
@@ -100,7 +87,6 @@ fn f2_11_s1_unfilmed_time_is_never_a_gap() {
         "and nothing before the first"
     );
 
-    // Nothing filmed: the page has no tape to fold.
     let empty = filmed_runs(&[]);
     assert_eq!(
         fold::dropped_gaps(&empty, &cut.segs),
@@ -109,8 +95,6 @@ fn f2_11_s1_unfilmed_time_is_never_a_gap() {
     assert_eq!(fold::dropped_gaps(&[], &[]), Vec::<(f64, f64)>::new());
 }
 
-/// F2.11 (Folds and rows) S1 — an insert covers no footage: a card laid over the tape gave up nothing, so the
-/// seconds under it were never dropped and have no seam to fold to.
 #[test]
 fn f2_11_s1_a_card_drops_no_footage() {
     let runs = filmed_runs(&one());
@@ -131,11 +115,7 @@ fn f2_11_s1_a_card_drops_no_footage() {
     assert_eq!(fold::dropped_gaps(&runs, &both.segs), vec![(30.0, 70.0)]);
 }
 
-// --- S1: one gap, one press --------------------------------------------------------------------------------
-
-/// F2.11 (Folds and rows) S1 — `− in such a gap folds it to a seam`: the fold is stored (it is what `cut.json`
-/// writes), the page says which stretch went away, and the laid-out band gives that stretch no width: every second
-/// of the hole answers the one x where the fold begins.
+/// S1: − in a gap folds it to a seam: stored in `cut.json`, said, and given no width on the band.
 #[test]
 fn f2_11_s1_the_first_badge_folds_a_gap_to_a_seam() {
     let recordings = one();
@@ -173,8 +153,6 @@ fn f2_11_s1_the_first_badge_folds_a_gap_to_a_seam() {
     );
 }
 
-/// F2.11 (Folds and rows) S1 — `+ on the seam unfolds`: the same press opens what it closed, says so in the same
-/// sentence's other half, and leaves no fold behind for a later open to find.
 #[test]
 fn f2_11_s1_a_second_press_opens_it_again() {
     let recordings = one();
@@ -196,8 +174,7 @@ fn f2_11_s1_a_second_press_opens_it_again() {
     );
 }
 
-/// F2.11 (Folds and rows) S1 — a fold is matched to its gap BY OVERLAP (`spec/inventory/cut.md` §B): trimming the
-/// clip beside a folded hole moves the hole's edge, and a fold remembered by its ends would be lost to the trim.
+/// S1: a fold is matched to its gap by overlap (inventory §B), so trimming the clip beside it keeps the fold.
 #[test]
 fn f2_11_s1_a_fold_survives_the_gap_moving() {
     let mut cut = dropped();
@@ -217,36 +194,29 @@ fn f2_11_s1_a_fold_survives_the_gap_moving() {
         "the fold still answers for that hole"
     );
 
-    // And a fold does NOT reach a gap it merely touches at one end: 40 is where this fold ends and 45 is another
-    // gap's own business.
+    // A fold does not reach a gap it only touches at one end.
     assert!(
         !fold::is_folded(&[[30.0, 40.0]], (40.0, 50.0)),
         "touching at a border is not overlapping"
     );
 }
 
-/// F2.11 (Folds and rows) S1 — `A fold is a view, never an edit … but it IS saved`: `folds` survives the file, and
-/// an undo step does not touch it, because where someone was working is not something ↶ takes back.
 #[test]
 fn f2_11_s1_a_fold_is_saved_and_never_an_edit() {
     let mut cut = dropped();
     fold::toggle_fold(&mut cut, (30.0, 40.0));
 
-    // Saved: the same shape `cut.json` holds, read back whole.
     let json = serde_json::to_string(&cut).expect("a cut always writes");
     assert!(json.contains("\"folds\""), "the key is written: {json}");
     let back: Cut = serde_json::from_str(&json).expect("and read back");
     assert_eq!(back.folds, vec![[30.0, 40.0]]);
 
-    // Not an edit: a snapshot taken before the fold and restored after it leaves the fold exactly where it was.
     let mut cut = dropped();
     let before = Snapshot::of(&cut);
     fold::toggle_fold(&mut cut, (30.0, 40.0));
     before.restore(&mut cut);
     assert_eq!(cut.folds, vec![[30.0, 40.0]], "↶ did not unfold it");
 
-    // And the press changed nothing an edit would move, so a drag has nothing new to measure against: folds are
-    // never used to measure one.
     let plain = dropped();
     let mut moved = dropped();
     fold::toggle_fold(&mut moved, (30.0, 40.0));
@@ -257,10 +227,6 @@ fn f2_11_s1_a_fold_is_saved_and_never_an_edit() {
     assert_eq!(moved.nrows, plain.nrows);
 }
 
-// --- S1: the gutter badge ----------------------------------------------------------------------------------
-
-/// F2.11 (Folds and rows) S1 — `never over a whole recording`: a gap that IS a filmed run is not a fold worth
-/// saving; folding it would hide a recording that has its own ways off the page.
 #[test]
 fn f2_11_s1_a_whole_recording_is_not_a_fold() {
     let recordings = one();
@@ -272,8 +238,7 @@ fn f2_11_s1_a_whole_recording_is_not_a_fold() {
         "the gap is the recording"
     );
 
-    // Covering a run is not enough: a cut's own head and tail cover their run by definition, and refusing to fold
-    // those would leave every cut with nothing foldable around its first clip.
+    // A cut's own head and tail cover their run by definition, and stay foldable.
     let cut = dropped();
     assert!(
         !fold::whole_run((0.0, 10.0), &runs, &cut.segs),
@@ -284,23 +249,17 @@ fn f2_11_s1_a_whole_recording_is_not_a_fold() {
         "and so is a tail"
     );
 
-    // So the gutter badge folds nothing and counts zero rather than claiming a seam.
     let mut whole = Cut::default();
     let said = fold::fold_all(&mut whole, &[(0.0, 120.0)], &runs, &[]);
     assert_eq!(said, "folded 0 seams");
     assert!(whole.folds.is_empty());
 }
 
-/// F2.11 (Folds and rows) S1 — `the gutter badge folds/unfolds all`: one press for every gap the cut drops, the
-/// count read back from what was actually stored, the same press clearing them, and the singular said properly.
-/// Nothing is cut here, so no floor applies — not even `P.policy.minSceneSeconds`, which bounds a scene kept on a row
-/// rather than what a fold may hide: the whole tape goes and comes back.
 #[test]
 fn f2_11_s1_the_gutter_badge_folds_and_unfolds_everything() {
     let recordings = one();
     let runs = filmed_runs(&recordings);
     let cut = dropped();
-    // The fixture's three gaps are all holes inside the run — none is a whole recording — so all three fold.
     let gaps = fold::dropped_gaps(&runs, &cut.segs);
     assert_eq!(gaps.len(), 3);
 
@@ -327,8 +286,7 @@ fn f2_11_s1_the_gutter_badge_folds_and_unfolds_everything() {
         "folded 1 seam"
     );
 
-    // Two cameras: one was cut into, the other nobody touched. The gutter badge folds the holes around the kept
-    // clips and leaves the untouched recording alone — that one has its own ways off the page.
+    // Two cameras: the holes around the kept clips fold; the untouched recording is left alone.
     let two = vec![
         recording(CAM, 0.0, 120.0),
         recording("17-25-45", 200.0, 320.0),
@@ -346,12 +304,7 @@ fn f2_11_s1_the_gutter_badge_folds_and_unfolds_everything() {
     assert_eq!(said, "folded 3 seams", "the untouched recording is skipped");
 }
 
-// --- S1: where the badges go -------------------------------------------------------------------------------
-
-/// F2.11 (Folds and rows) S1 — `Gaps under 20 px get no badge` (`// foldMin 20 (spec/inventory/cut.md §D) — §10
-/// has no `P.*` row behind it — at 4 px/s it asks whether the − can be drawn, not how much footage may go — so the
-/// constant lives in cut_fold::FOLD_MIN_PX and this test converts it to seconds. A folded gap is exempt: its + sits
-/// on a seam that has no width to run out of.
+/// S1: gaps under 20 px (`cut_fold::FOLD_MIN_PX`, inventory §D's foldMin) get no badge; a folded gap is exempt.
 #[test]
 fn f2_11_s1_a_gap_with_no_room_gets_no_badge() {
     let runs = filmed_runs(&one());
@@ -395,11 +348,8 @@ fn f2_11_s1_a_gap_with_no_room_gets_no_badge() {
     .is_some());
 }
 
-/// F2.11 (Folds and rows) S1 — `badges sit just inside the neighbouring bars, not mid-gap`: the gaps that open and
-/// close the tape have their far end at the edge of the page, so their badge goes into the bar beside it; an
-/// interior hole keeps its own middle. The reach is `cut_fold::BADGE_INSIDE_PX` of pixels converted to that clip's
-/// seconds before drawing, and the plate is `cut_fold::BADGE_PLATE_PX` wide, so nothing lands within a plate's width
-/// of either end — which also keeps a badge off the grip at the far end of a short clip.
+/// S1: the head's and tail's badges sit `BADGE_INSIDE_PX` inside the neighbouring bar, an interior hole's in its
+/// middle; nothing within a plate's width of either end.
 #[test]
 fn f2_11_s1_a_badge_sits_inside_the_neighbouring_bar() {
     let recordings = one();
@@ -431,9 +381,7 @@ fn f2_11_s1_a_badge_sits_inside_the_neighbouring_bar() {
         "a reach in from its end"
     );
 
-    // The interior hole keeps the middle of the SECONDS between the two clips — the one part of a gap a press can
-    // only mean one thing on. Asked in seconds and then drawn, so a fold elsewhere in the run moves pixels and not
-    // this badge: averaged from x it would sit wherever the neighbours happened to be laid out.
+    // The interior hole keeps the middle of its seconds: asked in seconds, then drawn.
     let hole = badge_at(&badges, (30.0, 40.0)).expect("an interior hole");
     assert!(is_close(hole.x, span.x_of(35.0)), "mid-gap: {}", hole.x);
 
@@ -463,9 +411,8 @@ fn f2_11_s1_a_badge_sits_inside_the_neighbouring_bar() {
     );
 }
 
-/// F2.11 (Folds and rows) S1 — a fold takes width and nothing else: the band gets shorter by exactly the folded
-/// seconds at the band's own `P.eng.pixelsPerSecond`, a press on a seam belongs to the take after it (§B's half-open inverse), and no rule here
-/// measures anything with a fold.
+/// S1: a fold takes only width: the band shrinks by the folded seconds at `P.eng.pixelsPerSecond`, and a press on a
+/// seam belongs to the take after it (§B's half-open inverse).
 #[test]
 fn f2_11_s1_a_fold_takes_no_width_and_chooses_nobody() {
     let recordings = one();
@@ -480,8 +427,7 @@ fn f2_11_s1_a_fold_takes_no_width_and_chooses_nobody() {
         is_close(open.total_px() - closed.total_px(), 10.0 * PPS),
         "ten seconds of width, no more"
     );
-    // The second after the seam is footage, and a press there belongs to it — not to the fold that hides nothing
-    // of what the person can see.
+    // The second after the seam is footage, and a press there belongs to it.
     let just_after = closed.x_of(41.0);
     let t = closed.t_at(just_after);
     assert!(
@@ -489,13 +435,10 @@ fn f2_11_s1_a_fold_takes_no_width_and_chooses_nobody() {
         "a press at the seam reads the later take, got {t}"
     );
 
-    // And nothing a drag measures moved: the fold is a view over the same cut.
     assert_eq!(folded.segs, cut.segs);
     assert_eq!(folded.rows, cut.rows);
     assert_eq!(folded.aspect, cut.aspect);
 }
-
-// --- S2: rows ----------------------------------------------------------------------------------------------
 
 /// Two cameras filmed at once and were laid on two rows; a floor above that holds a third row nobody is on.
 fn two_cameras(nrows: i32) -> (Vec<Recording>, Cut) {
@@ -508,10 +451,7 @@ fn two_cameras(nrows: i32) -> (Vec<Recording>, Cut) {
     )
 }
 
-/// F2.11 (Folds and rows) S2 — `An emptied bottom row stays until its ✕` (`spec/inventory/cut.md` §B rule 11:
-/// "nRows holds an emptied bottom row"): the floor is what keeps a row nobody is on, and it is drawn empty rather
-/// than vanishing between one edit and the next. That floor is `P.policy.minSceneSeconds` — the bound a kept scene
-/// has to clear, here spent on a row with nothing left on it.
+/// S2: an emptied bottom row stays, drawn empty, until its ✕ (inventory §B rule 11).
 #[test]
 fn f2_11_s2_an_emptied_bottom_row_stays_until_its_cross() {
     let (recordings, cut) = two_cameras(3);
@@ -533,9 +473,7 @@ fn f2_11_s2_an_emptied_bottom_row_stays_until_its_cross() {
     );
 }
 
-/// F2.11 (Folds and rows) S2 — the ✕ takes an emptied bottom row away: the count comes down one,
-/// `P.policy.minSceneSeconds` is spent so the row may then hold half a second, and a pin that sat above the row names
-/// the row it is on now.
+/// S2: the ✕ takes an emptied bottom row away, and a pin above it names the row it is on now.
 #[test]
 fn f2_11_s2_the_cross_takes_the_row_and_spends_the_floor() {
     // Pinned up onto row 2 so that taking row 2 away has somewhere for it to come down to.
@@ -548,7 +486,6 @@ fn f2_11_s2_the_cross_takes_the_row_and_spends_the_floor() {
         "the pinned camera is on it"
     );
 
-    // Row 1 is the empty one now: nothing coloured and nothing shown from it.
     assert!(fold::row_is_empty(1, &recordings, &rows, &cut.segs));
     let said = fold::kill_row(&mut cut, 1, &recordings, &rows).expect("an empty row has a ✕");
     assert_eq!(
@@ -565,13 +502,9 @@ fn f2_11_s2_the_cross_takes_the_row_and_spends_the_floor() {
     assert_eq!(timeline::row_count(&recordings, &cut), 2);
 }
 
-/// F2.11 (Folds and rows) S2 — only an EMPTY row has this way off the band: a row with a recording on it, or one a
-/// kept scene is shown from, refuses and changes nothing, because every exit for footage says what happens to the
-/// footage and this deliberately does not. It reads footage rather than length, so `P.policy.minSceneSeconds` never
-/// comes into the refusal: a row holding less than it still refuses.
+/// S2: only an empty row has this way off the band; a row with a recording or a scene shown from it refuses.
 #[test]
 fn f2_11_s2_a_row_with_footage_refuses() {
-    // A row a recording was coloured on.
     let (recordings, cut) = two_cameras(3);
     let rows = timeline::rows_for(&recordings, &cut);
     let mut held = cut.clone();
@@ -604,8 +537,7 @@ fn f2_11_s2_a_row_with_footage_refuses() {
         "a scene is shown from row 2"
     );
 
-    // A row above every drawn one is not a row the page shows, so it is not this ✕ either: `row_is_empty` only
-    // asks whether anything is ON a row, and nothing is on row 8.
+    // A row above every drawn one is not this ✕ either: nothing is on row 8.
     let (recordings, cut) = two_cameras(2);
     let rows = timeline::rows_for(&recordings, &cut);
     assert!(
@@ -617,9 +549,6 @@ fn f2_11_s2_a_row_with_footage_refuses() {
     assert_eq!(said, None, "and a row that is not drawn has no ✕ over it");
 }
 
-/// F2.11 (Folds and rows) S2 — the last row survives being empty: a page with no rows is not a page, so the ✕ that
-/// takes an emptied bottom row away has nothing to take when it is the only one there. That holds whatever
-/// `P.policy.minSceneSeconds` would otherwise allow — a cut with no rows has nowhere for a clip to go.
 #[test]
 fn f2_11_s2_the_last_row_survives_being_empty() {
     let mut cut = Cut {

@@ -1,21 +1,5 @@
-//! §06-effects.md **3. Flows** — the three post-cut passes as flows, in the two shapes their answer
-//! reaches the app in.
-//!
-//! The section's own lead sentence is what this file pins: *"Prototype, for F3.9–F3.11: none of the tools
-//! named there exists. All three passes get one JSON reply the app parses, as the cut pass does; … The tool
-//! shapes below are the rewrite."* So each pass has TWO answer shapes and neither may be privileged:
-//!
-//! * the rewrite's tool round — `add_caption` / `set_clip_speed` / `add_effect` + `finish`, answered by
-//!   [`naivepost::clip_rules_tools_leg`] against the very `Clips` batch whose rules §3.7 states;
-//! * the one JSON reply the prototype got and the rewrite still accepts (`{"clips":[…]}`, `{"speeds":[…]}`,
-//!   `{"fx":[…]}`), read by each pass's own parser.
-//!
-//! And they run AFTER the cut, in the order §3 lists them (captions F3.9, speeds F3.10, decorations F3.11),
-//! only the ones the policy switched on — [`naivepost::cut_suggest_passes::order`], which `ui::cut_suggest_land`
-//! calls from the walk-back so a suggested cut really does ask them.
-//!
-//! No window and no socket here: every rule below is a function over data. The wire halves live in
-//! `f3_9_*`, `f3_10_*`, `f3_11_*` and `sec_06_effects_3_flows_wired.rs`.
+//! §06-effects §3 Flows: the three post-cut passes run after the cut in §3's order, only where the policy says,
+//! and each answer reaches the app as a tool round or as the one JSON reply. No window, no socket.
 
 use naivepost::clip_rules_tools_leg::{self, Run};
 use naivepost::cut_suggest_passes;
@@ -44,8 +28,7 @@ fn policy(captions: bool, speeds: bool, decorations: bool) -> Policy {
     }
 }
 
-/// A three-clip batch, each 10 s long and starting at zero: a caption is an OFFSET inside its clip (§F3.9),
-/// so the session position does not matter to any rule below.
+/// Three 10 s clips starting at zero: a caption is an offset inside its clip (§F3.9).
 fn batch() -> Clips {
     clip_rules_tools_leg::batch_of(&[(1, 10.0), (2, 10.0), (3, 10.0)])
 }
@@ -55,8 +38,7 @@ fn offered() -> Vec<Tool> {
     tools::offered(Job::ClipRules)
 }
 
-/// Run one ask through the program's own loop with the answer already in hand — the shape all three cut
-/// passes use, because their first request went out before the loop existed.
+/// Run one ask through the program's own loop with its answer already in hand.
 fn run_with(first: Turn, batch: &mut Clips) -> Run {
     clip_rules_tools_leg::run_over_batch_from(
         "captions",
@@ -74,11 +56,7 @@ fn run_with(first: Turn, batch: &mut Clips) -> Run {
     )
 }
 
-// ---- S1: the flow runs after the cut, in the spec's order, only where the policy says ------------------
-
-/// §3 lists the passes as F3.9 captions, F3.10 speeds, F3.11 decorations, and F2.14's flowchart puts all
-/// three between a `finish_cut` that passed and the walk-back. With every switch on, `order` answers exactly
-/// those three, in that order.
+/// §3's order (F3.9 captions, F3.10 speeds, F3.11 decorations), between a passing `finish_cut` and the walk-back.
 #[test]
 fn sec_06_effects_3_flows_s1_the_three_passes_run_after_the_cut_in_the_spec_order() {
     let all_on = policy(true, true, true);
@@ -87,15 +65,12 @@ fn sec_06_effects_3_flows_s1_the_three_passes_run_after_the_cut_in_the_spec_orde
         vec![Pass::Captions, Pass::Speeds, Pass::Decorations],
         "§3's own order: captions, then speeds, then decorations"
     );
-    // Each pass is the one §3 numbers it as: the filter is keyed on the policy row, not on a list order.
     assert!(naivepost::policy::pass_runs(&all_on, Pass::Captions));
     assert!(naivepost::policy::pass_runs(&all_on, Pass::Speeds));
     assert!(naivepost::policy::pass_runs(&all_on, Pass::Decorations));
 }
 
-/// All eight switch combinations: a pass that is off is ABSENT from the order, never present-and-refused.
-/// That is F2.14's sentence made testable — "a context that says 'no captions, no speed changes, no
-/// effects' means those jobs are never called, not called and told to return nothing".
+/// All eight switch combinations: an off pass is absent from the order, never present-and-refused (F2.14).
 #[test]
 fn sec_06_effects_3_flows_s1_a_pass_the_policy_switched_off_is_never_dialed() {
     for (captions, speeds, decorations) in all_threes() {
@@ -113,7 +88,6 @@ fn sec_06_effects_3_flows_s1_a_pass_the_policy_switched_off_is_never_dialed() {
             order, expected,
             "switches ({captions}, {speeds}, {decorations}) must dial exactly {expected:?}"
         );
-        // Every off pass is absent rather than present-and-empty: the count IS the number of asks.
         for (on, pass) in [
             (captions, Pass::Captions),
             (speeds, Pass::Speeds),
@@ -127,12 +101,10 @@ fn sec_06_effects_3_flows_s1_a_pass_the_policy_switched_off_is_never_dialed() {
             }
         }
     }
-    // Nothing on: an empty order, which `run_after_cut` reads as "nothing to ask" and logs NOTHING —
-    // a zero-count line would claim a pass ran.
+    // Nothing on: an empty order, for which `run_after_cut` logs nothing.
     assert!(cut_suggest_passes::order(&policy(false, false, false)).is_empty());
 }
 
-/// All eight (on, on, on) triples, in a fixed order so a failure names the triple.
 fn all_threes() -> Vec<(bool, bool, bool)> {
     let mut out = Vec::new();
     for a in [true, false] {
@@ -145,9 +117,7 @@ fn all_threes() -> Vec<(bool, bool, bool)> {
     out
 }
 
-/// The order filter, not the buttons' grey-out, is what makes "never called" true: the doors' own predicate
-/// is a SEPARATE question (can this press run now?), so a page could still offer a press whose pass the
-/// policy has switched off. `order` is the one that decides whether the endpoint is dialled at all.
+/// `order`, not the doors' grey-out predicate, decides whether a pass's endpoint is dialled at all.
 #[test]
 fn sec_06_effects_3_flows_s1_the_order_filter_is_not_the_buttons_grey_out() {
     let no_captions = policy(false, true, true);
@@ -155,26 +125,20 @@ fn sec_06_effects_3_flows_s1_the_order_filter_is_not_the_buttons_grey_out() {
         !cut_suggest_passes::order(&no_captions).contains(&Pass::Captions),
         "the captions pass is not asked, whatever the widget does"
     );
-    // The door's predicate answers the OTHER question and stays consultable: asking it does not dial anything.
     assert!(!naivepost::policy::pass_runs(&no_captions, Pass::Captions));
     assert!(naivepost::policy::pass_runs(&no_captions, Pass::Speeds));
-    // And the two remaining passes keep their relative order when the first is off — dropping one does not
-    // renumber the others or reorder what is left.
+    // Dropping one pass keeps the other two in their order.
     assert_eq!(
         cut_suggest_passes::order(&no_captions),
         vec![Pass::Speeds, Pass::Decorations]
     );
 }
 
-// ---- S2: one answer, two shapes ----------------------------------------------------------------------
-
-/// §3: the passes get ONE JSON reply the app parses, AND the rewrite's tool shapes. Same caption, both
-/// spellings, one verdict: the tool-call route writes it into the same `Clips` batch the prose parser reads
-/// the same entry from, so the two cannot disagree about what was asked for.
+/// §3: the one JSON reply and the rewrite's tool shapes give one verdict, written into the same `Clips` batch.
 #[test]
 fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same_captions() {
     let args = r#"{"clip":1,"start":0.4,"end":2.2,"text":"a caption said once"}"#;
-    // Shape 1 — the rewrite's tool round: add_caption, then finish.
+    // Shape 1, the rewrite's tool round: add_caption, then finish.
     let mut via_tools = batch();
     let run = run_with(
         Turn {
@@ -200,7 +164,7 @@ fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same
     );
     assert_eq!(placed[0].text, "a caption said once");
 
-    // Shape 2 — the one JSON reply, the document the prompt specifies.
+    // Shape 2, the one JSON reply.
     let prose =
         r#"{"clips":[{"i":1,"fx":[{"start":0.4,"end":2.2,"text":"a caption said once"}]}]}"#;
     let calls = captions_ask::parse_captions(prose).expect("the prose document parses");
@@ -216,7 +180,6 @@ fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same
         placed,
         "one answer, two shapes: the caption is identical either way"
     );
-    // And the tool call's own arguments parse through the SAME reader the prose path ends in.
     let direct =
         captions_ask::call_of_args(&serde_json::from_str::<serde_json::Value>(args).unwrap())
             .expect("the call's args read as a caption");
@@ -226,11 +189,9 @@ fn sec_06_effects_3_flows_s2_a_tool_call_round_and_one_json_reply_place_the_same
     );
 }
 
-/// The speed and decoration tools answer their own work through the dispatcher, and the malformed call is
-/// an ANSWER the model can correct itself from (`{"error": …}`), never a silent no-op.
+/// The speed and decoration tools answer through the dispatcher; a malformed call is a correctable `{"error": …}`.
 #[test]
 fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_work() {
-    // set_clip_speed: tool shape vs the {"speeds":[…]} prose document.
     let mut via_tools = batch();
     run_with(
         Turn {
@@ -246,7 +207,6 @@ fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_wor
     let speeds = speeds_ask::parse_speeds(r#"{"speeds":[{"clip":2,"rate":2.0}]}"#);
     assert_eq!(speeds.len(), 1, "the prose shape parses one rate");
     assert_eq!(speeds[0], cut_speed_pass::Call { clip: 2, rate: 2.0 });
-    // Both shapes leave the batch holding the same applied rate on the same clip.
     let mut via_prose = batch();
     via_prose.set_clip_speed(speeds[0].clip, speeds[0].rate);
     let applied = |clips: &Clips| {
@@ -262,7 +222,6 @@ fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_wor
         "one rate, two shapes, one batch state"
     );
 
-    // add_effect: tool shape vs the {"fx":[…]} prose document.
     let mut fx_tools = batch();
     run_with(
         Turn {
@@ -297,7 +256,7 @@ fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_wor
         "the tool shape and the prose shape decide one way"
     );
 
-    // A call with no arguments is refused in words, not dropped: §2 S6 sends this text back to the model.
+    // A call with no arguments is refused in words (§2 S6 sends this back to the model).
     for bare in ["add_caption", "set_clip_speed", "add_effect"] {
         let answer = clip_rules_tools_leg::answer(&common::call(bare, "{}"), &mut batch());
         assert!(
@@ -305,7 +264,6 @@ fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_wor
             "{bare} with no arguments must answer with the tool's error shape: {answer}"
         );
     }
-    // An unknown tool name is likewise an answer, not a crash.
     let unknown =
         clip_rules_tools_leg::answer(&common::call("paint_the_picture", "{}"), &mut batch());
     assert!(
@@ -314,14 +272,10 @@ fn sec_06_effects_3_flows_s2_the_speed_and_decoration_tools_answer_their_own_wor
     );
 }
 
-/// The round bookkeeping the leg module exists for: `>>> <step>: round N of M — …` lines come from a real
-/// loop, and an answer that parsed needs no second ask. This is what kept `>>> captions: round 1 of 8 — …`
-/// unprintable before the loop existed.
+/// The round lines come from a real loop, and an answer that parsed needs no second ask.
 #[test]
 fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round() {
-    // First turn already in hand, answering in prose AND calling finish: the whole answer in one request,
-    // so the loop must NOT dial again. (A prose answer with no `finish` is not complete, and §2's own rule
-    // then nudges for it — pinned by the second half of this test.)
+    // The first turn answers in prose and calls `finish`: one request, no second dial.
     let asked = std::cell::Cell::new(0usize);
     let mut clips = batch();
     let run = clip_rules_tools_leg::run_over_batch_from(
@@ -360,8 +314,7 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
         "the only call was `finish`, which is the end of the flow, not the pass's work"
     );
 
-    // A prose answer that never called `finish` is incomplete, and §2 answers it with ONE nudge rather than
-    // a re-ask of the question: exactly one further round, and the conversation still ends on the answer.
+    // A prose answer that never called `finish` gets one nudge, not a re-ask.
     let mut nudged = 0usize;
     let mut nudged_batch = batch();
     let nudge_run = clip_rules_tools_leg::run_over_batch_from(
@@ -397,8 +350,7 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
         nudge_run.run.logs
     );
 
-    // A round that DID call a tool costs exactly one further ask (the nudge or the next answer), and the
-    // round line is said for the round that called.
+    // A round that called a tool costs exactly one further ask, and its round line is said.
     let mut asked2 = 0usize;
     let mut fx_batch = batch();
     let run2 = clip_rules_tools_leg::run_over_batch_from(
@@ -436,11 +388,10 @@ fn sec_06_effects_3_flows_s2_a_prose_answer_is_not_asked_again_as_a_tool_round()
     );
 }
 
-/// The three passes share ONE answering door, which is the reason a call and a prose answer cannot drift.
+/// The three passes share one answering door, so a call and a prose answer cannot drift.
 #[test]
 fn sec_06_effects_3_flows_s2_one_door_answers_both_shapes() {
-    // A call for a clip outside the batch is the §3.1 error naming the batch size — the sentence §F3.9's
-    // retry path feeds back to the model.
+    // A call for a clip outside the batch is §3.1's error naming the batch size.
     let outside = clip_rules_tools_leg::answer(
         &common::call(
             "add_caption",

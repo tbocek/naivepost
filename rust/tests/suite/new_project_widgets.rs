@@ -1,6 +1,5 @@
-//! §03-shell.md F0.8 New project — through the widgets. The header bar's ＋ New decides nothing: it
-//! draws [`naivepost::new_project`]'s strings and forwards its press, so what these checks assert is
-//! that a click asked rather than emptied (spec/00-principles.md §5).
+//! §03-shell.md F0.8 New project through the widgets: ＋ New draws [`naivepost::new_project`]'s strings and
+//! forwards its press, so a click asks rather than empties.
 
 use std::path::Path;
 
@@ -10,8 +9,7 @@ use common::{fixture_dir, settle};
 use naivepost::new_project;
 use naivepost::ui;
 
-/// One running GTK application for this test binary, taken in turn by the checks below — the same
-/// single-main-loop arrangement tests/suite/smoke.rs needs for the same reason.
+/// One running GTK application for this test binary, taken in turn by the checks below.
 fn window_round() {
     common::one_app_round(|app| {
         check_button_and_dialog(app);
@@ -46,9 +44,7 @@ static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 static RAN_S1: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_BUTTONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// S1 through the real button: ▶ has a run standing, so ＋ New refuses rather than pulling the
-/// session's inputs out from under it. The refusal is the SAME sentence `new_project::press`'s first
-/// arm returns, and nothing else moves: no emptied sources, no log line, no dialog.
+/// S1: with a run standing ＋ New refuses with `new_project::press`'s sentence, and nothing else moves.
 fn check_the_run_refuses_new(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -93,8 +89,7 @@ fn check_the_run_refuses_new(app: &adw::Application) {
         ui::window_logs()
     );
 
-    // The flowchart asks "a run is on?" BEFORE "session empty?", so a run outranks even a session
-    // with nothing to lose — the gate's precedence, read at the seam the button just went through.
+    // A run outranks even an empty session: the gate's precedence.
     assert_eq!(
         new_project::press(true, true, Path::new("/tmp/whatever.naivepost")),
         new_project::Gate::Refused {
@@ -120,10 +115,8 @@ fn f0_8_s1_the_new_button_is_refused_while_a_run_is_on() {
     );
 }
 
-/// The answer a button of this dialog stands for. libadwaita 0.9 keeps the response id on the C side
-/// only (no binding accessor, and the buttons carry no distinguishing widget name — both read
-/// `GtkButton`), so the label is the one thing on screen that identifies it: map each label back to the
-/// id §F0.8 names it by. Order still comes from the walk, which is the point of the assertion.
+/// The response id a dialog button stands for, mapped back from its label: libadwaita 0.9 keeps the id on the
+/// C side only, and every button is named `GtkButton`.
 fn response_id_of(button: &gtk4::Button) -> String {
     use gtk4::prelude::*;
     let label = button.label().unwrap_or_default().to_string();
@@ -136,10 +129,7 @@ fn response_id_of(button: &gtk4::Button) -> String {
     }
 }
 
-/// Walk one widget's direct children in pack order (GTK 4's non-generic accessor — `observe_children`
-/// returns a `ListModel` of `glib::Object`, whose iterator asserts the item type and so cannot be
-/// walked generically here). Adwaita puts its boxes behind generic container types, so the walk does
-/// not assume which ones.
+/// One widget's direct child by index (`observe_children`'s typed iterator cannot walk generic containers).
 fn nth_child(widget: &gtk4::Widget, index: usize) -> Option<gtk4::Widget> {
     let mut cursor = widget.first_child();
     let mut seen = 0usize;
@@ -153,9 +143,7 @@ fn nth_child(widget: &gtk4::Widget, index: usize) -> Option<gtk4::Widget> {
     None
 }
 
-/// Collect every action button's response id under `root`, left to right. `adw::MessageDialog` packs
-/// its answers into an inner box in add order, so walking depth-first yields them in the order a person
-/// reads them — which is what §F0.8 pins and what no `response_label` call can answer.
+/// Every action button's response id under `root`, depth-first, which is the order a person reads them.
 fn collect_button_ids(root: &gtk4::Widget, ids: &mut Vec<String>) {
     use gtk4::prelude::*;
     if let Some(button) = root.downcast_ref::<gtk4::Button>() {
@@ -179,9 +167,7 @@ fn f0_8_s3_the_new_button_asks_before_it_empties_anything() {
     );
 }
 
-/// The button is there with §1's tooltip; pressing it on a session that has something in it changes
-/// nothing on screen — no refusal, no emptied project — because S3 asks first and the answer comes
-/// later. And the dialog it shows is drawn from `new_project`'s strings rather than its own.
+/// S3 asks first: ＋ New on a non-empty session changes nothing yet, and the dialog uses `new_project`'s strings.
 fn check_button_and_dialog(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -195,8 +181,6 @@ fn check_button_and_dialog(app: &adw::Application) {
     );
 
     new_.emit_clicked();
-    // S3 is a question, so the window says nothing yet: no refusal (S1) and nothing emptied. The
-    // status line is the only place this flow can speak, and it stays quiet until an answer.
     assert_eq!(
         ui::state(&window).status,
         "",
@@ -211,8 +195,6 @@ fn check_button_and_dialog(app: &adw::Application) {
     );
     asked.close();
 
-    // The dialog itself, built from the module's strings: the question as its heading, and for a
-    // session that never had a name, the paragraph that says so.
     let detail = new_project::confirm_detail(&naivepost::startup::session_dir(Path::new("/tmp/x")));
     let dialog = ui::new_project_confirm(None, &detail);
     assert_eq!(dialog.heading().as_deref(), Some(new_project::QUESTION));
@@ -231,9 +213,7 @@ fn check_button_and_dialog(app: &adw::Application) {
     dialog.destroy();
 }
 
-/// S3's button row, which §F0.8 spells out: "buttons at the bottom right, left to right: Cancel,
-/// 'Start new…'". Order is not decoration here — a destructive button on the left of Cancel invites a
-/// blind click — so both labels, both positions and only `start` reading as dangerous are pinned.
+/// Order matters (a destructive button left of Cancel invites a blind click); only `start` reads as dangerous.
 #[test]
 fn f0_8_s3_the_question_offers_cancel_then_start_new() {
     common::pin_private_cwd();
@@ -244,15 +224,11 @@ fn f0_8_s3_the_question_offers_cancel_then_start_new() {
     );
 }
 
-/// The row itself, asserted where the buttons live: `adw::MessageDialog` keeps its action buttons in
-/// its action area in the order they were added, so walking that box left to right IS the order a
-/// person reads. `response_label` cannot answer position, and libadwaita 0.9 exposes no `buttons()`
-/// accessor, so this walks the widget tree instead of trusting the add order.
+/// Reads the order off the widget tree: `response_label` cannot answer position and there is no `buttons()`.
 fn check_the_button_row(app: &adw::Application) {
     let _ = app;
     let detail = new_project::confirm_detail(&naivepost::startup::session_dir(Path::new("/tmp/x")));
     let dialog = ui::new_project_confirm(None, &detail);
-    // Labels first: each id must carry §F0.8's own words.
     assert_eq!(dialog.response_label("cancel"), "Cancel");
     assert_eq!(dialog.response_label("start"), new_project::BUTTON);
     assert_eq!(
@@ -265,7 +241,6 @@ fn check_the_button_row(app: &adw::Application) {
         adw::ResponseAppearance::Destructive,
         "Cancel must never read as the dangerous choice"
     );
-    // Then the order, read off the widgets rather than off the add calls.
     let mut ids: Vec<String> = Vec::new();
     collect_button_ids(dialog.upcast_ref(), &mut ids);
     assert_eq!(
@@ -282,11 +257,7 @@ fn f0_8_s2_an_empty_session_is_not_asked_and_names_the_folder() {
     window_round();
 }
 
-/// S2 through the real button: a session with nothing in it has nothing to throw away, so the press
-/// does NOT ask — it goes on to name the folder. The desktop's folder sheet cannot be answered in a
-/// headless container (that is why `open_folder`'s checks drive the seam behind the chooser too), so
-/// what this proves is the branch: no refusal, no confirmation, and above all no emptied project — the
-/// session stays exactly as empty as it was.
+/// S2: no refusal, no confirmation, and the session stays empty; the folder sheet itself is not answered here.
 fn empty_session_goes_straight_to_naming(app: &adw::Application) {
     let root = common::temp_dir("empty-press");
     let blank_folder = root.join("blank.naivepost");
@@ -306,8 +277,6 @@ fn empty_session_goes_straight_to_naming(app: &adw::Application) {
         .expect("the header bar has a New button")
         .emit_clicked();
 
-    // Nothing said: S1's refusal would have appeared on the status line, and S3's question would have
-    // left it quiet but put a dialog on screen. Here the press moved straight past both.
     assert_eq!(
         ui::state(&window).status,
         "",
@@ -321,9 +290,7 @@ fn empty_session_goes_straight_to_naming(app: &adw::Application) {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// S4's sheet, seen on the widget that shows it: the default name is there to be typed over, and the
-/// `-2`/`-3` walk already ran — with `2026-10-20.naivepost` and `2026-10-20-2.naivepost` taken, the box
-/// offers `-3`. The day is handed in rather than read from a clock, so no check depends on midnight.
+/// S4's sheet offers `-3` when the date and `-2` are taken; the day is handed in, so midnight does not matter.
 fn naming_dialog_carries_the_default_name(app: &adw::Application) {
     let _ = app;
     let root = common::temp_dir_tagged("ask-default");
@@ -350,26 +317,18 @@ fn f0_8_s4_the_naming_dialog_carries_the_default_name_to_type_over() {
     );
 }
 
-/// S4 through the real button on an empty session (S2 sends that straight to naming): the press put up
-/// the naming sheet, its default name skipped the date that was already taken, and nothing else moved.
-/// The desktop's sheet cannot be typed into headlessly, so what this proves is the ask and the default;
-/// [`f0_8_s5_a_name_holding_a_project_is_refused_through_the_window`] answers it through the same door
-/// the sheet's callback calls.
+/// S4 through the real button: the naming sheet asks with a default that skips a taken date; nothing moves.
 fn press_asks_for_a_name_before_anything_changes(app: &adw::Application) {
-    // The day the program itself would use, read the same way it reads it.
     let today = || {
         glib::DateTime::now_local()
             .and_then(|day| day.format("%F").map(|day| day.to_string()))
             .unwrap_or_default()
     };
-    // The window names its own folder from `std::env::current_dir()`, and the sheet it opens stands in
-    // that folder's PARENT (the default project lives under it), so the stand-in goes where the walk
-    // looks — otherwise the taken date is invisible to it.
+    // The sheet stands in the session folder's parent, so the taken date is planted where the walk looks.
     let root = std::env::current_dir().expect("the test pins a private cwd");
     let day = today();
     let session = startup_session_of(&root);
     std::fs::create_dir_all(&session).unwrap();
-    // Stand the default name out of the way so the free-name walk has something to skip.
     let taken = root.join(format!("{day}.naivepost"));
     std::fs::create_dir_all(&taken).unwrap();
 
@@ -410,7 +369,6 @@ fn press_asks_for_a_name_before_anything_changes(app: &adw::Application) {
         format!("{day}.naivepost"),
         "the taken date was skipped"
     );
-    // And the press itself changed nothing: creating waits for the answer.
     assert_eq!(ui::state(&window).status, "", "naming says nothing yet");
     assert!(ui::session_sources().is_empty(), "the session stayed empty");
     assert!(ui::window_logs().is_empty(), "{:?}", ui::window_logs());
@@ -419,8 +377,7 @@ fn press_asks_for_a_name_before_anything_changes(app: &adw::Application) {
     std::fs::remove_dir_all(&taken).ok();
 }
 
-/// Where the working session sits for this root — the folder `startup::session_dir` names, reached the
-/// way the window reaches it.
+/// The working session folder for this root, as the window reaches it.
 fn startup_session_of(root: &Path) -> std::path::PathBuf {
     naivepost::startup::session_dir(root)
 }
@@ -445,8 +402,7 @@ fn f0_8_s5_a_name_holding_a_project_is_refused_through_the_window() {
     );
 }
 
-/// S5 answered through the window's own door: the status line says which project was in the way, the
-/// session keeps everything it had, and no log line pretends anything happened.
+/// S5 through the window's own door: the status names the project in the way; session and log are untouched.
 fn refused_name_is_not_applied(app: &adw::Application) {
     let fixture = fixture_dir();
     let model = naivepost::project::load(&fixture).expect("fixture loads");
@@ -456,8 +412,6 @@ fn refused_name_is_not_applied(app: &adw::Application) {
     assert!(!before.is_empty(), "the fixture has sources to keep");
 
     let root = common::temp_dir_tagged("refused");
-    // What the sheet hands back when the person types `jan`: the folder the name points at, under the
-    // folder they were standing in.
     let taken = root.join("jan.naivepost");
     std::fs::create_dir_all(&taken).unwrap();
     naivepost::project::save(&naivepost::project::Project::default(), &taken).unwrap();
@@ -466,7 +420,7 @@ fn refused_name_is_not_applied(app: &adw::Application) {
     let session = ui::session_handle();
     ui::window::clear_logs_for_test();
     ui::window::name_chosen(&root, Some(&taken), &status, &session);
-    // F0.8 S6 builds the window again on the new folder (a refusal keeps it): read the one that is up.
+    // S6 rebuilds the window on the new folder (a refusal keeps it): read the one that is up.
     let window = ui::window::main_window();
 
     assert_eq!(
@@ -494,8 +448,7 @@ fn f0_8_s6_a_typed_name_is_applied_through_the_window() {
     );
 }
 
-/// S6 answering a TYPED name (no suffix typed, a folder that does not exist yet): the blank project is
-/// written where the name pointed, applied to the session, logged and said.
+/// S6 for a typed name without the suffix, in a folder not there yet: written, applied, logged and said.
 fn typed_name_is_applied(app: &adw::Application) {
     let fixture = fixture_dir();
     let model = naivepost::project::load(&fixture).expect("fixture loads");
@@ -513,7 +466,7 @@ fn typed_name_is_applied(app: &adw::Application) {
     // Typed as `fresh`, standing in `elsewhere`: the suffix is the rule's, not the sheet's.
     let typed = root.join("elsewhere/fresh");
     ui::window::name_chosen(&root, Some(&typed), &status, &session);
-    // F0.8 S6 builds the window again on the new folder (a refusal keeps it): read the one that is up.
+    // S6 rebuilds the window on the new folder (a refusal keeps it): read the one that is up.
     let window = ui::window::main_window();
 
     let written = root.join("elsewhere/fresh.naivepost");
@@ -558,17 +511,8 @@ fn f0_8_s6_the_choosers_follow_a_project_created_outside_the_root() {
     );
 }
 
-/// S6's "chooser folders follow the chosen folder when outside the root", on the two choosers besides
-/// Add source files. The desktop's sheets cannot be typed into headlessly, so each is reached the way
-/// every other check here reaches one: ＋ New through its real button (the sheet it opens is the one the
-/// press set, read back with `last_ask`), Open through the same body its button's callback calls
-/// (`open_folder`, which is what `ask_open_project`'s answer forwards to) after the press has put up and
-/// configured that chooser (`last_open_ask_for_test`).
-///
-/// It runs LAST in `window_round` because a new project becomes this window's live session here. The
-/// no-remembered-folder case is the one `applied_new_project_moves_the_window` already asserts (a project
-/// under the root leaves `chooser_dir()` None, and that check reads it back); what follows is the case
-/// that MOVES them — by now earlier checks have applied an outside-the-root project, so the folder is set.
+/// S6: the Open and ＋ New choosers follow a project created outside the root. Runs last in `window_round`:
+/// the new project becomes this window's live session.
 fn choosers_follow_a_project_outside_the_root(app: &adw::Application) {
     let fixture = fixture_dir();
     let model = naivepost::project::load(&fixture).expect("fixture loads");
@@ -586,7 +530,7 @@ fn choosers_follow_a_project_outside_the_root(app: &adw::Application) {
         .clone()
         .expect("outside the root names a folder");
     naivepost::ui::new_apply::apply(&created, &session, &status);
-    // F0.8 S6 builds the window again on the new folder (a refusal keeps it): read the one that is up.
+    // S6 rebuilds the window on the new folder (a refusal keeps it): read the one that is up.
     let window = ui::window::main_window();
     assert_eq!(
         naivepost::ui::new_apply::chooser_dir().as_deref(),
@@ -602,14 +546,12 @@ fn choosers_follow_a_project_outside_the_root(app: &adw::Application) {
         Some(chosen.as_path()),
         "S4's sheet follows the chosen folder"
     );
-    // And the default name it offers was walked in that same folder, not in the old one.
     assert!(
         asked.initial_name().is_some(),
         "the sheet still carries a name to type over"
     );
 
-    // Open: the press configures the chooser exactly as Add's does, so the seam proves the folder; the
-    // answer afterwards goes through the body the chooser's callback calls (`open_folder`).
+    // Open's press configures the chooser as Add's does; its answer goes through `open_folder`.
     ui::open_button(&window)
         .expect("the header bar has an Open button")
         .emit_clicked();
@@ -623,11 +565,7 @@ fn choosers_follow_a_project_outside_the_root(app: &adw::Application) {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// S6 through the window: applying a created project replaces the live session, logs its line, puts
-/// its sentence on the status line, remembers the pair, and moves the choosers. The chooser itself is
-/// the desktop's sheet, so the test hands the same `Created` the chooser's callback gets to the same
-/// body that callback calls (`new_apply::apply`) — every rule still runs for real, including the write
-/// to disk.
+/// S6 through `new_apply::apply`, the body the chooser's callback calls: session swapped, logged, said, remembered.
 fn applied_new_project_moves_the_window(app: &adw::Application) {
     let fixture = fixture_dir();
     let model = naivepost::project::load(&fixture).expect("fixture loads");
@@ -637,8 +575,7 @@ fn applied_new_project_moves_the_window(app: &adw::Application) {
     assert!(!before.is_empty(), "the fixture has sources to lose");
 
     let root = common::temp_dir("applied");
-    // The chooser's answer is the folder that IS the new project (01 §1), so its own name is what
-    // `create` is given and `created.path` comes back as that same folder.
+    // The chooser's answer is the folder that is the new project (01 §1).
     let created =
         new_project::create(&root, &root, "fresh.naivepost").expect("a free name creates");
     assert!(
@@ -653,7 +590,7 @@ fn applied_new_project_moves_the_window(app: &adw::Application) {
     let session = ui::session_handle();
     ui::window::clear_logs_for_test();
     naivepost::ui::new_apply::apply(&created, &session, &status);
-    // F0.8 S6 builds the window again on the new folder (a refusal keeps it): read the one that is up.
+    // S6 rebuilds the window on the new folder (a refusal keeps it): read the one that is up.
     let window = ui::window::main_window();
 
     // The swap: the pages read this same handle, so an empty list here IS the refreshed page.
@@ -666,7 +603,6 @@ fn applied_new_project_moves_the_window(app: &adw::Application) {
         format!("new project \u{2014} {}", created.base),
         "S6's status sentence"
     );
-    // And it is THE project folder now: every step reads and writes it, not the folder open before.
     assert_eq!(
         naivepost::startup::open_dir(),
         created.path,
@@ -677,11 +613,7 @@ fn applied_new_project_moves_the_window(app: &adw::Application) {
         "the log carries S6's line verbatim: {:?}",
         ui::window_logs()
     );
-    // S6's chooser rule, read the way the chooser reads it. The folder the sheet hands back IS the
-    // project (01 §1), so `create` is called with that folder as its parent and the bare name -- which
-    // puts the project one level below where a caller that passed the project folder itself would.
-    // Under this root the outcome is the same either way: `Created::chooser` is None because nobody
-    // chose a folder outside the root, and the defaults already point right.
+    // Under the root `Created::chooser` is None: the defaults already point right.
     assert_eq!(
         created.chooser, None,
         "a project under the root moves no chooser"
@@ -691,10 +623,7 @@ fn applied_new_project_moves_the_window(app: &adw::Application) {
         None,
         "so nothing was remembered for the choosers"
     );
-    // The case that DOES move them: a project created outside the root. `elsewhere` is the folder the
-    // sheet was standing in and `far.naivepost` the name typed into it, so the PROJECT ends up at
-    // `elsewhere/far.naivepost` while `Created::chooser` holds the parent the user actually chose --
-    // which is what "chooser folders follow the chosen folder" means.
+    // Outside the root the project lands at `elsewhere/far.naivepost` and `Created::chooser` holds `elsewhere`.
     let outside =
         new_project::create(&root, &root.join("elsewhere"), "far").expect("a free name creates");
     naivepost::ui::new_apply::apply(&outside, &session, &status);
@@ -718,8 +647,7 @@ fn f0_8_s5_a_project_already_there_is_not_applied() {
     window_round();
 }
 
-/// S5: a name that already holds a project is refused, and the refusal changes nothing — the session
-/// keeps its sources, the status line says which project was in the way, and no apply happens.
+/// S5: a name holding a project is refused; the session keeps its sources and no apply happens.
 fn already_there_is_not_applied(app: &adw::Application) {
     let fixture = fixture_dir();
     let model = naivepost::project::load(&fixture).expect("fixture loads");
@@ -729,8 +657,7 @@ fn already_there_is_not_applied(app: &adw::Application) {
     assert!(!before.is_empty(), "the fixture has sources to keep");
 
     let root = common::temp_dir("already");
-    // The sheet hands back the folder that IS the project (01 §1), so `create` gets its PARENT plus the
-    // bare name: a project at `<root>/jan.naivepost` is refused as `dir = <root>`, `named = jan`.
+    // A project at `<root>/jan.naivepost` is refused as `dir = <root>`, `named = jan`.
     let taken = root.join("jan.naivepost");
     std::fs::create_dir_all(&taken).unwrap();
     naivepost::project::save(&naivepost::project::Project::default(), &taken).unwrap();
@@ -742,11 +669,10 @@ fn already_there_is_not_applied(app: &adw::Application) {
             .contains("jan.naivepost is a project already \u{2014} open it, or pick another name"),
         "{refused}"
     );
-    // The refusal arm of the chooser's callback, through the window's own door (`name_chosen`), not by
-    // writing the status by hand: the status says it, and the session is untouched.
+    // The chooser callback's refusal arm, through the window's own door (`name_chosen`).
     let status = ui::find_status(window.upcast_ref()).expect("the window has a status line");
     ui::window::name_chosen(&root, Some(&taken), &status, &ui::session_handle());
-    // F0.8 S6 builds the window again on the new folder (a refusal keeps it): read the one that is up.
+    // S6 rebuilds the window on the new folder (a refusal keeps it): read the one that is up.
     let window = ui::window::main_window();
     assert_eq!(ui::state(&window).status, refused);
     assert_eq!(ui::session_sources(), before, "nothing half-applied");

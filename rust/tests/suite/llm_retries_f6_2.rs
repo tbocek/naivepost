@@ -1,15 +1,5 @@
-//! F6.2 — `spec/09-llm-and-tools.md` §3, retries, checked against `naivepost::llm_retry`.
-//!
-//! §3's bullets are the steps here (s1 the transport death and its ladder, s2 the one short retry, s3 the 5xx
-//! that names a device, s4 content repair in JSON mode, s5 the two numbers kept apart). Nothing sleeps and no
-//! clock runs: `run` is driven by closures, so "the fifth death asks for nothing" and "⏹ ends a four-minute wait"
-//! are assertions rather than things a reviewer hopes about.
-//!
-//! # Ids used
-//!
-//! `llm.backoffSeconds` (5, 20, 60, 120, 240) and `llm.retrySeconds` (2) — §10 lists both only in its by-area
-//! line ("backoff 5 s–4 min"), so they carry bare prefixes rather than a `P.` id. Neither is
-//! `P.eng.llmAttempts` (3 validation attempts per job) nor `P.eng.llmToolRounds`; that distinction is s5.
+//! F6.2 (09-llm-and-tools §3) retries against `naivepost::llm_retry`, driven by closures: nothing sleeps.
+//! `llm.backoffSeconds` and `llm.retrySeconds` carry bare prefixes: §10 lists them only in its by-area line.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -18,8 +8,6 @@ use crate::common::params;
 use naivepost::exchanges::Part;
 use naivepost::llm_retry as retry;
 use naivepost::roles;
-
-const ITEM: &str = "F6.2";
 
 /// A failure that reads as a dead socket, and one that reads as an answer this app cannot use.
 #[derive(Debug, Clone, Copy)]
@@ -31,17 +19,12 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// The real classifier, as the caller would hand it to `run`.
 fn died_by_words() -> impl Fn(&Failure) -> bool {
     |problem: &Failure| retry::transport_death(problem.0)
 }
 
-// ---- s1: which failures are "the server went away" -------------------------------------
-
 #[test]
 fn f6_2_s1_transport_death_words_are_matched_whole() {
-    assert_eq!(ITEM, "F6.2");
-    // §3's word list, each in the shape a real client writes it.
     for death in [
         "unexpected EOF reading stream",
         "read tcp 10.0.0.2:8731: read: connection reset by peer",
@@ -53,14 +36,12 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
     ] {
         assert!(retry::transport_death(death), "{death} is a death");
     }
-    // §3's condition words. `reset` and `refused` count beside their noun, which is how every client in use
-    // writes them; `unreachable` is specific to a socket already and stands alone.
+    // `reset` and `refused` count beside their noun; `unreachable` stands alone.
     assert!(retry::transport_death("connection reset"));
     assert!(retry::transport_death("connection refused"));
     assert!(retry::transport_death("host unreachable"));
 
-    // Near-misses that are prose. This is the whole reason for whole-word matching: a five-minute wait on a
-    // healthy server, on the strength of a sentence about the model's behaviour, is worse than no retry at all.
+    // Prose near-misses: whole words only, or a sentence about the model starts a five-minute wait.
     assert!(
         !retry::transport_death("the model refused to answer the question"),
         "bare `refused` is prose"
@@ -78,8 +59,7 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         "no death word at all"
     );
 
-    // A status code is never "the server went away" (§3, verbatim). The server answered; asking again in four
-    // minutes gets the same answer.
+    // A status code is never a death (§3): the server answered.
     assert_eq!(retry::status_of("HTTP 400 bad request"), Some(400));
     assert!(!retry::transport_death(
         "the server answered 500: internal server error"
@@ -88,8 +68,7 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
         !retry::device_failure(Some(500), "internal server error"),
         "a status alone is not a death"
     );
-    // And a port in an address is not a status — otherwise every connection failure would read as one the
-    // server sent, which is §3's rule inverted.
+    // A port in an address is not a status.
     assert_eq!(
         retry::status_of("dial tcp 127.0.0.1:8731: connect: connection refused"),
         None
@@ -99,10 +78,7 @@ fn f6_2_s1_transport_death_words_are_matched_whole() {
     ));
 }
 
-/// The address this app's own wire layer writes into every failure is not a status the server sent.
-/// `server_leg::down` formats a death as `llm (http://127.0.0.1:8731/…) is not answering: …`, and that URL holds
-/// both the label (`http`) and a three-digit quad (`127`) — read together they claimed every loopback death was an
-/// answer with status 127, which switched §3's ladder off for every LLM the app actually talks to.
+/// `server_leg::down` writes `llm (http://127.0.0.1:8731/…)`: neither `http` nor `127` is a status.
 #[test]
 fn f6_2_s1_a_urls_own_message_is_not_read_as_a_status() {
     const DEATH: &str =
@@ -112,7 +88,6 @@ fn f6_2_s1_a_urls_own_message_is_not_read_as_a_status() {
         None,
         "the address must not be read as a status: {DEATH}"
     );
-    // The same wording with a longer port and with the other scheme: the whole URL goes, not one shape of it.
     assert_eq!(
         retry::status_of(
             "llm (http://127.0.0.1:45321/v1/chat/completions) is not answering: io: eof"
@@ -127,16 +102,14 @@ fn f6_2_s1_a_urls_own_message_is_not_read_as_a_status() {
         None,
         "an https address reads the same way"
     );
-    // And once the address stops masquerading as a status, §3's own words about a death apply: this is the message
-    // a mid-call death arrives as, so it walks the ladder rather than taking the short patience.
+    // With the address gone, §3's death words apply: a mid-call death walks the ladder.
     assert!(
         retry::transport_death(DEATH),
         "§3 lists this wording as a death: {DEATH}"
     );
 }
 
-/// Blanking an address must not cost §3 the statuses it DOES honour: a labelled status stays a status, and an
-/// unlabelled number stays prose ("a status code is never the server went away" cuts both ways).
+/// A labelled status stays a status and an unlabelled number stays prose.
 #[test]
 fn f6_2_s1_a_labelled_status_still_reads_after_the_url_goes() {
     assert_eq!(
@@ -153,8 +126,6 @@ fn f6_2_s1_a_labelled_status_still_reads_after_the_url_goes() {
         !retry::transport_death("HTTP 500 internal server error"),
         "a named status is not a death"
     );
-    // A death that also names the address AND a real labelled status: the address goes, the status stands, and §3
-    // files it as an answer because the server did answer.
     let both = "llm (http://127.0.0.1:8731/v1/models) answered HTTP 503: overloaded";
     assert_eq!(
         retry::status_of(both),
@@ -165,8 +136,6 @@ fn f6_2_s1_a_labelled_status_still_reads_after_the_url_goes() {
 
 #[test]
 fn f6_2_s1_the_ladder_and_its_log() {
-    assert_eq!(ITEM, "F6.2");
-    // Five waits, in order, outlasting a container restart and a weight load (§3; §10's "backoff 5 s–4 min").
     assert_eq!(retry::BACKOFF_SECONDS, [5, 20, 60, 120, 240]);
     for (failure, want) in retry::BACKOFF_SECONDS.into_iter().enumerate() {
         assert_eq!(
@@ -175,18 +144,15 @@ fn f6_2_s1_the_ladder_and_its_log() {
             "failure {failure}"
         );
     }
-    // The patience runs out: a sixth death is a server that is not coming back, and the step fails.
     assert_eq!(retry::wait_seconds(true, 5), None);
     assert_eq!(retry::wait_seconds(true, 99), None);
 
-    // Spelled as §3 spells them, not as Go's duration formatter would ("1m0s").
     let spelled: Vec<String> = retry::BACKOFF_SECONDS
         .iter()
         .map(|s| retry::wait_spelling(*s))
         .collect();
     assert_eq!(spelled, ["5 s", "20 s", "1 min", "2 min", "4 min"]);
 
-    // §3's line byte for byte — ASCII `--`, one-based count, the total from the ladder's length.
     assert_eq!(
         retry::gone_log("narrate", "connection reset by peer", 5, 0),
         ">>> narrate: the server went away mid-call (connection reset by peer) -- waiting 5 s and asking again (1 of 5)"
@@ -208,8 +174,6 @@ fn f6_2_s1_the_ladder_and_its_log() {
 
 #[test]
 fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
-    assert_eq!(ITEM, "F6.2");
-    // ⏹ pressed during a wait: the run ends there rather than sleeping through eight minutes of dead button.
     let waits = std::cell::RefCell::new(Vec::new());
     let calls = Cell::new(0);
     let run = retry::run_saying::<(), Failure>(
@@ -217,8 +181,8 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
         &mut || {
             calls.set(calls.get() + 1);
             Err(Failure("connection reset by peer"))
-        }, // The first wait is granted; during it the user stops the run (the stop lands once the wait began: a stop
-        // already down when the failure is read says no wait at all, 2026-11-21).
+        },
+        // The first wait is granted and the stop lands during it (a stop already down asks for no wait).
         &|seconds| {
             waits.borrow_mut().push(seconds);
             true
@@ -238,7 +202,7 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
         1,
         "stopped during the wait, so nothing was asked again"
     );
-    // The wait was *asked for*, with the ladder's first value — the module never sleeps, so this is the proof.
+    // The module never sleeps: the wait asked for is the proof.
     assert_eq!(*waits.borrow(), vec![retry::BACKOFF_SECONDS[0]]);
     assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
     assert!(
@@ -247,7 +211,6 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
         run.logs.join("\n")
     );
 
-    // Or the sleep itself reports the stop (the real one returns false when the context is done).
     let stopped = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Err(Failure("broken pipe")),
@@ -260,13 +223,8 @@ fn f6_2_s1_a_wait_ends_when_the_run_is_stopped() {
     assert_eq!(stopped.failures, 1);
 }
 
-// ---- s2: anything else ---------------------------------------------------------------
-
 #[test]
 fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
-    assert_eq!(ITEM, "F6.2");
-    // The first failure only: a 4xx or an unusable answer is the server stating its position, and one short
-    // retry covers the local trip-up without pretending otherwise.
     assert_eq!(retry::wait_seconds(false, 0), Some(retry::RETRY_SECONDS));
     assert_eq!(retry::wait_seconds(false, 1), None);
     assert_eq!(retry::wait_seconds(false, 2), None);
@@ -291,7 +249,6 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
     );
     assert_eq!(calls.get(), 2, "one retry, first failure only");
     assert_eq!(run.failures, 2);
-    // Only the short line — no death was claimed for a server that answered.
     assert_eq!(run.logs.len(), 1, "{}", run.logs.join("\n"));
     assert!(
         !run.logs.join("\n").contains("went away"),
@@ -302,10 +259,7 @@ fn f6_2_s2_anything_else_is_asked_again_once_after_2_s() {
 
 #[test]
 fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
-    assert_eq!(ITEM, "F6.2");
-    // Two deaths then an answer. The retry is the *same request*: `call` closes over its own arguments and is
-    // invoked unchanged, which is why a transport retry of a tool loop re-runs from the original messages rather
-    // than continuing a half-finished conversation whose tool results never arrived.
+    // The retry is the same request: `call` is invoked unchanged, so a tool loop re-runs from the original messages.
     let arguments = "narrate the third clip";
     let seen = std::cell::RefCell::new(Vec::new());
     let mut answers = VecDeque::from([
@@ -336,7 +290,6 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         seen.borrow().iter().all(|arg| *arg == arguments),
         "the same request every time"
     );
-    // The ladder is walked in order, not restarted.
     assert_eq!(*waits.borrow(), vec![5, 20]);
     let deaths: Vec<&String> = run
         .logs
@@ -356,7 +309,6 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
         run.logs.join("\n")
     );
 
-    // A call that answers first asks once and logs nothing: no waiting, no apology.
     let quiet = retry::run_saying::<(), Failure>(
         "narrate",
         &mut || Ok(()),
@@ -370,13 +322,9 @@ fn f6_2_s2_a_dead_server_is_resent_the_same_request() {
     assert!(quiet.logs.is_empty(), "{}", quiet.logs.join("\n"));
 }
 
-// ---- s3: the 5xx that names a device -------------------------------------------------
-
 #[test]
 fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
-    assert_eq!(ITEM, "F6.2");
-    // §3's new rule: an out-of-memory is not an answer about the request, it is the box having no room *yet* —
-    // which is exactly what a wait fixes. So it joins the ladder instead of being resent at once.
+    // An out-of-memory is the box having no room yet, which a wait fixes: it joins the ladder (§3).
     assert!(retry::device_failure(
         Some(500),
         "CUDA error: out of memory"
@@ -389,21 +337,17 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
         "the ladder, not the 2 s retry"
     );
 
-    // A 4xx never qualifies: that is the request's fault and no wait changes what the server objects to.
     assert!(!retry::device_failure(Some(400), "out of memory"));
-    // A 5xx that says nothing of the kind is still just an answer — one short retry, first failure only.
     assert!(!retry::device_failure(Some(500), "internal server error"));
     let plain = retry::device_failure(Some(500), "internal server error");
     assert!(!plain);
     assert_eq!(retry::wait_seconds(plain, 0), Some(retry::RETRY_SECONDS));
-    // A 2xx cannot be a device failure either: nothing failed.
     assert!(!retry::device_failure(Some(200), "ok"));
     assert!(
         !retry::device_failure(None, "out of memory"),
         "no status means no server answer to read"
     );
 
-    // Every phrase in the const is a phrase some server actually prints with a 5xx.
     for phrase in retry::DEVICE_FAILURE_PHRASES {
         let body = format!("the model server failed: {phrase} while loading weights");
         assert!(
@@ -411,38 +355,31 @@ fn f6_2_s3_a_5xx_naming_a_device_backs_off() {
             "{phrase} is not recognised"
         );
     }
-    // Case: servers shout.
     assert!(retry::device_failure(
         Some(500),
         "CUDA ERROR: OUT OF MEMORY"
     ));
 }
 
-// ---- s4: content repair in degraded (JSON) mode --------------------------------------
-
 #[test]
 fn f6_2_s4_content_repair_in_json_mode() {
-    assert_eq!(ITEM, "F6.2");
-    // The whole reply was reasoning, or no text at all: there is no answer to parse, and the model is told so.
     let reasoning = "Let me think about the cut... I will list every segment</think>";
     assert_eq!(retry::no_answer(reasoning), Some(retry::NO_ANSWER));
     assert_eq!(retry::no_answer("   \n "), Some(retry::NO_ANSWER));
     assert_eq!(retry::no_answer("{\"segments\": []}"), None);
 
-    // thinkAgain: an empty answer means the thinking budget was spent with no words, so the retry turns it off.
+    // An empty answer means the thinking budget was spent, so the retry turns it off.
     assert!(!retry::think_again(true, ""), "thinking off for the retry");
     assert!(
         retry::think_again(true, "{\"a\":1}"),
         "bad JSON keeps thinking: that model is writing and wrong"
     );
     assert!(!retry::think_again(false, "{\"a\":1}"), "it was never on");
-    // Reasoning with no answer after it is the same spent budget.
     assert!(!retry::think_again(true, "thinking hard</think>  "));
 }
 
 #[test]
 fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
-    assert_eq!(ITEM, "F6.2");
     let text_of = |message: &naivepost::exchanges::Message| match message.parts.first() {
         Some(Part::Text(text)) => text.clone(),
         other => panic!("expected text, got {other:?}"),
@@ -450,8 +387,7 @@ fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
 
     let history = retry::retry_turn(vec![], "{\"segments\": []", "not valid JSON: x", false);
     assert_eq!(history.len(), 2);
-    // The model reads its own answer first, then the correction — the other order asks it to correct a reply it
-    // has not just seen.
+    // The model reads its own answer first, then the correction.
     assert_eq!(history[0].role, "assistant");
     assert_eq!(text_of(&history[0]), "{\"segments\": []");
     assert_eq!(history[1].role, "user");
@@ -466,14 +402,12 @@ fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
         "{correction}"
     );
 
-    // An empty reply is not appended: there is no message to send, and an assistant turn holding nothing makes
-    // the history read as though the model had answered with a blank.
+    // An empty reply is not appended: a blank assistant turn reads as the model answering with nothing.
     let empty = retry::retry_turn(vec![], "   ", "no answer at all", false);
     assert_eq!(empty.len(), 1, "{}", text_of(&empty[0]));
     assert_eq!(empty[0].role, "user");
 
-    // What was already there survives in front: the correction goes at the end. `Message` has no PartialEq, so
-    // the comparison is on roles and text — which is all of it that could move.
+    // `Message` has no PartialEq, so the comparison is on roles and text.
     let earlier = retry::retry_turn(history.clone(), "x", "p", false);
     assert_eq!(earlier.len(), history.len() + 2);
     let shape = |messages: &[naivepost::exchanges::Message]| -> Vec<(String, String)> {
@@ -487,25 +421,17 @@ fn f6_2_s4_a_rejected_answer_goes_back_into_the_history() {
 
 #[test]
 fn f6_2_s4_with_tools_the_repairs_are_tool_results() {
-    assert_eq!(ITEM, "F6.2");
-    // §3: "With tools these become tool results." On that path the model is mid-round and expects its calls
-    // answered; a user turn in the middle of one reads as a new instruction and ends the round.
+    // §3: with tools the repairs are tool results; a user turn mid-round reads as a new instruction.
     let history = retry::retry_turn(vec![], "{\"a\":}", "not valid JSON: x", true);
     assert_eq!(history.last().expect("a correction").role, "tool");
     let without = retry::retry_turn(vec![], "{\"a\":}", "not valid JSON: x", false);
     assert_eq!(without.last().expect("a correction").role, "user");
 
-    // The rejected answer is still an assistant turn either way — the round's shape does not change.
     assert_eq!(history.first().expect("the answer").role, "assistant");
 }
 
-// ---- s5: the two patiences are not the same number -----------------------------------
-
 #[test]
 fn f6_2_s5_the_two_patiences_are_not_confused() {
-    assert_eq!(ITEM, "F6.2");
-    // Catalogued, with §10's by-area spelling quoted: "backoff 5 s–4 min". No `P.` row exists for either, so
-    // both carry a bare prefix and land in Family::Other.
     let ladder = params::find("llm.backoffSeconds").expect("catalogued");
     assert_eq!(ladder.from, "llm_retry::BACKOFF_SECONDS");
     assert_eq!(ladder.spelled.as_str(), "5, 20, 60, 120, 240");
@@ -520,9 +446,7 @@ fn f6_2_s5_the_two_patiences_are_not_confused() {
         );
     }
 
-    // Not the two numbers a reader might reach for. `P.eng.llmAttempts` counts *validation* attempts at one job
-    // (the JSON was rejected and asked for again); `P.eng.llmToolRounds` counts tool rounds inside one call. A
-    // job can spend three of the first inside one successful call, and a call can die five times without either.
+    // `P.eng.llmAttempts` counts validation attempts per job and `P.eng.llmToolRounds` tool rounds per call.
     assert_eq!(params::family("P.eng.llmAttempts"), params::Family::Eng);
     assert_eq!(
         roles::LLM_ATTEMPTS,
@@ -533,8 +457,6 @@ fn f6_2_s5_the_two_patiences_are_not_confused() {
     assert_ne!(retry::BACKOFF_SECONDS.len() as u32, roles::LLM_ATTEMPTS);
     assert_ne!(retry::RETRY_SECONDS as u32, roles::TOOL_ROUNDS);
 
-    // The ladder and the retry are read from the two consts, never retyped: what `wait_seconds` answers is
-    // exactly the array's contents, so changing a wait changes the log line with it.
     assert_eq!(
         retry::BACKOFF_SECONDS.len(),
         5,
@@ -551,9 +473,7 @@ fn f6_2_s5_the_two_patiences_are_not_confused() {
             Some(retry::BACKOFF_SECONDS[failure as usize])
         );
     }
-    // And the source holds no second copy of either number where a copy would matter. The two places a bare 60
-    // does appear — `wait_spelling`'s minute boundary and `gone_log`'s array length — are unit arithmetic and the
-    // ladder's size, not waits: neither could survive changing a wait, which is exactly what makes them safe.
+    // The bare 60s left in the source (`wait_spelling`'s minute, `gone_log`'s array length) are not waits.
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/llm_retry.rs"))
         .expect("the module");
     let body = |name: &str| -> String {
@@ -564,7 +484,6 @@ fn f6_2_s5_the_two_patiences_are_not_confused() {
             .unwrap_or_else(|| panic!("{name}'s body"))
             .to_string()
     };
-    // The decision reads only the two consts: no wait is a literal there.
     let decides = body("wait_seconds");
     assert!(
         decides.contains("BACKOFF_SECONDS") && decides.contains("RETRY_SECONDS"),
@@ -576,7 +495,6 @@ fn f6_2_s5_the_two_patiences_are_not_confused() {
             "{literal} in wait_seconds is a second copy of a wait: {decides}"
         );
     }
-    // The log line takes its total from the ladder rather than writing 5.
     let logged = body("gone_log");
     assert!(logged.contains("BACKOFF_SECONDS.len()"), "{logged}");
     assert!(

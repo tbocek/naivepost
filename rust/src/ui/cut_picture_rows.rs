@@ -1,6 +1,4 @@
-//! §05-cut#1-screen / §06-effects#2 — the band's PICTURE ROWS, split out of `cut_tracks` (which is
-//! at its size budget). Everything here answers one question: which extracted frame of a recording
-//! stands where on the row, and what pixels it may spend.
+//! §05-cut#1 / §06-effects#2 — the band's picture rows: which extracted frame stands where, at what pixel cost.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -11,8 +9,7 @@ use crate::ui::cut_colours::{FILM_GROUND, SLATE};
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::{clock, ui::cut_tracks};
 
-/// Inventory §D's `thumbBatch 6`: the live tape's thumbnails are "decoded in a worker in batches of
-/// 6 at the row height".
+/// Inventory §D's `thumbBatch 6`: thumbnails are decoded in a worker in batches of 6 at the row height.
 pub const THUMB_BATCH: usize = 6;
 
 pub fn first_second(paths: &[std::path::PathBuf]) -> f64 {
@@ -108,8 +105,7 @@ pub fn draw_picture_rows(
     }
 }
 
-/// One picture cell: the slate placeholder first (so an unreadable or unasked-for file still leaves
-/// a visible cell rather than a hole), then.
+/// The slate placeholder first, so an unreadable or unasked-for file still leaves a visible cell.
 fn paint_frame_cell(
     cr: &cairo::Context,
     path: &std::path::Path,
@@ -135,8 +131,7 @@ fn paint_frame_cell(
         }
         return;
     }
-    // Whole pixels, at most the cell's own box: gdk-pixbuf scales on the way in, so nothing here
-    // holds a 960 px frame in memory or does its own fit maths.
+    // gdk-pixbuf scales on the way in, so no 960 px frame is held in memory.
     let (cw, ch) = (width.max(1.0) as i32, height.max(1.0) as i32);
     let Ok(pixbuf) = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, cw, ch, false) else {
         return;
@@ -148,13 +143,10 @@ fn paint_frame_cell(
     let _ = cr.paint();
 }
 
-// ---- the live page's decodes: a worker, a cache, a repaint ---------------------------------------
-
 pub(crate) type ThumbKey = (PathBuf, i32);
 
-/// What the worker hands back: the key, and the frame's premultiplied ARGB32 pixels with their
-/// width and height (`None` when the file would not decode). Plain bytes, because a cairo surface
-/// may only live on its thread.
+/// Premultiplied ARGB32 pixels with width and height (`None`: would not decode); plain bytes, because a cairo
+/// surface may only live on its thread.
 type Decoded = Vec<(ThumbKey, Option<(Vec<u8>, i32, i32)>)>;
 
 pub fn thumbs_for_test() -> (usize, usize) {
@@ -187,8 +179,6 @@ pub fn repaint_bands() {
     });
 }
 
-/// The frame at `path` decoded at `height` px tall, if the worker has delivered it; otherwise asks
-/// for it once.
 fn decoded(path: &std::path::Path, height: i32) -> Option<cairo::ImageSurface> {
     let key: ThumbKey = (path.to_path_buf(), height);
     if let Some(found) = CUT_PAGE.with(|CutPage { thumbs, .. }| thumbs.borrow().get(&key).cloned())
@@ -262,17 +252,12 @@ fn ask_worker(key: ThumbKey) {
             *worker = Some(ask);
         }
         if let Some(worker) = worker.as_ref() {
-            // A worker that is gone (it never is while the app runs) leaves the cell on its
-            // placeholder.
             let _ = worker.send(key);
         }
     });
 }
 
-/// This pixbuf as a cairo ARgb32 surface, its rows copied one at a time so a JPEG whose `rowstride`
-/// is padded past `width * n_channels` still lands on cairo's unpadded stride. gdk-pixbuf hands
-/// back NON-premultiplied alpha and cairo wants it premultiplied, hence the per-pixel multiply.
-/// Same rule as `produce_paint::raster`, kept local because the band owns its own pictures.
+/// Rows copied one at a time (a JPEG's `rowstride` may be padded), and alpha premultiplied for cairo.
 fn frame_raster(pixbuf: &gtk4::gdk_pixbuf::Pixbuf) -> Option<cairo::ImageSurface> {
     let (pixels, wide, high) = frame_pixels(pixbuf)?;
     surface_of(&pixels, wide, high)

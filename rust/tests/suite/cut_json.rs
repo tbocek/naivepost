@@ -1,6 +1,5 @@
-//! §01-project-and-files#3-cutcutjson — the cut file's record and, above everything,
-//! the exact shape it writes: which keys a plain scene leaves out, and the four lane
-//! keys that never do.
+//! §01-project-and-files#3 — cut.json's record and the exact shape it writes: which keys a plain scene leaves out,
+//! and the four lane keys that never do.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,6 @@ use naivepost::layout::Tree;
 use crate::common;
 use common::{seg, temp_dir};
 
-/// A project folder inside a throwaway root, holding the given file text (or no file).
 fn with_file(tag: &str, text: Option<&str>) -> (PathBuf, Tree) {
     let root = temp_dir(tag);
     let dir = root.join("demo.naivepost");
@@ -26,7 +24,6 @@ fn read(t: &Tree) -> String {
     std::fs::read_to_string(t.cut_json()).unwrap()
 }
 
-/// §3's example, verbatim.
 const SPEC_CUT: &str = r#"{
   "segs": [{"s": 1.5, "e": 34.7, "cam": 0},
            {"s": 40.0, "e": 40.0, "ins": "assets/tier.svg?S=Dust II", "dur": 4.0, "mute": true},
@@ -45,7 +42,6 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
     let c = cut::load(&t).expect("the spec's own file loads");
 
     assert_eq!(c.segs.len(), 3);
-    // A footage scene on row 0.
     assert_eq!((c.segs[0].s, c.segs[0].e), (1.5, 34.7));
     assert_eq!(c.segs[0].cam, 0);
     // s == e with a length: the spliced card.
@@ -72,7 +68,6 @@ fn sec_01_project_and_files_3_cutcutjson_the_specs_example_round_trips() {
     assert_eq!(c.nrows, 2);
     assert_eq!(c.folds, [[34.7, 40.0]]);
 
-    // One writer, and what it writes reads back the same.
     cut::save(&c, &t).unwrap();
     assert_eq!(cut::load(&t).unwrap(), c);
 }
@@ -110,7 +105,6 @@ fn sec_01_project_and_files_3_cutcutjson_an_ordinary_segment_writes_only_what_it
             "{key} written by a plain scene\n{text}"
         );
     }
-    // And the keys an empty cut says nothing about.
     for key in [
         "\"aspect\"",
         "\"fx\"",
@@ -146,7 +140,6 @@ fn sec_01_project_and_files_3_cutcutjson_a_spliced_insert_is_s_eq_e_with_a_lengt
     assert!(!over.is_insert());
     assert!(over.is_overwrite_insert());
 
-    // Footage is neither.
     assert!(!seg(1.5, 34.7).is_overwrite_insert());
 }
 
@@ -164,8 +157,7 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
         Some(project.join("sources/sting.wav"))
     );
 
-    // A card under <root>/assets, with its declared inputs in the query — stripped
-    // from the path, kept as the pair it is.
+    // A card under <root>/assets: its declared inputs are stripped from the path and kept as the pair.
     let card = Seg {
         ins: "assets/tier.svg?S=Dust II".to_string(),
         dur: 4.0,
@@ -189,7 +181,6 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
         Some(PathBuf::from("/abs/x.wav"))
     );
 
-    // A pasted stretch of the session is seconds, not a file.
     let pasted = Seg {
         ins: "copy:12.5".to_string(),
         ..seg(0.0, 1.0)
@@ -197,7 +188,6 @@ fn sec_01_project_and_files_3_cutcutjson_ins_follows_the_one_path_rule() {
     assert_eq!(pasted.insert_asset(root, project), None);
     assert_eq!(pasted.copy_seconds(), Some(12.5));
 
-    // Footage has neither.
     let footage = seg(0.0, 1.0);
     assert_eq!(footage.insert_asset(root, project), None);
     assert_eq!(footage.copy_seconds(), None);
@@ -223,8 +213,7 @@ fn sec_01_project_and_files_3_cutcutjson_folds_are_saved_and_are_view_only() {
     assert!(text.contains("34.7") && text.contains("40.0"), "{text}");
     assert_eq!(cut::load(&t).unwrap(), c);
 
-    // Folding changes what the page shows and nothing else: the same segments with the
-    // same seconds, which is as far as "ignored by the render" reaches in this file.
+    // Folding changes what the page shows and nothing else.
     let mut unfolded = c.clone();
     unfolded.folds.clear();
     assert_eq!(unfolded.segs, c.segs);
@@ -237,7 +226,6 @@ fn sec_01_project_and_files_3_cutcutjson_nrows_is_a_floor_under_the_row_count() 
         ..Default::default()
     };
     assert_eq!(c.row_count(1), 2);
-    // A floor, not a ceiling: more recordings than the floor means more rows.
     assert_eq!(c.row_count(3), 3);
     assert_eq!(Cut::default().row_count(2), 2);
 }
@@ -255,21 +243,18 @@ fn sec_01_project_and_files_3_cutcutjson_one_function_writes_the_file_and_a_miss
     };
     cut::save(&c, &t).unwrap();
     assert_eq!(cut::load(&t).unwrap(), c);
-    // §1: files are 0644.
     let mode = std::fs::metadata(t.cut_json())
         .unwrap()
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o644);
 
-    // A file that is not JSON is an error naming the path, never a silent empty cut.
     std::fs::write(t.cut_json(), "{ not json").unwrap();
     let err = cut::load(&t).unwrap_err();
     assert!(err.contains("cut.json"), "{err}");
 }
 
-/// The maps are BTreeMap so a save is byte-stable; pinned here because the autosave
-/// rule of §2 compares bytes and a shuffled key order would look like a change.
+/// The maps are BTreeMap so a save is byte-stable: §2's autosave compares bytes.
 #[test]
 fn sec_01_project_and_files_3_cutcutjson_shift_and_rows_save_in_key_order() {
     let mut c = Cut {
@@ -287,14 +272,11 @@ fn sec_01_project_and_files_3_cutcutjson_shift_and_rows_save_in_key_order() {
     assert!(at("\"cam1\"") < at("\"cam2\""), "{text}");
     assert!(at("\"cam2\"") < at("\"cam3\""), "{text}");
 
-    // Byte-stable: the same cut saved twice writes the same bytes, which is what lets
-    // §2's autosave skip a write that changed nothing.
     let first = text.clone();
     cut::save(&c, &t).unwrap();
     assert_eq!(read(&t), first);
 }
 
-/// An effect with only the two keys every kind needs.
 fn fx(kind: &str, t: f64) -> Fx {
     Fx {
         kind: kind.to_string(),
@@ -315,7 +297,7 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
         ..fx("zoom", 12.0)
     };
     assert_eq!(zoom.effect_kind(), Some(EffectKind::Zoom));
-    // The bar is t ..= t + dur, and dur already counts the fades (06 §1).
+    // dur already counts the fades (06 §1).
     assert_eq!(zoom.spans(), (12.0, 15.0));
 
     let stop = Fx {
@@ -349,14 +331,12 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
         ..fx("volume", 8.0)
     };
     assert_eq!(volume.gain, 0.5);
-    // A label's `text` is the name, not words to draw — the kind says which.
     let label = Fx {
         text: "Q&A".to_string(),
         ..fx("label", 9.0)
     };
     assert_eq!(label.effect_kind(), Some(EffectKind::Label));
 
-    // One record for all six kinds, so every one of them round-trips through the file.
     let c = Cut {
         segs: vec![seg(0.0, 1.0)],
         fx: vec![zoom, stop, speed, text, svg, volume, label],
@@ -366,17 +346,13 @@ fn sec_01_project_and_files_3_cutcutjson_an_effect_record_carries_its_kinds_fiel
     cut::save(&c, &t).unwrap();
     assert_eq!(cut::load(&t).unwrap(), c);
 
-    // A kind this build does not know costs the cut nothing but that effect's typed view.
     let odd = fx("hologram", 1.0);
     assert_eq!(odd.effect_kind(), None);
 }
 
 #[test]
 fn sec_01_project_and_files_3_cutcutjson_ease_stores_empty_for_linear_and_is_never_filled_in() {
-    // "" IS linear, and stays "" — §1 says so explicitly, to keep old files
-    // byte-identical. So an empty ease is omitted on save (the key absent reads back as
-    // the same linear), and a name this build does not know survives untouched rather
-    // than being corrected to one it knows.
+    // "" is linear and stays "" (§1, old files byte-identical); an unknown name survives uncorrected.
     let linear = fx("text", 1.0);
     assert_eq!(linear.ease, "");
     let (_root, t) = with_file("ease-linear", None);
@@ -411,32 +387,27 @@ fn sec_01_project_and_files_3_cutcutjson_ease_stores_empty_for_linear_and_is_nev
 
 #[test]
 fn sec_01_project_and_files_3_cutcutjson_a_missing_box_falls_back_to_its_kinds_default() {
-    // A caption with no box of its own — written by an older build, or proposed by the
-    // model — goes in the lower third (06 §1 and §F3.7).
+    // A caption with no box goes in the lower third (06 §1 and §F3.7).
     let caption = fx("text", 1.0);
     assert_eq!(caption.centre(), (0.5, 0.78));
 
-    // A stored box wins, and only the parts stored are overridden.
     let placed = Fx {
         cx: Some(0.2),
         ..caption.clone()
     };
     assert_eq!(placed.centre(), (0.2, 0.78));
 
-    // A drawing is put mid-frame (§1: "svg: middle"). Its band's SIZE is not this file's
-    // to decide — 06 §F3.8 owns it — so nothing here invents a width or height.
+    // §1: "svg: middle"; its band's size is 06 §F3.8's to decide.
     assert_eq!(fx("svg", 1.0).centre(), (0.5, 0.5));
 
-    // A zoom has no output-frame default: its cx/cy are fractions of the SOURCE frame,
-    // a different frame entirely. It reports mid-frame.
+    // A zoom's cx/cy are fractions of the source frame, so it has no output-frame default.
     assert_eq!(fx("zoom", 1.0).centre(), (0.5, 0.5));
 }
 
 #[test]
 fn sec_01_project_and_files_3_cutcutjson_legacy_view_becomes_a_zoom_and_legacy_mute_becomes_snd_mute(
 ) {
-    // A "view" was a region the camera kept — the same record under a name this build
-    // calls zoom. Whatever preset name it carried is gone; the region lives in the box.
+    // A "view" is a zoom under an older name: its preset name is gone, the region lives in the box.
     let (_root, t) = with_file(
         "legacy-fx",
         Some(
@@ -453,19 +424,16 @@ fn sec_01_project_and_files_3_cutcutjson_legacy_view_becomes_a_zoom_and_legacy_m
 
     assert_eq!(c.fx[1].snd, "mute");
 
-    // Read and migrated once: neither spelling is ever written again. `snd: "mute"`
-    // legitimately contains the letters, so match the key rather than the word.
+    // Neither spelling is written again; `snd: "mute"` contains the letters, so match the key.
     cut::save(&c, &t).unwrap();
     let text = read(&t);
     assert!(!text.contains("\"view\""), "{text}");
     assert!(!text.contains("\"mute\":"), "{text}");
     assert!(text.contains("\"snd\": \"mute\""), "{text}");
-    // And the file still reads back as the migrated cut.
     assert_eq!(cut::load(&t).unwrap(), c);
 }
 
-/// 2026-11-22: cut lanes, a scene's `quiet` list, a volume's `lane` and the legacy whole-cut `sound` are gone. An older
-/// file carrying them still loads, with everything else in it, and the next save writes none of them.
+/// Cut lanes, a scene's `quiet` list, a volume's `lane` and the whole-cut `sound` still load and are not written.
 #[test]
 fn sec_01_project_and_files_3_cutcutjson_an_older_file_with_lanes_still_loads() {
     let old = r#"{

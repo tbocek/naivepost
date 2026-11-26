@@ -1,5 +1,5 @@
 //! §05 F2.10 camera follow: only a camera's own footage follows who speaks; an insert laid over the footage shows its
-//! file throughout and is left whole, and the tally counts footage only. First rewrite: it was cut at every switch.
+//! file throughout and is left whole, and the tally counts footage only.
 
 use naivepost::cut::Seg;
 use naivepost::cut_follow::{apply, tally, Switch};

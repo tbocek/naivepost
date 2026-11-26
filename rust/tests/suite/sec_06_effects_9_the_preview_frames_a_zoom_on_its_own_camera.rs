@@ -1,9 +1,5 @@
-//! §06-effects#9 (`A zoom carries cam, the row it was framed on, and the render draws it only on clips shown from
-//! that camera, never over an insert`), the preview's half. A two-camera interview: a zoom framed on one camera, then
-//! the scene's lens switched to the other, or a zoom running past its scene into a scene shown from the other camera.
-//! First rewrite: the preview walked every zoom whatever its `cam`, so it kept zooming the other camera's picture
-//! where the render shows it whole. The paused frame, the playing mask, a stop's still, the box a press can take and
-//! the zoom's plate all read the zooms the scene under that second carries, as the render's clip there does.
+//! §06-effects#9, the preview's half: the preview draws a zoom only on scenes shown from the camera it was framed
+//! on, as the render's clip there does (paused frame, playing mask, stop's still, press box, zoom plate).
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::fx_zoom::{camera_at, Camera, SETTLED};
@@ -23,7 +19,6 @@ fn scene(s: f64, e: f64, cam: i32) -> Seg {
     }
 }
 
-/// A close-up gliding in and out, framed on camera row `cam`.
 fn zoom(t: f64, dur: f64, cam: i32) -> Fx {
     Fx {
         kind: "zoom".into(),
@@ -60,7 +55,7 @@ fn interview(fx: Vec<Fx>) -> Cut {
     }
 }
 
-/// The camera the painted frame uses: paused at `line`, or playing on the live clock `live`.
+/// Paused at `line`, or playing on the live clock `live`.
 fn seen(cut: &Cut, line: f64, live: Option<f64>) -> Camera {
     let frame = preview::describe_at(
         cut,
@@ -139,8 +134,7 @@ fn sec_06_effects_9_s_a_zoom_running_into_another_camera_s_scene_stops_on_the_pr
     );
 }
 
-/// The render's own door: `plan_clips` filters each clip's effects, `camera_samples` walks them. At every sample
-/// a clip takes, the preview frames what that clip renders.
+/// The render's own door (`plan_clips`, `camera_samples`): at every sample a clip takes, the preview agrees.
 #[test]
 fn sec_06_effects_9_s_the_preview_frames_what_the_render_frames() {
     let mut fx = vec![zoom(2.0, 4.0, 0), zoom(8.0, 5.0, 1), zoom(14.0, 3.0, 0)];

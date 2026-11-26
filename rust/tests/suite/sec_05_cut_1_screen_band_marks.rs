@@ -1,10 +1,5 @@
-//! §05-cut#1-screen "Tracks": the marks a hand presses on the band — the ✕ on a green bar (badge 25) and on the
-//! selection (27), the −/+ fold badges in the dropped gaps (26) and the fold-all badge (23), each row's sound switch
-//! (29) and the lens on the scene under the line — are drawn ON the band and answered there (`ui::cut_band_marks`),
-//! the way the prototype draws and hit-tests them. The first port made them GTK buttons: grey plates over the bars
-//! and a row of crosses and lenses under the tape, while the ✕ inked on a bar took no press at all.
-//!
-//! Every press here goes through the band's own click gesture, at the place the band draws the mark.
+//! §05-cut §1 "Tracks": the ✕s, fold badges, row sound switches and lenses are drawn on the band and answered
+//! there (`ui::cut_band_marks`); every press goes through the band's click gesture at the drawn mark.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,8 +27,7 @@ fn film(s: f64, e: f64, row: i32) -> Seg {
     }
 }
 
-/// A Cut page over two cameras that both filmed 0..120 s, two kept scenes on row 1 with a dropped gap between
-/// them, and the red line inside the first scene.
+/// A Cut page over two cameras filming 0..120 s: two kept scenes on row 1 around a dropped gap, the line in the first.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -89,7 +83,6 @@ fn press(placed: &Placed) {
 fn check_the_marks_stand_where_section_1_puts_them() {
     let band_y = naivepost::cut_trim::RULER_H + tracks::SELECTION_BAND_PX / 2.0;
     let scene = ui::cut_view::band_scene_for();
-    // Badge 25: a ✕ in the middle of each green bar, in the selection band.
     for index in 0..2 {
         let cross = mark(|m| *m == Mark::SceneCross(index));
         let (x, w) = tracks::band_span_px(&scene, scene.segs[index].s, scene.segs[index].e);
@@ -98,10 +91,8 @@ fn check_the_marks_stand_where_section_1_puts_them() {
             "scene {index}'s \u{2715} sits mid-bar in the selection band: {cross:?}"
         );
     }
-    // Badge 26: the dropped 40..60 s between them wears a − (it is open).
     let fold = mark(|m| matches!(m, Mark::Fold(gap, false) if gap.0 == 40.0));
     assert!((fold.y - band_y).abs() < 0.5, "in the selection band");
-    // Badge 23 at the gutter's top, and badge 29 per row, both pinned in the gutter.
     for placed in [
         mark(|m| matches!(m, Mark::FoldAll(false))),
         mark(|m| matches!(m, Mark::RowSound(0, true))),
@@ -112,15 +103,13 @@ fn check_the_marks_stand_where_section_1_puts_them() {
             "a gutter mark sits in the gutter: {placed:?}"
         );
     }
-    // The scene under the line was filmed by both cameras, so it wears a lens per row, lit on the row it is shown
-    // from; and its own sound's speaker on its wave strip.
+    // The scene under the line was filmed by both cameras: a lens per row, lit on the row it is shown from.
     mark(|m| *m == Mark::Lens(0, true));
     mark(|m| *m == Mark::Lens(1, false));
     mark(|m| *m == Mark::SceneSound(true));
 }
 
 fn check_a_press_on_a_mark_does_its_job_and_leaves_the_line(window: &adw::ApplicationWindow) {
-    // The fold badge folds its gap; the line stays where it was.
     let fold = mark(|m| matches!(m, Mark::Fold(gap, false) if gap.0 == 40.0));
     press(&fold);
     assert!(
@@ -141,7 +130,6 @@ fn check_a_press_on_a_mark_does_its_job_and_leaves_the_line(window: &adw::Applic
         20.0,
         "a press on a mark places no line"
     );
-    // The folded gap now wears a +, which opens it again.
     let unfold = mark(|m| matches!(m, Mark::Fold(gap, true) if gap.0 == 40.0));
     press(&unfold);
     assert!(
@@ -149,7 +137,6 @@ fn check_a_press_on_a_mark_does_its_job_and_leaves_the_line(window: &adw::Applic
         "the + opened it"
     );
 
-    // The lens on row 2 shows the scene from camera 2.
     let lens = mark(|m| *m == Mark::Lens(1, false));
     press(&lens);
     assert_eq!(
@@ -163,7 +150,6 @@ fn check_a_press_on_a_mark_does_its_job_and_leaves_the_line(window: &adw::Applic
         status_text(window)
     );
 
-    // The selection's ✕ clears the band and nothing else.
     ui::draw_selection(
         window,
         naivepost::cut_select::Surface::PictureRow(0),
@@ -180,7 +166,6 @@ fn check_a_press_on_a_mark_does_its_job_and_leaves_the_line(window: &adw::Applic
     );
     assert_eq!(ui::review_cut_segs().len(), 2, "and removed no scene");
 
-    // The second scene's ✕ drops that scene.
     let cross = mark(|m| *m == Mark::SceneCross(1));
     press(&cross);
     assert_eq!(

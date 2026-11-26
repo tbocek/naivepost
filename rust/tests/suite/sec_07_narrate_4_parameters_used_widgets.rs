@@ -1,9 +1,5 @@
-//! §07-narrate#4-parameters-used over the real scrub bar: `narrate.seekDebounceMs` (120 ms) is not a number in
-//! a table, it is how long the page waits after the last move of a drag before it seeks. A drag therefore
-//! produces ONE seek — the second the finger ended on — while a transport button still seeks at once.
-//!
-//! One scenario per binary (process-wide cwd), the app-once shape every Narrate widget test uses. The players
-//! point at `/bin/true`: this container has no decoder, but the seam is still the leg's own spawn.
+//! §07-narrate#4 parameters used, over the real scrub bar: `narrate.seekDebounceMs` makes a drag ONE seek (where
+//! it ended), while a transport button still seeks at once. One scenario per binary (process-wide cwd).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,8 +17,7 @@ use common::{
 static RAN_DEBOUNCE: AtomicBool = AtomicBool::new(false);
 static RAN_BUTTON_STILL_NOW: AtomicBool = AtomicBool::new(false);
 
-/// Clips with a gap the cut removed between them: 15..25 is gone, so a seek aimed inside it must land on a
-/// boundary rather than on the second the bar was dragged to.
+/// 15..25 is cut out, so a seek aimed inside it must land on a boundary, not on the dragged second.
 fn bracketing_clips() -> Vec<Seg> {
     vec![
         Seg {
@@ -67,8 +62,7 @@ fn state_at(session: f64) -> ui::NarrateState {
     }
 }
 
-/// The session's `cut.json` is what a preview snaps against, so the scenario files the cut its clips describe
-/// (the same folder and the same reason as `f4_5_transport_widgets`).
+/// The scenario files the cut its clips describe: the session's `cut.json` is what a preview snaps against.
 fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::ApplicationWindow {
     release_last_window();
     common::pin_private_cwd();
@@ -88,7 +82,7 @@ fn narrate_page(app: &adw::Application, state: ui::NarrateState) -> adw::Applica
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Narrate");
     hold_last_window(window.clone());
-    // Every Cut-page snapshot and widget check needs a size before present() or the page collapses to one column.
+    // Sized before present(), or the page collapses to one column.
     window.set_default_size(1334, 900);
     window.present();
     ui::tab_button(&window, Page::Narrate)
@@ -107,8 +101,7 @@ fn scale(window: &adw::ApplicationWindow, name: &str) -> gtk::Scale {
         .unwrap_or_else(|| panic!("the Narrate page carries a scale named {name}"))
 }
 
-/// Dispatch the main context until `done` holds. `settle()` only drains what is already due, so a timer armed
-/// a moment ago (the scrub bar's 120 ms debounce) needs a WAITING iteration to be reached.
+/// `settle()` only drains what is already due, so the 120 ms debounce timer needs a waiting iteration.
 fn wait_until(done: impl Fn() -> bool) {
     let context = glib::MainContext::default();
     for _ in 0..2000 {
@@ -123,28 +116,26 @@ fn wait_until(done: impl Fn() -> bool) {
     );
 }
 
-/// The drag: two moves with NO dispatch between them, which is what a finger crossing the bar actually is — a
-/// burst of `value-changed` emissions. Neither may be sought at once; the last one is what survives.
+/// The drag: two moves with no dispatch between them, as a finger's burst of `value-changed`; the last survives.
 fn run_debounce(app: &adw::Application) {
     let window = narrate_page(app, state_at(5.0));
-    // One pending drag per process, so nothing from an earlier check may still be owed here.
     assert_eq!(ui::narrate_page_seek::pending_scrub_for_test(), None);
     let slider = scale(&window, "narrate-slider");
     slider.set_value(8.0);
     slider.set_value(22.0);
-    // Nothing dispatched yet: the first move must NOT have been issued, and the pending target is the LAST one.
+    // Nothing dispatched yet: the first move must not have been issued, and the pending target is the last one.
     assert_eq!(
         ui::read_state().session,
         5.0,
         "a drag does not seek per pixel -- the clock stays where it was until the bar goes quiet"
     );
-    // The bar is the finished video: its 22 s is 7 s into the second clip, the recordings' 32 s (2026-11-22).
+    // The bar is the finished video: its 22 s is 7 s into the second clip, the recordings' 32 s.
     assert_eq!(
         ui::narrate_page_seek::pending_scrub_for_test(),
         Some(32.0),
         "the drag that is owed is the second the bar ended on, not the first it passed"
     );
-    // Now let the bar be quiet: past SEEK_DEBOUNCE_MS the single owed seek is issued, at that second.
+    // Past SEEK_DEBOUNCE_MS the single owed seek is issued, at that second.
     wait_until(|| ui::narrate_page_seek::pending_scrub_for_test().is_none());
     settle();
     assert_eq!(
@@ -157,7 +148,6 @@ fn run_debounce(app: &adw::Application) {
     settle();
 }
 
-/// The other side of the rule: the debounce belongs to the drag alone. A transport press still seeks at once.
 fn run_button_still_now(app: &adw::Application) {
     let window = narrate_page(app, state_at(18.0));
     button(&window, "narrate-forward-3s").emit_by_name::<()>("clicked", &[]);
@@ -186,8 +176,8 @@ fn run_round(app: &adw::Application) {
     run_button_still_now(app);
 }
 
-/// One scenario, run ONCE: libgio lets only the first `run_with_args` acquire the default main context, so each
-/// test drives the whole round and then asserts its own flag.
+/// libgio lets only the first `run_with_args` acquire the default main context, so each test drives the whole
+/// round and then asserts its own flag.
 fn run_scenario(flag: &std::sync::atomic::AtomicBool) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

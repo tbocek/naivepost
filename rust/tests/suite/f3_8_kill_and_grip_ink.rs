@@ -1,13 +1,6 @@
-// F3.8 S1/S3 — the press affordances an effect's bar has to SHOW, not only answer.
-//
-// §A.9 states both against the bar's DRAWN width: end grips when it is ≥ `fx_band::GRIP_MIN_PX` (30), a ✕ when it is
-// ≥ `fx_band::KILL_MIN_PX` (32). Since 2026-11-20 the ✕ is not ink in the bar's middle any more (that was the strip
-// under the preview, which is gone): it is a ROUND ✕ on the band at the bar's right end, clear of the end's grip, a
-// badge like the selection's and a scene's — ringed under the pointer, a click takes the effect out. The bar's own
-// caption stops short of it.
-//
-// So these checks read PIXELS off the shared painters (`painted_surface_for_test` for a bar, `cut_tracks::paint` for
-// the band) and press the ✕ through the band's own click. One application, one entry `#[test]`, no sleeps.
+// F3.8 S1/S3, the affordances an effect's bar shows (§A.9, against its drawn width): end grips from
+// `fx_band::GRIP_MIN_PX` (30), and a round ✕ badge on the band at its right end from `KILL_MIN_PX` (32), which a click
+// takes out. Read as pixels off the shared painters. One application, one entry `#[test]`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
@@ -43,7 +36,6 @@ fn stopped_early() -> Option<String> {
     STOP_REASON.lock().unwrap().clone()
 }
 
-/// `(red, green, blue)` of the pixel at `(x, y)` of a painted surface.
 fn rgb(data: &[u8], width: i32, x: i32, y: i32) -> (u8, u8, u8) {
     let start = ((y * width + x) * 4) as usize;
     // cairo ARGB32 = BGRA bytes on little-endian; alpha is ignored here because every mark checked is opaque.
@@ -61,8 +53,6 @@ fn min_channel_sum(data: &[u8], width: i32, row: i32, from: i32, to: i32) -> u32
         .unwrap_or(u32::MAX)
 }
 
-/// Paint one view and hand back its pixels plus its width, so a check can look at rows without repeating the
-/// surface dance.
 fn paint(view: &naivepost::ui::cut_lane_paint::BarView) -> (Vec<u8>, i32, i32) {
     let surface = naivepost::ui::cut_lane_paint::painted_surface_for_test(view).expect("a surface");
     let width = surface.width();
@@ -75,7 +65,6 @@ fn whiteish((r, g, b): (u8, u8, u8)) -> bool {
     r >= 220 && g >= 220 && b >= 220
 }
 
-/// Is any pixel in this x-range of this row white? Used for "the cross is there" / "it is not".
 fn any_white_in(data: &[u8], width: i32, row: i32, from: i32, to: i32) -> bool {
     (from.max(0)..to.min(width)).any(|x| whiteish(rgb(data, width, x, row)))
 }
@@ -90,8 +79,7 @@ fn zoom_view(width: f64) -> naivepost::ui::cut_lane_paint::BarView {
     naivepost::ui::cut_lane_paint::view_for(&effect, width, ROW_H)
 }
 
-/// S3 (2026-11-20): a wide bar carries NO cross in its middle — the ✕ is the band's round badge at its right end — and
-/// its caption stops short of that badge's room.
+/// S3: the ✕ is the band's round badge at the bar's right end, and the caption stops short of its room.
 fn f3_8_s3_a_wide_bar_has_no_cross_in_its_middle() {
     assert_eq!(fx_band::KILL_MIN_PX, 32.0);
     assert!(fx_band::kill_open(32.0), "32 px opens the kill");
@@ -103,7 +91,6 @@ fn f3_8_s3_a_wide_bar_has_no_cross_in_its_middle() {
         !any_white_in(&data, width, middle, centre - 6, centre + 7),
         "white ink in the bar's middle: the old cross is still drawn"
     );
-    // A caption long enough to reach the end is cut before the round ✕'s room.
     let words = Fx {
         kind: "text".into(),
         t: 0.0,
@@ -124,16 +111,13 @@ fn f3_8_s3_a_wide_bar_has_no_cross_in_its_middle() {
     );
 }
 
-/// S1 (`ends are grips when the band is ≥ 30 px`): the two end ticks show, and only when the rule says grips exist.
 fn f3_8_s1_a_bar_with_grips_shows_two_end_ticks() {
     assert_eq!(fx_band::GRIP_MIN_PX, 30.0);
     let view = zoom_view(200.0);
     let (data, width, height) = paint(&view);
     let middle = height / 2;
-    // The grip tick is drawn INSIDE the bar's own 1 px border, at x 2 and w-3 (`GRIP_TICK_PX`), in the darker
-    // tone that border wears. The border itself is dark everywhere along the edge, so the comparison is with the
-    // same distance in from the OTHER end of a bar that has no marks at all — a bare wash — not with the middle
-    // of this one, whose caption ink would make any pixel look light.
+    // The tick sits inside the 1 px border at x 2 and w-3 (`GRIP_TICK_PX`): compared with a bare bar's same columns,
+    // not this bar's middle, whose caption ink is light.
     let bare = paint(&naivepost::ui::cut_lane_paint::BarView {
         mark: "",
         text: String::new(),
@@ -141,8 +125,6 @@ fn f3_8_s1_a_bar_with_grips_shows_two_end_ticks() {
     });
     let at_left = min_channel_sum(&data, width, middle, 2, 3);
     let at_right = min_channel_sum(&data, width, middle, width - 3, width - 2);
-    // A bare bar of the same size carries only its border at those two columns; the marked one must be darker
-    // there because the tick sits just inside it.
     let bare_left = min_channel_sum(&bare.0, bare.1, bare.2 / 2, 2, 3);
     assert!(
         at_left <= bare_left,
@@ -156,13 +138,11 @@ fn f3_8_s1_a_bar_with_grips_shows_two_end_ticks() {
         at_left < 400,
         "the left grip column reads as untouched wash: {at_left}"
     );
-    // The ticks are AT THE ENDS: the middle of such a bar is wash, neither a tick nor a cross.
     assert!(
         !whiteish(rgb(&data, width, width / 2, middle)),
         "the middle row should be bare wash"
     );
 
-    // Under the grip threshold neither end is grabbable, so neither is marked.
     let thin = zoom_view(fx_band::GRIP_MIN_PX - 1.0);
     let (thin_data, thin_w, thin_h) = paint(&thin);
     let row = thin_h / 2;
@@ -175,7 +155,7 @@ fn f3_8_s1_a_bar_with_grips_shows_two_end_ticks() {
     );
 }
 
-/// A label is §A.7's TAG beside a dashed line: it carries no kill of its own, so it wears neither mark.
+/// A label is §A.7's tag beside a dashed line, with no kill of its own: it wears neither mark.
 fn f3_8_s3_a_label_tag_draws_neither() {
     let effect = Fx {
         kind: "label".into(),
@@ -193,14 +173,11 @@ fn f3_8_s3_a_label_tag_draws_neither() {
         "a label's tag drew a kill cross: {:?}",
         rgb(&data, width, width / 2, middle)
     );
-    // The tag itself still paints (§A.7): colour at the left stub, and the dashed line reaches across.
     assert!(
         rgb(&data, width, 3, middle).2 > 0,
         "the label's tag stub did not paint at all"
     );
 }
-
-// --- the wire ------------------------------------------------------------------------------------------------------
 
 /// Two records on separate rows: a 50 s zoom (200 px, kill open) and a 5 s speed (20 px, kill closed).
 fn two_records() -> Cut {
@@ -230,7 +207,6 @@ fn two_records() -> Cut {
     }
 }
 
-/// The band's pixel at `(x, y)` as the page paints it now.
 fn band_rgb(x: f64, y: f64) -> (u8, u8, u8) {
     let scene = ui::cut_view::band_scene_for();
     let (w, h) = (x as i32 + 20, y as i32 + 20);
@@ -252,8 +228,6 @@ fn band_rgb(x: f64, y: f64) -> (u8, u8, u8) {
     rgb(&data, stride / 4, x.round() as i32, y.round() as i32)
 }
 
-/// S3 through the page: the round ✕ a person SEES at the bar's right end is the mark that removes it — then one ↶
-/// puts it back.
 fn f3_8_s3_the_cross_in_a_bar_is_the_button_that_removes_it(app: &adw::Application) {
     let cut = two_records();
     let window = common::cut_page(app, &cut);
@@ -292,7 +266,6 @@ fn f3_8_s3_the_cross_in_a_bar_is_the_button_that_removes_it(app: &adw::Applicati
         "its round dark plate: {plate:?}"
     );
 
-    // Press it: the state the logic test checks, not a painted pixel.
     let before = ui::window_preview::newest_review_cut().fx.len();
     common::band_click(cross.x, cross.y);
     assert_eq!(
@@ -337,6 +310,5 @@ fn f3_8_s3_the_lane_draws_the_targets_it_answers() {
 
     assert_eq!(stopped_early(), None, "the activation stopped early");
     assert!(RAN_WIRE.load(Ordering::SeqCst), "the wire check never ran");
-    // The row height the marks are sized inside comes from the lane's own door, not a guess above.
     assert_eq!(fx_lane::lane_height_px(1), ROW_H);
 }

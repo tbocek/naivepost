@@ -1,15 +1,11 @@
-//! §03-shell.md F0.5 A run's bookkeeping — through the widget.
-//!
-//! The rules themselves are proved in `run_bookkeeping.rs` against `naivepost::runqueue`; what these
-//! checks assert is that a press reaches them and that the two widgets F0.5 owns draw the state, not
-//! that a press means something (spec/00-principles.md §5).
+//! §03-shell F0.5 A run's bookkeeping through the widgets — a press reaches `naivepost::runqueue` and the bar and
+//! log expander draw its state.
 
 use crate::common;
 use adw::prelude::*;
 use common::fixture_dir;
 use naivepost::ui;
 
-/// One running GTK application for this test binary, taken in turn by the checks below.
 fn window_round() {
     common::one_app_round(|app| {
         idle_window_carries_both_widgets(app);
@@ -22,8 +18,6 @@ fn window_round() {
 
 static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// F0.5 puts both widgets in the shell, and at rest neither claims work: the bar reads zero and the
-/// log is collapsed.
 fn idle_window_carries_both_widgets(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -43,8 +37,7 @@ fn idle_window_carries_both_widgets(app: &adw::Application) {
     window.close();
 }
 
-/// Stand an open run on this window's bar and queue -- the call ▶ makes before it walks the step -- so
-/// a check about "a run under way" tests the state a mid-step press really leaves behind.
+/// Stand an open run on this window's bar and queue, as ▶ does before it walks the step.
 fn stand_a_run_open(window: &adw::ApplicationWindow, model: &naivepost::project::Project) {
     let bar = ui::run_bar(window).expect("the window carries a run bar");
     let queue = ui::run_queue(window).expect("the window carries a queue");
@@ -55,8 +48,7 @@ fn stand_a_run_open(window: &adw::ApplicationWindow, model: &naivepost::project:
         naivepost::run::Step::Prepare,
         naivepost::run::snapshot_sources(model),
     );
-    // Repaint the shell from the bar the way ▶'s own tail does, so the expander under test is the one
-    // the shell draws rather than a widget nobody refreshed.
+    // Repaint the shell from the bar as ▶'s tail does, so the expander tested is the one the shell draws.
     if let Some(expander) = ui::log_expander(window) {
         expander.set_expanded(bar.borrow().running.is_some());
     }
@@ -66,8 +58,6 @@ fn stand_a_run_open(window: &adw::ApplicationWindow, model: &naivepost::project:
     }
 }
 
-/// S1 through the wire: ▶ opens the bookkeeping, and the expander itself reports open — asserted on
-/// the widget, not only on the flag behind it.
 fn play_expands_the_log_through_the_widget(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -84,9 +74,7 @@ fn play_expands_the_log_through_the_widget(app: &adw::Application) {
     play.emit_clicked();
 
     let expander = ui::log_expander(&window).expect("log expander");
-    // F0.5 S4 closes a single-step press's bookkeeping -- §S1's close rule ("the log expander goes
-    // back the way it came") retires with the run -- so what is pinned here is that the open run holds
-    // it open: `start_run`, the call ▶ itself makes before it walks the step, then the same close.
+    // F0.5 S4 closes a single-step press's bookkeeping, so the open run is stood up with `start_run` here.
     assert!(
         !expander.is_expanded(),
         "S4: a finished single-step press puts the expander back the way it came"
@@ -100,8 +88,7 @@ fn play_expands_the_log_through_the_widget(app: &adw::Application) {
         expander.is_expanded(),
         "S1: startRun expands the log, and the widget says so"
     );
-    // The bar is still at zero here: the step's own work belongs to F1.1's round, so what ▶ can open
-    // is the bookkeeping rather than any counted progress.
+    // Still zero: the step's counted work belongs to F1.1's round.
     assert_eq!(
         ui::progress_bar(&window).expect("progress bar").fraction(),
         0.0,
@@ -110,12 +97,7 @@ fn play_expands_the_log_through_the_widget(app: &adw::Application) {
     window.close();
 }
 
-/// S4 through the wire: ⏹ brings the run down, and the bar does not jump ahead of the teardown.
-///
-/// What lands on ⏹ is F0.3's stop flag, not F0.5's `end_run`: the teardown belongs to
-/// `run::RunBar::finish`, which the step calls when it unwinds (the same reason `press_stop_widgets`
-/// asserts ▶ keeps its busy face afterwards). So the check here is that the press leaves the bar at
-/// the honest value rather than pretending a reset happened.
+/// ⏹ lands F0.3's stop flag; the teardown is `run::RunBar::finish` when the step unwinds, so the bar stays put.
 fn stop_leaves_the_bar_where_the_step_left_it(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -124,8 +106,6 @@ fn stop_leaves_the_bar_where_the_step_left_it(app: &adw::Application) {
     let play = ui::play_button(&window).expect("play button");
     let stop = ui::stop_button(&window).expect("stop button");
     play.emit_clicked();
-    // F0.5 S4 closes a single-step press's own bookkeeping, so the run under way is stood up with
-    // `start_run` (the call ▶ makes) and ⏹ repainted busy the way ▶'s tail does.
     stand_a_run_open(&window, &model);
     assert!(
         stop.is_sensitive(),
@@ -144,7 +124,6 @@ fn stop_leaves_the_bar_where_the_step_left_it(app: &adw::Application) {
         0.0,
         "S4: the bar holds at what was actually completed — no phantom progress after a stop"
     );
-    // The log stays open across the stop: collapsing it would hide the reason the run ended.
     assert!(
         ui::log_expander(&window)
             .expect("log expander")
@@ -164,9 +143,7 @@ fn f0_5_the_run_bookkeeping_reaches_the_widgets() {
     );
 }
 
-/// S2 through the real widget: ▶ must put the step's work ON the queue — jobs named, tasks pushed
-/// and taken — not merely open a run whose bar stays at zero. Before this round no page step fed the
-/// queue at all, so every rule in `runqueue` was reachable only from tests.
+/// S2: ▶ puts the step's work on the queue (jobs named, tasks pushed and taken), not merely a run at zero.
 fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
     let window = ui::build_window(app, &model, "Prepare");
@@ -176,9 +153,7 @@ fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
     play.emit_clicked();
 
     let queue = ui::run_queue(&window).expect("the window publishes its run queue");
-    // F0.5 S4 closes a single-step press's bookkeeping, and `start_run` resets the queue as it opens,
-    // so the walked state is read off the queue in the middle of the run: ▶'s own call, then the step's
-    // work pushed on top -- which is what "▶ put the step's work ON the queue" claims.
+    // `start_run` resets the queue as it opens, so the walked state is read mid-run.
     stand_a_run_open(&window, &model);
     naivepost::runqueue::start_run(
         &mut ui::run_bar(&window)
@@ -189,8 +164,6 @@ fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
         naivepost::run::Step::Prepare,
         naivepost::run::snapshot_sources(&model),
     );
-    // The step's own work on top: one named stage with tasks pushed and taken, which is what ▶ does
-    // between `start_run` and the close.
     {
         let mut q = queue.borrow_mut();
         q.job(0, "frames", 0, 2);
@@ -200,8 +173,6 @@ fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
         }
     }
     let held = queue.borrow();
-    // The fixture session has sources, so the Prepare plan is not empty and the walk reached qJob:
-    // some track now carries a named stage rather than an unnamed nothing.
     let named = (0..2).filter(|t| !held.track(*t).job.is_empty()).count();
     assert!(
         named >= 1,
@@ -214,9 +185,7 @@ fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
         taken, pushed,
         "S2: every pushed task was taken, none left unaccounted"
     );
-    // The fraction is the bar's own reading of that walked state. A session whose first task cannot
-    // run (no ffmpeg on this box) stops at 0.0 with the failure logged, so the load-bearing claim is
-    // the queue above; the needle only has to have been driven from it.
+    // Without ffmpeg the first task fails at 0.0, so the claim is the queue above; the needle only has to follow it.
     let shown = ui::progress_bar(&window).expect("progress bar").fraction();
     assert!(
         (0.0..=1.0).contains(&shown),
@@ -226,9 +195,7 @@ fn play_walks_the_stage_onto_the_bar(app: &adw::Application) {
         taken > 0 || shown == 0.0,
         "nothing taken and a moved needle would mean the bar was painted from somewhere else"
     );
-    // Let go of the queue before the close: closing turns the main loop, the ▶ above started a real run on a
-    // worker, and that run's ending borrows this queue to close it. Held across the close, the borrow made the
-    // file panic whenever the run happened to land then ("RefCell already borrowed", run_close.rs).
+    // Let go of the queue before the close: the close turns the main loop and the real run's ending borrows it.
     drop(held);
     window.close();
 }

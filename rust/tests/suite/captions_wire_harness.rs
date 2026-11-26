@@ -1,121 +1,20 @@
-//! F3.9's live half over a socket: the harness the one-scenario-per-binary tests share.
-//!
-//! `tests/suite/cut_captions_proposed.rs` proves the rules with answers handed in as text. This proves the
-//! wire: the spec's own clip message goes out over HTTP to the address the settings hold, the CAPTIONS
-//! reply comes back through a chat envelope, and the calls it made are what `cut_captions::place` then
-//! judges. The seam is the settings address (`LLM_SERVER`), the same one a person types into the
-//! Settings box — so no canned reply stands where the program would telephone.
-//!
-//! `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and the working directory are process-wide, so each scenario
-//! gets its own test BINARY (the sibling files) sharing this one harness by `#[path]` include.
-//!
-//! Declared once in `suite/mod.rs` and `use`d by each test file; `just test` runs every file in a process of its own,
-//! so the one-fixture guard holds one scenario per process.
+//! F3.9's live half over a socket, shared by the one-scenario-per-binary tests: the clip message goes over HTTP to
+//! the settings' address and the reply comes back through a chat envelope.
 
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::common;
-pub use common::{serve, Seen};
+pub use common::Seen;
 use naivepost::layout::Tree;
 use naivepost::settings::{self, Conf};
 use serde_json::json;
 
-/// A fake LLM on a free loopback port, answering each ask with the next scripted reply.
-pub struct FakeLlm {
-    port: u16,
-    received: mpsc::Receiver<Seen>,
-}
+pub use common::{point_llm_at as point_at, Fake as FakeLlm};
 
-impl FakeLlm {
-    pub fn start(replies: Vec<String>) -> FakeLlm {
-        FakeLlm::start_slow(replies, std::time::Duration::ZERO)
-    }
-
-    /// [`FakeLlm::start`], each answer held back `delay` first: a model that takes its time, for the tests that
-    /// prove a press returns before the answer does (§03-shell §1).
-    pub fn start_slow(replies: Vec<String>, delay: std::time::Duration) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
-        let port = listener.local_addr().expect("a local address").port();
-        let (sender, received) = mpsc::channel();
-        let script = Arc::new(Mutex::new(replies));
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let sender = sender.clone();
-                let script = script.clone();
-                std::thread::spawn(move || {
-                    // With one reply left it answers every ask, which is what a retry test wants to
-                    // see; more than one and each ask spends the next.
-                    let reply = script
-                        .lock()
-                        .map(|mut list| {
-                            if list.len() > 1 {
-                                list.remove(0)
-                            } else {
-                                list.first().cloned().unwrap_or_default()
-                            }
-                        })
-                        .unwrap_or_default();
-                    std::thread::sleep(delay);
-                    if let Some(mut seen) = serve(stream, &reply) {
-                        seen.reply = reply;
-                        let _ = sender.send(seen);
-                    }
-                });
-            }
-        });
-        FakeLlm { port, received }
-    }
-
-    /// A port nothing listens on: the down-server case.
-    pub fn dead_port() -> u16 {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind to hand out a port");
-        listener.local_addr().expect("a local address").port()
-    }
-
-    /// Anything the fake received within a short grace period, `None` when nothing arrived. The negative form a
-    /// refused press needs: a pass is synchronous, so by the time its press returned a request WOULD already be
-    /// queued; the brief wait only covers a late byte on the socket.
-    pub fn seen_within(&self, for_: Duration) -> Option<Seen> {
-        self.received.recv_timeout(for_).ok()
-    }
-
-    pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn next_seen(&self) -> Seen {
-        self.received
-            .recv_timeout(Duration::from_secs(15))
-            .expect("the captions ask reached the fake server")
-    }
-
-    /// Every request that has arrived, waiting briefly for the first so a caller can read the whole
-    /// conversation after a synchronous flow finished. `next_seen` is the one-request form; this is what
-    /// a multi-round ask needs, because counting requests is how a test proves a second round happened.
-    pub fn drain(&self) -> Vec<Seen> {
-        let mut seen = vec![self.next_seen()];
-        loop {
-            match self.received.recv_timeout(Duration::from_millis(250)) {
-                Ok(more) => seen.push(more),
-                Err(_) => return seen,
-            }
-        }
-    }
-}
-
-/// The CAPTIONS document §F3.9's prompt specifies, wrapped in the chat envelope a real server answers
-/// with, so the pass reads it through `llm_request::parse_reply` exactly as it would live.
-///
-/// `clips` is one entry per clip the model answered about: its number and its `(start, end, text)`
-/// captions in the order it asked for them.
 /// One clip the model answered about: its number and its `(start, end, text)` captions.
 pub type ClipCaptions<'a> = (u32, &'a [(f64, f64, &'a str)]);
 
+/// The CAPTIONS document §F3.9's prompt specifies, in the chat envelope a real server answers with.
 pub fn caption_json(clips: &[ClipCaptions]) -> String {
     let entries: Vec<_> = clips
         .iter()
@@ -133,20 +32,16 @@ pub fn caption_json(clips: &[ClipCaptions]) -> String {
     envelope_of(&json!({ "clips": entries }).to_string())
 }
 
-/// Wrap arbitrary content in the chat envelope. Anything that is not a CAPTIONS document goes through
-/// here when a scenario wants to see the pass refuse it.
+/// Wraps any content in the chat envelope, for a scenario that wants the pass to refuse it.
 pub fn envelope_of(content: &str) -> String {
     json!({ "choices": [ { "message": { "content": content } } ] }).to_string()
 }
 
-/// A tool-call answer: what a model that took the §3.7 offer actually replies with, in the envelope shape
-/// `f3_10_s1` spells by hand. `(name, args)` pairs are turned into `function` calls, the arguments as a JSON
-/// STRING the way a real server sends them.
+/// A tool-call answer: `(name, args)` pairs as `function` calls, the arguments as a JSON string.
 pub fn calls_json(calls: &[(&str, serde_json::Value)]) -> String {
     call_round(calls)
 }
 
-/// The same, named for what it builds: the envelope one round answered with.
 pub fn call_round(calls: &[(&str, serde_json::Value)]) -> String {
     json!({ "choices": [{ "message": { "content": null, "tool_calls": calls
         .iter()
@@ -160,9 +55,7 @@ pub fn call_round(calls: &[(&str, serde_json::Value)]) -> String {
     .to_string()
 }
 
-/// `add_caption` calls for `(clip, start, end, text)` tuples — the caption answer as a tool conversation,
-/// closed by `finish` the way §F3.9's flowchart has the model close it (`tools: add_caption · finish`). A reply
-/// that asks for captions AND says it is done is one round, not two.
+/// `add_caption` calls for `(clip, start, end, text)`, closed by `finish` in the same round (§F3.9's flowchart).
 #[allow(clippy::type_complexity)] // `(clip, start, end, text)` is the call's own four args, spelled out to read
 pub fn add_captions_json(captions: &[(u32, f64, f64, &str)]) -> String {
     let mut calls: Vec<(&str, serde_json::Value)> = captions
@@ -178,9 +71,7 @@ pub fn add_captions_json(captions: &[(u32, f64, f64, &str)]) -> String {
     calls_json(&calls)
 }
 
-/// `set_clip_speed` calls for `(clip, rate)` pairs, closed by `finish` -- §F3.10's `tools: set_clip_speed ·
-/// finish` as one round. A model that asks for rates and says it is done has answered; the pass must not dial
-/// again for it.
+/// `set_clip_speed` calls for `(clip, rate)`, closed by `finish` in the same round (§F3.10).
 #[allow(clippy::type_complexity)] // `(clip, rate)` is the call's own two args, spelled out to read
 pub fn set_speeds_json(speeds: &[(u32, f64)]) -> String {
     let mut calls: Vec<(&str, serde_json::Value)> = speeds
@@ -191,8 +82,7 @@ pub fn set_speeds_json(speeds: &[(u32, f64)]) -> String {
     calls_json(&calls)
 }
 
-/// `add_effect` calls for `(clip, kind, start, end)` entries with an optional gain, closed by `finish` —
-/// §F3.11's `tools: add_effect zoom · stop · volume · finish` as one round.
+/// `add_effect` calls with an optional gain, closed by `finish` (§F3.11).
 pub fn add_effects_json(effects: &[serde_json::Value]) -> String {
     let mut calls: Vec<(&str, serde_json::Value)> = effects
         .iter()
@@ -202,8 +92,7 @@ pub fn add_effects_json(effects: &[serde_json::Value]) -> String {
     calls_json(&calls)
 }
 
-/// A tool answer that asked for nothing: `finish` and no caption. §F3.9's `{clips:[]}` in tool shape — a whole
-/// answer, not a failure.
+/// `finish` and no caption: §F3.9's `{clips:[]}` in tool shape, a whole answer, not a failure.
 pub fn finish_json() -> String {
     calls_json(&[("finish", json!({}))])
 }
@@ -214,24 +103,15 @@ pub struct Fixture {
     pub tree: Tree,
 }
 
-/// Build the whole scenario under one temp root and point every path the ask could read at it:
-/// settings (`XDG_CONFIG_HOME`), data (`XDG_DATA_HOME`), the working directory, and the project
-/// folder itself. Nothing outside this root is read or written.
-///
-/// One scenario per test BINARY. `set_var` is unsafe and process-wide, so two fixtures in one binary
-/// would each read whichever env the other set last; that is why the F3.9 live scenarios are separate
-/// test targets rather than two `#[test]`s sharing a file.
+/// Builds the scenario under one temp root and points settings, data, the working directory and the project at it.
+/// One per test binary: `set_var` is process-wide.
 pub fn fixture(tag: &str) -> Fixture {
     if FIXTURES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
         panic!("two fixtures in one test binary: the process-wide env races -- one scenario per binary");
     }
-    // The pid rides the name: `cargo test` runs binaries in parallel, two may ask for the same tag, and a
-    // per-process counter restarts at 0 in each -- without it they share one folder and one `requests.tsv`.
-    // Same rule as `join_live_harness::fixture`.
+    // The pid rides the name: binaries run in parallel, and a per-process counter restarts at 0 in each.
     let root = std::env::temp_dir().join(format!("naivepost-f39live-{tag}-{}", std::process::id()));
-    // Wipe the whole scenario root, including any answer cached under an earlier run of this tag: a
-    // cached reply would answer the ask without ever reaching the fake server, and the test would then
-    // assert about a request that never went out.
+    // Wipe the root, cached answers included: a cached reply would never reach the fake server.
     let _ = std::fs::remove_dir_all(&root);
     let config = root.join("config");
     let data = root.join("data");
@@ -243,9 +123,7 @@ pub fn fixture(tag: &str) -> Fixture {
         std::env::set_var("XDG_DATA_HOME", &data);
     }
     let paths = settings::from_environment().expect("settings folder from the pinned env");
-    // The LLM address is deliberately NOT written here: `settings::save` replaces the whole file, so
-    // an address set before this call would be wiped and the ask would dial the default instead of
-    // the fake. Every scenario sets it with `point_at` AFTER building the fixture.
+    // No LLM address here: `settings::save` replaces the whole file, so `point_at` sets it afterwards.
     let mut conf = Conf::default();
     conf.model = "captions-model".to_string();
     settings::save(&paths, &conf).expect("settings written");
@@ -253,17 +131,7 @@ pub fn fixture(tag: &str) -> Fixture {
     Fixture { root, tree }
 }
 
-/// Rewrite the settings' LLM address. This is the seam: the next ask dials what is in the file now.
-pub fn point_at(port_url: &str) -> String {
-    let paths = settings::from_environment().expect("settings folder");
-    let mut conf = settings::read(&paths).expect("settings read back");
-    conf.server = port_url.to_string();
-    settings::save(&paths, &conf).expect("new address written");
-    port_url.to_string()
-}
-
-/// How many fixtures this process has built. Each re-points the process-wide environment, so counting
-/// keeps every scenario's folder separate.
+/// Fixtures built in this process, so each scenario's folder is separate.
 static FIXTURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Read a file the scenario wrote, empty when it never appeared (so the assertion names the path).
@@ -274,8 +142,7 @@ pub fn read(path: &PathBuf) -> String {
 /// A word inside a clip: the clip's number, its offset and its text.
 pub type CaptionWord = (u32, f64, String);
 
-/// Two kept clips of 14.2 s and 9.0 s, with three words inside the first at +0.4, +2.0 and +5.0.
-/// Returns the clip list, the word list and the offsets in the shapes `captions_ask::ask` takes.
+/// Two kept clips of 14.2 s and 9.0 s, three words in the first at +0.4, +2.0 and +5.0.
 pub fn two_clips_with_words() -> (Vec<(u32, f64)>, Vec<CaptionWord>) {
     let clips = vec![(1u32, 14.2f64), (2u32, 9.0f64)];
     let words = vec![

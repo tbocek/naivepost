@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::tools;
 use crate::web_tools::Hit;
 
-/// Seconds allowed for the browser to boot before anything is asked of it. §2 names 15 s inside the 45 s call.
+/// Seconds allowed for the browser to boot (§2: 15 s inside the 45 s call).
 pub const BOOT_SECONDS: u64 = 15;
 
 pub const INSTALL_PATHS: [&str; 4] = [
@@ -99,7 +99,6 @@ fn on_page<T>(
     read(&mut page, loaded, deadline).map_err(late)
 }
 
-/// The rendered document at `url`, as HTML, within `budget`: what [`page_text`] reads for `web_read`.
 pub fn dump_with(browser: &std::path::Path, url: &str, budget: Duration) -> Result<String, String> {
     on_page(browser, url, budget, |page, loaded, deadline| {
         if !loaded {
@@ -125,8 +124,7 @@ pub fn search_with(
         loop {
             let raw = match page.eval(RESULTS_SCRIPT, deadline) {
                 Ok(raw) => raw,
-                // The page answered before and showed nothing: a later look that runs out of time still found nothing,
-                // and "no results" is what the model can act on, where "did not finish" reads as a broken tool.
+                // Answered before and showed nothing: a later timeout is still "no results", which the model acts on.
                 Err(_) if looked => return Ok(Vec::new()),
                 Err(why) => return Err(why),
             };
@@ -151,12 +149,8 @@ pub fn search_with(
 
 pub fn page_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len() / 4 + 16);
-    // `<script>` and `<style>` hold RAW TEXT in HTML: their contents are not markup, so a tag scanner must skip
-    // to the element's own close rather than read the source as content. `<head>`/`<title>` nest normally and
-    // are counted, since a title is an element whose text simply should not be read.
+    // `<script>`/`<style>` hold raw text, skipped to their own close; `<head>`/`<title>` nest and are counted.
     let mut head_hidden = 0usize;
-    // The raw element we are inside, remembered by its full tag name so `</script>` closes exactly `<script ...>`
-    // and nothing else. Empty means not inside one.
     let mut raw_element = String::new();
     // Lower-cased on a copy: `make_ascii_lowercase` can widen bytes, and every slice below indexes the original.
     let mut lower = html.to_string();
@@ -169,7 +163,6 @@ pub fn page_text(html: &str) -> String {
         };
         let tag_end = start + end_rel + 1;
         if !raw_element.is_empty() {
-            // Inside a script or a style there is nothing to emit until its closing tag shows up.
             let close = format!("</{raw_element}>");
             match lower[start..].find(&close) {
                 Some(rel_close) => {
@@ -183,8 +176,7 @@ pub fn page_text(html: &str) -> String {
         out.push_str(&html[offset..start]);
         let name_start = start + 1;
         let name_full = lower[name_start..start + end_rel].trim();
-        // The tag's NAME, without its attributes or its closing slash: `<p class="x">` is a `p`, and comparing
-        // the whole attribute string against BLOCK_TAGS matched nothing, which flattened every page to one line.
+        // The tag's name, without attributes or closing slash: `<p class="x">` is a `p`.
         let name = name_full
             .trim_start_matches('/')
             .split([' ', '\t', '\n'])
@@ -195,8 +187,6 @@ pub fn page_text(html: &str) -> String {
             .iter()
             .any(|element| name.starts_with(*element))
         {
-            // Reached only when not already inside a raw element (that case is skipped above), so an opening tag
-            // here always starts one. A stray `</script>` outside one matches the branch and changes nothing.
             if !closing {
                 raw_element = name.trim().to_string();
             }
@@ -207,7 +197,6 @@ pub fn page_text(html: &str) -> String {
                 head_hidden += 1;
             }
         } else if head_hidden == 0 {
-            // A block-level tag is a line break in the reading order; anything else just separates words.
             if BLOCK_TAGS.iter().any(|block| name.starts_with(*block)) {
                 out.push('\n');
             } else {
@@ -233,7 +222,6 @@ const BLOCK_TAGS: [&str; 12] = [
     "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "br", "article", "section", "table",
 ];
 
-/// Elements whose contents are raw text rather than markup.
 const RAW_ELEMENTS: [&str; 2] = ["script", "style"];
 
 fn unescape(text: &str) -> String {
@@ -258,7 +246,6 @@ pub fn query_for(setting: &str, budget: Duration) -> impl Fn(&str) -> Result<Vec
     }
 }
 
-/// One page: navigate, strip to text. The wall and emptiness checks are `web_tools`' and run on the result.
 pub fn read_page_for(setting: &str, budget: Duration) -> impl Fn(&str) -> Result<String, String> {
     let browser = firefox_path(setting);
     move |url: &str| {
@@ -268,7 +255,6 @@ pub fn read_page_for(setting: &str, budget: Duration) -> impl Fn(&str) -> Result
     }
 }
 
-/// Whether a step's web tools can be offered, and why not when they cannot.
 pub fn availability(firefox: &str) -> (bool, String) {
     if firefox.trim().is_empty() || firefox.trim().eq_ignore_ascii_case("off") {
         return (false, String::new());
@@ -286,10 +272,7 @@ pub fn run_tool(
 ) -> Option<(String, Option<String>)> {
     use crate::tools::Tool;
     let name = asked.name.as_str();
-    // §02 §1 / §09 §10: the browser legs launch a process instead of dialing a socket, so nothing else
-    // timed them. The clock runs around the whole call — every rung of the ladder, or the one page — and
-    // the row is filed before the answer is handed on, so a caller that then chokes on it still leaves
-    // its request behind.
+    // §02 §1 / §09 §10: the clock runs around the whole call, and the row is filed before the answer is handed on.
     if name == Tool::WebSearch.name() {
         let started = crate::server_leg::epoch_ms();
         let ask = query_for(firefox, ladder_slice());
@@ -344,8 +327,7 @@ pub fn dispatch(step: &str, firefox: &str, asked: &crate::exchanges::ToolCall) -
 }
 
 pub fn duckduckgo(query: &str) -> String {
-    // `NAIVEPOST_SEARCH_URL` names another engine page, for a test that serves the result page itself (the
-    // same kind of seam as `NAIVEPOST_FFPROBE`): the browser, the protocol and the reading stay the real ones.
+    // `NAIVEPOST_SEARCH_URL` names another engine page (a seam like `NAIVEPOST_FFPROBE`); the rest stays real.
     let base = std::env::var("NAIVEPOST_SEARCH_URL")
         .ok()
         .filter(|url| !url.trim().is_empty())
@@ -373,7 +355,6 @@ pub fn ladder_slice() -> Duration {
     Duration::from_secs(total / rungs.max(1) as u64)
 }
 
-/// A read's whole budget: one page, one browser, the full 45 s.
 pub fn read_budget() -> Duration {
     Duration::from_secs(tools::WEB_CALL_SECONDS)
 }

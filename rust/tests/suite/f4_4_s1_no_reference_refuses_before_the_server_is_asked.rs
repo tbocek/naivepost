@@ -1,5 +1,5 @@
-//! F4.4 S1 over a socket: with no reference on disk the line is refused BEFORE any request goes out.
-//! One scenario per binary (`XDG_CONFIG_HOME` and cwd are process-wide) — see the harness.
+//! F4.4 S1 over a socket: with no reference on disk the line is refused before any request goes out. One scenario
+//! per binary.
 
 use crate::common::TakeWav;
 use crate::suite::speak_tts_wire_harness as harness;
@@ -10,7 +10,7 @@ use harness::*;
 fn f4_4_s1_no_reference_refuses_before_the_server_is_asked() {
     let fixture = fixture("s1");
     // A server that would answer everything, so a refusal can only come from S1, not from a dead box.
-    let audio = FakeAudio::start(Script::healthy());
+    let audio = fake_audio(Script::healthy());
     point_at(&audio.url());
 
     let outcome = speak(&fixture, "calm", "en");
@@ -27,9 +27,8 @@ fn f4_4_s1_no_reference_refuses_before_the_server_is_asked() {
     );
     assert!(outcome.wav().is_none(), "nothing was written");
 
-    // The wire proves the order: S1 refused before ANY dial, so the fake saw zero requests at all —
-    // not even /health.
-    let seen = audio.drain();
+    // S1 refused before any dial: the fake saw no request at all, not even /health.
+    let seen = audio.rest();
     assert_eq!(
         seen.len(),
         0,

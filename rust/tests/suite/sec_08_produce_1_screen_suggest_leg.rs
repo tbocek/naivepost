@@ -1,21 +1,8 @@
-//! §08-produce#1-screen (**8**) over the WIRE: ↻ suggest is "the only thing on this page that asks a model
-//! to rewrite text", so the proof that it does is a request the SERVER received — not a counter a leg bumped.
-//!
-//! The fake LLM stands on a loopback port the SETTINGS name (§02-services#1's seam, re-read per request), and
-//! the assertions are read off the body that arrived at it. A leg that answered for the model instead of
-//! dialling would leave the fake with nothing to report, which is exactly how the first check fails.
-//!
-//! One application, one `connect_activate`, one `#[test]` per fact: GTK binds to the first thread that
-//! initialises them, so each stage runs inside the same activate and reports through its own flag. Each stage
-//! gets its own temp folder (cwd pinned inside it) and its own settings file; no fixed path, no fixed port
-//! (the fake binds 0 and hands its port to the settings), and nothing waits on a guessed time — the press is
-//! synchronous, and what arrives later is awaited with `common::wait_until`.
+//! §08-produce#1-screen **8** over the wire: ↻ suggest's proof is a request the fake LLM the settings name
+//! received, and a down server gets an error naming it. Both stages share one activate (one settings file).
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -31,106 +18,17 @@ use common::{fixture_dir, hold_last_window, release_last_window, settle};
 
 const MODEL: &str = "sec08-suggest-model";
 
-/// The three answers §1 says ↻ suggest rewrites at once: title, instruction, description. Only the first two
-/// carry a label — `peel` takes at most three labels and reads the unlabelled body as the description.
+/// Only the first two carry a label: `peel` reads the unlabelled body as the description.
 const THREE_ANSWERS: &str =
     "TITLE: a title from the model\nTHUMBNAIL: an instruction from the model and \
 nor anything else\nThe model also wrote this paragraph about the video.";
 
-// ---- the fake LLM, and the settings seam -------------------------------------------------------------
-
-/// A loopback chat server that records every request body it was sent and answers each with `reply`.
-/// Replies are framed with `Connection: close` and the socket is shut down: the client reads to EOF, so a
-/// kept-open connection would stall the round until its timeout.
-struct FakeLlm {
-    address: String,
-    seen: Arc<Mutex<Vec<String>>>,
-}
-
-impl FakeLlm {
-    fn start(reply: &'static str) -> FakeLlm {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port for the fake LLM");
-        let address = format!(
-            "http://127.0.0.1:{}",
-            listener.local_addr().expect("an address").port()
-        );
-        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&seen);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                if let Some(body) = serve_one(stream, reply) {
-                    sink.lock().expect("the seen list").push(body);
-                }
-            }
-        });
-        FakeLlm { address, seen }
-    }
-
-    /// The address the settings are pointed at.
-    fn url(&self) -> &str {
-        &self.address
-    }
-
-    /// How many requests have landed so far — the condition the check waits on rather than a sleep.
-    fn arrivals(&self) -> usize {
-        self.seen.lock().expect("the seen list").len()
-    }
-
-    /// The bodies received, oldest first.
-    fn bodies(&self) -> Vec<String> {
-        self.seen.lock().expect("the seen list").clone()
-    }
-}
-
-/// Answer one `/v1/chat/completions` request and hand back the payload it carried.
-fn serve_one(mut stream: std::net::TcpStream, reply: &str) -> Option<String> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .ok()
-            .filter(|n| *n > 0)
-            .is_none()
-        {
-            break;
-        }
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = rest.trim().parse().unwrap_or(0);
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-    }
-    let mut payload = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut payload).is_err() {
-        return None;
-    }
-    let body = serde_json::json!({
-        "choices": [{ "message": { "content": reply }, "finish_reason": "stop" }]
-    })
-    .to_string();
-    let framed = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(framed.as_bytes());
-    let _ = stream.flush();
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    String::from_utf8(payload).ok()
-}
-
-/// A port nothing listens on: handed out by binding and dropping, so it is a real refused address rather
-/// than a made-up number that might be taken by something else on a busy machine.
+/// Port 1: nothing listens there, so the press meets a real refused connection.
 fn dead_address() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Pin cwd into a folder of our own and point the SETTINGS at `server`. Everything the press writes lands
-/// here, and the sd.cpp address names a port nothing listens on so no leg waits on a connect timeout.
+/// The sd.cpp address names a dead port so no leg waits on a connect timeout.
 fn scenario(tag: &str, server: &str) -> Tree {
     let root = std::env::temp_dir().join(format!("np-sec08-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -156,10 +54,7 @@ fn scenario(tag: &str, server: &str) -> Tree {
     tree
 }
 
-// ---- the page under test ---------------------------------------------------------------------------
-
-/// A window on the Produce tab with a two-clip live cut, so ↻ suggest has a brief to send. Settings come
-/// from §A's defaults and an instruction is written, because a press with no cut refuses before any call.
+/// A press with no cut refuses before any call, so this lays a two-clip live cut and writes an instruction.
 fn produce_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -218,20 +113,14 @@ fn logs_since(mark: usize) -> Vec<String> {
     ui::window_logs()[mark..].to_vec()
 }
 
-/// The record the press rewrote, read back off the file the next opening of the project reads.
 fn published(tree: &Tree) -> naivepost::project::Publish {
     naivepost::publish::load(tree).expect("publish.json reads back")
 }
 
-// ---- the stages ------------------------------------------------------------------------------------
-
 static RAN_HTTP: AtomicBool = AtomicBool::new(false);
 static RAN_DOWN: AtomicBool = AtomicBool::new(false);
 static ARRIVALS: AtomicUsize = AtomicUsize::new(0);
-/// Which stage the one application this binary may start has run. Both `#[test]` entry points below ask for
-/// the same round; whoever gets it runs both stages, and each test then asserts only its own fact — a second
-/// `run_with_args` on a thread would trip GTK's single-main-context rule, and two threads running the two
-/// entry points at once would have one of them read flags the other had not set yet.
+/// One application per binary: a second `run_with_args` would trip GTK's single-main-context rule.
 static ROUND_RUN: std::sync::Once = std::sync::Once::new();
 
 fn run_the_round() {
@@ -245,13 +134,10 @@ fn run_the_round() {
     });
 }
 
-/// **8**: ↻ suggest dials the model the settings name, over HTTP, with the brief and the model's name in
-/// the body that arrives — and the three answers land where the next opening of the project reads them.
 fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
-    let fake = FakeLlm::start(THREE_ANSWERS);
-    let tree = scenario("suggest-http", fake.url());
-    // A plain picture already on disk: a re-word PRINTS its words onto the picture that exists and refuses
-    // when there is nothing to print onto, so the press needs the base sd.cpp would have left behind.
+    let fake = common::Fake::chat(THREE_ANSWERS);
+    let tree = scenario("suggest-http", &fake.url());
+    // A re-word prints onto the picture that exists and refuses with none, so plant the base sd.cpp would leave.
     let plain = tree.thumbnail_plain_png();
     std::fs::create_dir_all(plain.parent().unwrap()).ok();
     naivepost::produce_upload_print::flat_png_for_test(&plain, 320, 180, 0.3)
@@ -266,11 +152,11 @@ fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
     let mark = log_mark();
     let said = press_suggest(&window);
     common::wait_until("the fake LLM saw the request ↻ suggest sends", || {
-        fake.arrivals() >= 1
+        !fake.seen().is_empty()
     });
-    ARRIVALS.store(fake.arrivals(), Ordering::SeqCst);
-    let bodies = fake.bodies();
-    let body = bodies.first().expect("one request arrived");
+    let bodies = fake.seen();
+    ARRIVALS.store(bodies.len(), Ordering::SeqCst);
+    let body = &bodies.first().expect("one request arrived").body;
     assert!(
         body.contains(MODEL),
         "the request names the model the settings hold ({MODEL}): {body}"
@@ -279,7 +165,6 @@ fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
         body.contains(naivepost::produce_upload::BRIEF_HEAD),
         "the request carries the brief it built from the cut: {body}"
     );
-    // The row's own state moved: all three texts the spec says ↻ rewrites were replaced by the model's.
     assert_eq!(
         said,
         produce_runs::REWORD_DONE,
@@ -290,14 +175,9 @@ fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
         logged.iter().any(|l| l.contains(produce_runs::REWORD_LOG)),
         "the opening line names the one call and its three answers: {logged:?}"
     );
-    // The reason a failing press prints is this item's own business, so it goes to the test log before the
-    // assertions that depend on the call having landed.
     println!("press said: {said:?}");
     println!("log since mark: {logged:?}");
-    // The proof a stub cannot forge: the fake records every body it was sent, and a leg that answers for the
-    // model leaves it with nothing to report. Exactly one REWRITING call is pinned by the press's own cost
-    // (`REWORD_DONE` says "one LLM call"); the tool loop may ask the same server a further round to close the
-    // conversation, which is why this waits for at least one arrival rather than counting them.
+    // The tool loop may ask a further round to close the conversation, so this waits for at least one arrival.
     assert!(
         ARRIVALS.load(Ordering::SeqCst) >= 1,
         "the settings' server received no request from ↻ suggest"
@@ -321,13 +201,10 @@ fn check_suggest_asks_the_model_over_http(app: &adw::Application) {
     settle();
 }
 
-/// The same press with the settings naming a server that is DOWN: an error naming that server, nothing
-/// rewritten. This is the target's "a service that is down gives an error" half.
 fn check_a_down_model_names_the_server(app: &adw::Application) {
     let dead = dead_address();
     let tree = scenario("suggest-down", &dead);
-    // The page's state is process-wide, so this stage seeds its own texts and reads them back: "nothing was
-    // rewritten" has to mean the ones THIS press could have rewritten.
+    // The page's state is process-wide: seed this stage's own texts so "nothing rewritten" means this press's.
     let mut seed = ui::produce_page::read_state();
     seed.instruction = "the down-run instruction".to_string();
     seed.title = "the down-run title".to_string();
@@ -368,16 +245,12 @@ fn check_a_down_model_names_the_server(app: &adw::Application) {
 fn round(app: &adw::Application) {
     check_suggest_asks_the_model_over_http(app);
     release_last_window();
-    // The down-server stage runs in the SAME activate, after the first window is gone: it points the settings
-    // at a dead port, and both stages read one process-wide settings file.
     check_a_down_model_names_the_server(app);
     release_last_window();
 }
 
 #[test]
 fn sec_08_produce_1_screen_s1_suggest_asks_the_model_over_http() {
-    // ONE `#[test]`, both stages inside it: the two facts share the process-wide settings file (each stage
-    // points it at its own server), so they must run in order on the toolkit's one thread.
     let _ = gtk::init();
     run_the_round();
     assert!(

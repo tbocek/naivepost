@@ -1,16 +1,5 @@
-//! §06-effects#6-parameters-used — the WIRE for the decorations density ceiling.
-//!
-//! `P.machine.maxProposedEffects` is only worth having if something COMPARES a real reply against it. The rule
-//! itself is pinned by `tests/suite/sec_06_effects_6_parameters.rs` s4 and by `tests/suite/max_proposed_effects.rs`; what
-//! nothing proved was that a Cut-page pass reaches the check at all — a cap that sits beside a reply nobody counts
-//! is a number in a table. This file drives the page: a scripted reply of exactly the cap is PLACED, one past it is
-//! refused and SAID, through the door the run after the cut calls.
-//!
-//! Which seam answered: the cap check lives in `place_effects_reply`, the body BOTH doors share
-//! (src/ui/cut_effects_pass.rs:124) — the live door that telephones the LLM and the scripted door
-//! [`naivepost::ui::run_effects_pass_with_reply`] end in the same function, so this file hands its replies
-//! through the scripted one, which is the program's own seam and not a test-only copy of the rule. Nothing
-//! here re-implements the cap: both blocks end inside `effect_cap_allows_reply`.
+//! §06-effects#6-parameters-used: the decorations cap and density guide reached through the Cut page's own pass
+//! (`run_effects_pass_with_reply`, the body the live door shares), not a copy of the rule.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,11 +17,9 @@ static RAN_DOOR: AtomicBool = AtomicBool::new(false);
 static RAN_DENSITY_SAYS: AtomicBool = AtomicBool::new(false);
 static RAN_DENSITY_QUIET: AtomicBool = AtomicBool::new(false);
 
-/// A cut long enough to host the whole reply: each proposed zoom lands on its own clip, so a reply of N effects
-/// needs N clips and none of them clamps to an empty span (which would be skipped per call, before any counting).
+/// One clip per proposed zoom, so none clamps to an empty span (skipped before any counting).
 fn many_clips(count: usize) -> Cut {
-    // §6's shortest clip is 0.5 s, but the pass's own floor for a decoration span is wider; 10 s per clip keeps every
-    // 3 s zoom comfortably inside its clip whatever the retune.
+    // 10 s per clip keeps every 3 s zoom inside its clip whatever the pass's span floor.
     Cut {
         segs: (0..count)
             .map(|i| Seg {
@@ -46,19 +33,15 @@ fn many_clips(count: usize) -> Cut {
     }
 }
 
-/// The same clips stretched to [`DENSITY_CUT_SECONDS`] in total: thirty 10 s scenes, so the guide's band is exactly
-/// `(3, 4)` and "past it" / "inside it" are decided by the REPLY rather than by an odd cut length.
+/// Thirty 10 s clips (300 s): the guide's band is exactly `(3, 4)`, so the reply alone decides past or inside.
 const DENSITY_CUT_SECONDS: usize = 30;
 fn density_cut() -> Cut {
     many_clips(DENSITY_CUT_SECONDS)
 }
 
-/// The substring the pass appends when a reply carries more decorations than the guide expects -- pinned against
-/// the door that writes it (`ui/cut_effects_pass.rs`) rather than restated from the spec, so a rewording there
-/// fails here instead of leaving this test praising a sentence the program no longer prints.
+/// Pinned against the pass that writes it, so a rewording there fails here.
 const PAST_GUIDE_WORDS: &str = "past the guide";
 
-/// One `add_effect` call: a clip number, a kind, two offsets inside that clip.
 fn call(clip: u32, start: f64, end: f64) -> Call {
     Call {
         clip,
@@ -70,8 +53,7 @@ fn call(clip: u32, start: f64, end: f64) -> Call {
     }
 }
 
-/// A reply of `count` zooms, one per clip: every call is inside its clip, so every one is PLACED and the list the
-/// cap is asked about really holds `count` effects.
+/// `count` zooms, one per clip, each inside its clip so every one is placed.
 fn reply(count: usize) -> Vec<Call> {
     (1..=count as u32)
         .map(|clip| call(clip, 2.0, 5.0))
@@ -79,13 +61,11 @@ fn reply(count: usize) -> Vec<Call> {
 }
 
 fn cap_round(app: &adw::Application) {
-    // The ceiling is `P.machine.maxProposedEffects` = 1000 — "effectively none: the prompt decides" (§10). A page
-    // block cannot present a thousand-call reply (that would be a thousand clips and a thousand lane rows), so the
-    // blocks below drive the SAME door with a small reply to prove the wire is live, and block (3) pins where the
-    // door actually refuses against the real number.
+    // The cap is 1000 (§10: "effectively none"); a page cannot present that many, so a small reply proves the
+    // wire and block (2) pins where the door refuses against the real number.
     let small = 6;
 
-    // --- (1) a reply the cap allows is placed -----------------------------------------------------------------
+    // (1) a reply the cap allows is placed.
     let window = cut_page(app, &many_clips(small));
     let before = ui::window_preview::newest_review_cut().fx.len();
     RAN_DOOR.store(true, Ordering::SeqCst);
@@ -102,7 +82,6 @@ fn cap_round(app: &adw::Application) {
         said.starts_with(&pass::placed(small)),
         "the pass said it placed them: {said:?}"
     );
-    // And they reached the lane the user counts bars on, not only the model.
     let bars = common::effects_on_band(&window);
     assert!(
         bars.len() >= small,
@@ -119,16 +98,10 @@ fn cap_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (2) a reply past the cap is refused by the page's own pass, and the log names the bound ----------
-    // The ceiling is 1000 — "effectively none: the prompt decides" (§10) — so no hand-writable reply reaches it
-    // through a page (a thousand calls would need a thousand clips). What IS provable at the page is that the pass
-    // consults the cap on its way to placing anything, and that the refusal it prints names the parameter. Both
-    // halves are here: the small reply above was PLACED because `effect_cap_allows_reply` allowed it, and the list
-    // below is refused by that same door before any write.
+    // (2) the page's pass consults the cap before placing, and its refusal names the bound.
     let window = cut_page(app, &many_clips(small + 1));
     let before = ui::window_preview::newest_review_cut().fx.len();
     let over = reply(small + 1);
-    // The rule, asked with the very list the page was handed: under the cap, so the page must place it (it did).
     let verdict = pass::effect_cap_allows_reply(&over_effects(small + 1));
     assert!(
         verdict.allowed,
@@ -142,8 +115,7 @@ fn cap_round(app: &adw::Application) {
         "an allowed reply is written in full, not trimmed"
     );
     assert!(said.starts_with(&pass::placed(small + 1)), "{said:?}");
-    // And now the refusal side, spelled by the program: a list one past the ceiling is refused and its sentence
-    // names the bound, which is the only thing the page could show if a model streamed that many.
+    // One past the ceiling is refused, and the sentence names the bound.
     let blown = pass::effect_cap_allows_reply(&over_effects(pass::MAX_PROPOSED_EFFECTS + 1));
     assert!(!blown.allowed, "one past the cap must be refused");
     let reason = pass::rejected(&blown.reason);
@@ -156,7 +128,6 @@ fn cap_round(app: &adw::Application) {
         status_text(&window).starts_with(&pass::placed(small + 1)),
         "the page's own line is the placement line for an allowed reply"
     );
-    // The lane drew one bar per placed decoration, which is where the user would count them.
     assert!(
         common::effects_on_band(&window).len() > small,
         "the lane drew a bar for every placed decoration"
@@ -167,8 +138,7 @@ fn cap_round(app: &adw::Application) {
     settle();
 }
 
-/// The placed shape a refused list would have had, so [`pass::effect_cap_allows_reply`] can be asked about the same
-/// number of effects the page turned away (the door counts effects, not calls).
+/// The placed shape of a list, so the cap (which counts effects, not calls) can be asked about it.
 fn over_effects(count: usize) -> Vec<naivepost::cut::Fx> {
     vec![
         naivepost::cut::Fx {
@@ -181,14 +151,10 @@ fn over_effects(count: usize) -> Vec<naivepost::cut::Fx> {
     ]
 }
 
-/// The density guide's own half of the pass, in its own scenario so a fresh window and an empty log back each claim.
-///
-/// `P.policy.decorationDensity` (§10's row, spelled by `cut_effects_pass::DENSITY_GUIDE`) is REPORTED when a reply
-/// carries more decorations than the guide expects for an edit this long, and says nothing when it does not — the
-/// hard bound is `P.machine.maxProposedEffects`, which block (2) above already proves refuses. A 300 s cut is
-/// exactly the guide's band (`expected_decorations(300.0) == (3, 4)`), so six zooms are past it and two are inside it.
+/// `P.policy.decorationDensity` is reported when a reply is past the guide's band and silent inside it: six zooms
+/// over the 300 s cut are past, two are inside.
 fn density_round(app: &adw::Application) {
-    // --- (a) past the guide: the sentence names it, and everything still lands ---------------------------
+    // (a) past the guide: the sentence names it, and everything still lands.
     let window = cut_page(app, &density_cut());
     let before = ui::window_preview::newest_review_cut().fx.len();
     let said = ui::run_effects_pass_with_reply(&window, &reply(6));
@@ -209,10 +175,7 @@ fn density_round(app: &adw::Application) {
     assert_eq!(status_text(&window), said, "and it reached the status row");
     RAN_DENSITY_SAYS.store(true, Ordering::SeqCst);
     eprintln!("DENSITY block (a) (past the guide) done: {said}");
-    // The wire is the pass's own door: `run_effects_pass_with_reply` above is that same door with
-    // the telephone scripted, and this block's own (1) already proves a real run of the door walks into the pass
-    // and lands its effects. Running it again here would ask a server this test does not stand up, so instead the
-    // row is checked to be the pass's OWN sentence -- which only the pass writes.
+    // Only the pass writes this sentence; block (1) already proves the live door walks into the same pass.
     assert!(
         status_text(&window).starts_with(&pass::placed(6)),
         "the status row carries the decorations pass's own sentence -- got {:?}",
@@ -221,7 +184,7 @@ fn density_round(app: &adw::Application) {
     window.close();
     settle();
 
-    // --- (b) inside the guide: nothing extra is said -----------------------------------------------------
+    // (b) inside the guide: nothing extra is said.
     let window = cut_page(app, &density_cut());
     let before = ui::window_preview::newest_review_cut().fx.len();
     let said = ui::run_effects_pass_with_reply(&window, &reply(2));
@@ -252,12 +215,7 @@ fn window_round() {
     });
 }
 
-// --- S10: the density row itself, spelled by §10 and pointing at the prompt clause -------------------------
-
-/// §06-effects#6-parameters-used — `P.policy.decorationDensity` is §10's row ("three or four per five minutes",
-/// home `fxRules`) and the catalogue must carry it exactly once, spelling what §10 spells and naming the constants
-/// that hold the shipped prompt's own wording. Those constants must agree with each other and with the band they
-/// scale from, so the row, the guide and the scaling cannot drift apart.
+/// §10's row ("three or four per five minutes", home `fxRules`) is in the catalogue once, and its constants agree.
 #[test]
 fn sec_06_effects_6_parameters_used_s10_the_density_row_points_at_the_prompt_clause() {
     let rows: Vec<crate::common::params::Param> = crate::common::params::prepare()
@@ -282,7 +240,6 @@ fn sec_06_effects_6_parameters_used_s10_the_density_row_points_at_the_prompt_cla
         "{}",
         rows[0].spelled
     );
-    // The row names the guide; the guide and its band agree with each other and with the scaling the pass reports.
     assert!(
         pass::DENSITY_GUIDE.contains("three or four"),
         "{}",
@@ -304,16 +261,13 @@ fn sec_06_effects_6_parameters_used_s10_the_density_row_points_at_the_prompt_cla
     );
 }
 
-// --- S9: the cap -------------------------------------------------------------------------------------------
-
 #[test]
 fn sec_06_effects_6_parameters_used_s9_the_decorations_pass_refuses_a_reply_past_the_density_cap() {
-    // Pin cwd BEFORE anything builds: the presses resolve the project through `startup::session_dir(current_dir())`,
-    // and leaving it at rust/ writes a stray `rust/session.naivepost/` into the repo.
+    // Pin cwd first: presses resolve the project from it, and rust/ would get a stray `session.naivepost/`.
     let root = std::env::temp_dir().join(format!("np-06e6-cap-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp root created");
     std::env::set_current_dir(&root).expect("cwd pinned to the temp root");
-    // Start from an empty log sink so the refusal search below compares against THIS round's lines.
+    // An empty log sink, so the refusal search reads only this round's lines.
     ui::window::clear_logs_for_test();
 
     window_round();

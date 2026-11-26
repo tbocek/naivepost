@@ -1,11 +1,5 @@
-//! Review Narrate #10, at the leg's own doors: a jump while the preview plays ends the take that was speaking
-//! and any wait for one, so the next tick speaks the line under the NEW second from that second's offset. First
-//! rewrite: the old take talked on over the new picture (a jump inside the same line was "already speaking",
-//! so the voice and the picture were seconds apart), and a take that landed after the jump pulled the picture
-//! back to its line's start.
-//!
-//! No GTK: `start_running`, `tick_loop` and `seek` take the spawn seam, handed real `sleep` children so a
-//! killed voice is read off `/proc`, as `f4_5_s6_pause_is_a_freeze.rs` does.
+//! A jump while the preview plays ends the speaking take and any wait for one; the next tick speaks the line under
+//! the new second from its offset. No GTK: the spawn seam gets real `sleep` children, read off `/proc`.
 
 use std::process::{Child, Stdio};
 
@@ -124,10 +118,9 @@ fn narrate_10_a_jump_while_playing_restarts_the_voice_at_the_new_second() {
     );
     let voice = *spawned.borrow().last().expect("the voice was spawned");
 
-    // A jump to 7.0 s, still inside line 0: the take speaking from 0.5 s is ended...
+    // A jump to 7.0 s, still inside line 0.
     leg::seek(&tree, &cut, 7.0, true, spawn).expect("the jump cued the picture");
     assert!(ended(voice), "the take speaking before the jump is ended");
-    // ...and the next tick speaks line 0 again, from the jump's offset.
     let again = leg::tick_loop(&tree, &cut, &entries, 7.0, 1.0, 1.0, spawn);
     match again {
         Stepped::Speaking {

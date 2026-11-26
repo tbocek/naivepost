@@ -1,36 +1,23 @@
-//! At most one breath at a join (spec/05-cut.md, suggestions): where the clip before a join ends on an inhale and the
-//! clip after it starts with one, the listener hears two gasps in a row. The first clip then ends where its breath
-//! begins; the breath before the next sentence stays.
-//!
-//! Heard on 08-dex at 2648.63 ("…getradet," inhale | inhale "kann…"); 3 of 269 joins in the five lecture projects with
-//! a session word list. A breath is found in the sound, not in the word times: the aligner stretches the next word
-//! back over the inhale ("kann" timed from the clip's first sample for 0.8 s).
-//!
-//! What counts as a breath, per 20 ms frame (40 ms Hann window): unvoiced (autocorrelation peak under 0.35 at 50-400
-//! Hz), noise-like (spectral flatness over 0.4), centred between 2.0 and 4.2 kHz, and 15 to 45 dB under the
-//! recording's speech level; at least 160 ms of such frames in a row. The centre band is what keeps a word's own
-//! closing "s", "ß" or "ts" out (4.4-5.4 kHz on these recordings, "Preis", "groß", "Shorts"); an inhale sits at
-//! 2.4-3.4 kHz. The stretch searched is between the cut and the nearest voiced speech on that side.
+//! At most one breath at a join (spec/05-cut.md, suggestions): where both clips at a join breathe, the first ends
+//! where its breath begins. Breaths are found in the sound, not the word times (the aligner stretches words over them).
 
-/// Samples a second: the rate `voice16k.wav` is written at.
 pub const SR: usize = 16_000;
 /// 20 ms frames.
 const HOP: usize = 320;
 /// 40 ms analysis window.
 const WIN: usize = 640;
-/// Shortest breath, seconds.
+/// Shortest breath, in seconds.
 pub const MIN_BREATH: f64 = 0.16;
-/// How far from the cut the nearest voiced speech is looked for, seconds.
+/// How far from the cut the nearest voiced speech is looked for, in seconds.
 pub const REACH: f64 = 1.2;
-/// A clip is never shortened under this by the rule, seconds.
+/// A clip is never shortened under this, in seconds.
 const MIN_CLIP: f64 = 0.3;
 
-/// One recording's voice track on the session clock.
 pub struct Recording {
     /// The session second its first sample lands on.
     pub off: f64,
     pub samples: Vec<f32>,
-    /// The recording's speech level in dB (90th percentile of the louder half of its 10 ms frames), plus 3 dB.
+    /// Speech level in dB, plus 3 dB (see [`speech_level`]).
     pub speech_db: f64,
 }
 
@@ -104,7 +91,6 @@ impl Analyser {
         Analyser { window, cos, sin }
     }
 
-    /// How many 20 ms frames `x` holds.
     fn count(x: &[f32]) -> usize {
         x.len() / HOP
     }
@@ -129,7 +115,6 @@ impl Analyser {
         seg.iter().map(|v| v - mean).collect()
     }
 
-    /// The autocorrelation peak at 50-400 Hz.
     fn voicing(seg: &[f64]) -> f64 {
         let s = Self::centred(seg);
         let zero: f64 = s.iter().map(|v| v * v).sum();
@@ -145,7 +130,6 @@ impl Analyser {
             .fold(f64::NEG_INFINITY, f64::max)
     }
 
-    /// Spectral flatness and centre frequency of the Hann-windowed frame.
     fn spectrum(&self, seg: &[f64]) -> (f64, f64) {
         let w: Vec<f64> = Self::centred(seg)
             .iter()
@@ -172,7 +156,7 @@ impl Analyser {
         )
     }
 
-    /// Whether frame `seg` is breath, measuring only as far as the answer needs.
+    /// Unvoiced, noise-like, centred at 2.0-4.2 kHz (a word's closing "s" sits at 4.4-5.4) and 15-45 dB under speech.
     fn is_breath(&self, seg: &[f64], speech_db: f64) -> bool {
         let level = Self::level(seg) - speech_db;
         if !(level > -45.0 && level < -15.0) || Self::voicing(seg) >= 0.35 {
@@ -188,7 +172,6 @@ impl Analyser {
     }
 }
 
-/// The breaths inside `[t0, t1)` (seconds on the recording's own clock).
 fn breath_spans(an: &Analyser, rec: &Recording, t0: f64, t1: f64) -> Vec<(f64, f64)> {
     if t1 - t0 < MIN_BREATH {
         return Vec::new();
@@ -247,7 +230,6 @@ fn toward_speech(an: &Analyser, rec: &Recording, t: f64, before: bool) -> (f64, 
     let start = a as f64 / SR as f64;
     let _ = an;
     if before {
-        // The nearest voiced frame before the cut: scanned from the cut backwards.
         let k = (0..n)
             .rev()
             .find(|&i| voiced(i))
@@ -260,19 +242,14 @@ fn toward_speech(an: &Analyser, rec: &Recording, t: f64, before: bool) -> (f64, 
     }
 }
 
-/// One join's breaths, in session seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JoinBreaths {
-    /// The session second the clip before the join ends at.
     pub at: f64,
-    /// Breaths between the clip before's last voiced sound and its end.
     pub before: Vec<(f64, f64)>,
-    /// Breaths between the clip after's start and its first voiced sound.
     pub after: Vec<(f64, f64)>,
 }
 
-/// The breaths at every join between consecutive spans (session seconds, sorted). A join whose either side no
-/// recording covers is left out.
+/// The breaths at every join between consecutive spans; a join with a side no recording covers is left out.
 pub fn joins(spans: &[(f64, f64)], recordings: &[Recording]) -> Vec<JoinBreaths> {
     let an = Analyser::new();
     let at = |t: f64| recordings.iter().find(|r| r.covers(t));
@@ -298,7 +275,6 @@ pub fn joins(spans: &[(f64, f64)], recordings: &[Recording]) -> Vec<JoinBreaths>
         .collect()
 }
 
-/// The spans with at most one breath at each join, and a log line per join changed.
 pub fn one_breath(
     spans: &[(f64, f64)],
     recordings: &[Recording],
@@ -330,8 +306,7 @@ pub fn log(at: f64, seconds: f64) -> String {
     )
 }
 
-/// The project's voice tracks on the session clock, read from `prepare/inputs/<base>/voice16k.wav`, for the
-/// recordings that hold a second some span ends or starts at.
+/// The voice tracks of the recordings holding a span edge, read from `prepare/inputs/<base>/voice16k.wav`.
 pub fn recordings_for(
     tree: &crate::layout::Tree,
     project: &crate::project::Project,
@@ -365,16 +340,23 @@ pub fn recordings_for(
         .collect()
 }
 
-/// [`one_breath`] over a suggestion's footage before it lands. A join with an insert in it (a card spliced or laid
-/// between the two clips) is left as it is: the two breaths do not meet there.
-pub fn apply(
+/// [`one_breath`] over a suggestion's footage; it reads recordings, so it runs on a worker before [`kept_at_cards`].
+pub fn proposed(
     tree: &crate::layout::Tree,
     project: &crate::project::Project,
     spans: &[(f64, f64)],
+) -> Vec<(f64, f64)> {
+    let recordings = recordings_for(tree, project, spans);
+    one_breath(spans, &recordings).0
+}
+
+/// The [`proposed`] ends that stand on the landed cut, with lines; a join with an insert between is left as it is.
+pub fn kept_at_cards(
+    spans: &[(f64, f64)],
+    proposed: &[(f64, f64)],
     inserts: &[crate::cut::Seg],
 ) -> (Vec<(f64, f64)>, Vec<String>) {
-    let recordings = recordings_for(tree, project, spans);
-    let (mut out, _) = one_breath(spans, &recordings);
+    let mut out = proposed.to_vec();
     let mut was = spans.to_vec();
     was.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut logs = Vec::new();

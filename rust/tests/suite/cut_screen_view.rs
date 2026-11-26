@@ -1,16 +1,12 @@
-//! §05-cut#1-screen — the Cut page's view rules.
-//!
-//! Which button is greyed, what it says when hovered, where one wheel motion goes and how far the
-//! two ladders may run: all of it is answered in [`naivepost::cut_screen`], so all of it is checked
-//! here without a window. The widgets themselves are the page's business; they hold no rule
-//! (spec/00-principles.md §5).
+//! §05-cut#1-screen — the Cut page's view rules: which button is greyed, its tooltip, where a wheel motion goes and
+//! how far the two ladders run, all answered in [`naivepost::cut_screen`].
 
 use crate::common;
 use common::settle;
 use naivepost::cut::{Cut, Seg};
 use naivepost::cut_screen::{self as cut_screen, Preview, Wheel, WheelOver};
 
-/// A kept stretch of footage — what §A counts as a clip.
+/// What §A counts as a clip.
 fn footage(start: f64, end: f64) -> Seg {
     Seg {
         s: start,
@@ -39,7 +35,6 @@ fn sec_05_cut_1_screen_s3_the_lit_state_follows_what_the_preview_is_doing() {
         "nothing is running but the review"
     );
 
-    // The review skips as ▶✂ does, so it holds the light while it runs.
     let both = Preview {
         cut_only: true,
         reviewing: true,
@@ -56,7 +51,6 @@ fn sec_05_cut_1_screen_s3_the_lit_state_follows_what_the_preview_is_doing() {
 
 #[test]
 fn sec_05_cut_1_screen_s4_the_wheel_steps_frames_over_the_transport_and_the_picture() {
-    // "Wheel over the transport bar **and over the preview picture** steps frames (Shift = 5)".
     assert_eq!(cut_screen::frame_step(false), 1);
     assert_eq!(cut_screen::frame_step(true), 5);
 
@@ -79,7 +73,6 @@ fn sec_05_cut_1_screen_s4_the_wheel_steps_frames_over_the_transport_and_the_pict
         );
     }
 
-    // Nothing moved is nothing stepped — a wheel that reports an event it did not make.
     assert_eq!(
         cut_screen::wheel(WheelOver::Transport, false, 0.0, 0.0, 1000.0),
         Wheel::StepFrames { frames: 0 }
@@ -88,8 +81,6 @@ fn sec_05_cut_1_screen_s4_the_wheel_steps_frames_over_the_transport_and_the_pict
 
 #[test]
 fn sec_05_cut_1_screen_s5_the_wheel_zooms_around_the_cursor_and_pans_an_eighth() {
-    // "over the tracks it zooms around the cursor; Shift+wheel or a trackpad sideways swipe pans an
-    // eighth of the view".
     let view = 1000.0;
     assert_eq!(
         cut_screen::wheel(WheelOver::Tracks, false, 1.0, 0.0, view),
@@ -118,15 +109,14 @@ fn sec_05_cut_1_screen_s5_the_wheel_zooms_around_the_cursor_and_pans_an_eighth()
         }
     }
 
-    // Zooming at the cursor keeps the second under it: what you were looking at stays there. The anchor is a
-    // pixel of the view and the origin the scroll, so the second under it is (anchor + scroll) / pps.
+    // The second under the cursor, (anchor + scroll) / pps, stays there.
     let (pps, origin) = cut_screen::zoom_around(4.0, cut_screen::ZOOM_STEP, 400.0, 100.0, 1.0);
     let before = (400.0 + 100.0) / 4.0;
     let after = (400.0 + origin) / pps;
     assert!((before - after).abs() < 1e-9, "{before} moved to {after}");
     assert!(pps > 4.0, "zooming in is more px per second");
 
-    // The two ladders stop where §A says: the floor is what fits, the ceiling is 240 px/s.
+    // The floor is what fits, the ceiling is 240 px/s (§A).
     let floor = cut_screen::fit_pps(600.0, 1200.0);
     let mut pps = cut_screen::ZOOM_AT_OPEN;
     for _ in 0..40 {
@@ -150,13 +140,9 @@ fn sec_05_cut_1_screen_s5_the_wheel_zooms_around_the_cursor_and_pans_an_eighth()
     assert_eq!(cut_screen::fit_pps(0.0, 1200.0), cut_screen::ZOOM_AT_OPEN);
 }
 
-// --- S11-S14: the toolbar and form-column tables (§1 items 4, 10-22) ----------------------------
-//
-// The page assembles its controls from these tables, so the tables are where the ORDER lives — and an
-// order is a rule. What is checked here is that each group holds what §1 lists, in the order it lists
-// it, spelled the one way the rest of the code spells it.
+// The page assembles its controls from these tables, so the order lives here (§1 items 4, 10-22).
 
-/// The verb run's names, §1 items 10 → 15.
+/// §1 items 10 → 15.
 fn verb_names() -> Vec<&'static str> {
     cut_screen::VERB_BUTTONS
         .iter()
@@ -166,8 +152,7 @@ fn verb_names() -> Vec<&'static str> {
 
 #[test]
 fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
-    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert" (16 Lane is gone, 2026-11-22) and §A's
-    // linked(＋ Add, | Split, － Remove, ⧉ Copy, ⧉ Paste, Insert/Edit).
+    // §1: "10 Add · 11 Split · 12 Remove · 13 Copy · 14 Paste · 15 Insert".
     assert_eq!(
         verb_names(),
         [
@@ -181,8 +166,7 @@ fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
         "six verbs, Insert last: no \u{21f2} Lane"
     );
 
-    // One spelling of each name: the three F2.7 verbs come from cut_verbs and the two F2.9 ones from
-    // cut_copy, so this table cannot invent a fourth spelling of a control those modules already own.
+    // The F2.7 verbs' names come from cut_verbs and the F2.9 ones from cut_copy.
     let verbs: Vec<&str> = cut_screen::VERB_BUTTONS[..3]
         .iter()
         .map(|t| t.name)
@@ -205,7 +189,6 @@ fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
         "Copy and Paste are the verbs' fourth and fifth"
     );
 
-    // Insert is the one control no other module owns; its label and tooltip are its own.
     assert_eq!(cut_screen::INSERT_TOOL.name, "insert-button");
     assert_eq!(cut_screen::INSERT_TOOL.label, "Insert");
     assert!(
@@ -216,10 +199,9 @@ fn sec_05_cut_1_screen_s11_the_six_verbs_are_in_spec_order_with_insert_last() {
 
 #[test]
 fn sec_05_cut_1_screen_s12_the_effects_dropdown_holds_the_six_kinds_the_page_can_add() {
-    // §1 item 17: "✚ Effect ▾: ⊕ Zoom, ❝ Text, ▨ SVG, ⏩ Speed, 🔊 Volume, 🏷 Label, ⇆ Audio shift" (F3.13 new).
+    // §1 item 17.
     assert_eq!(cut_screen::EFFECT_ITEMS.len(), 7);
     for item in &cut_screen::EFFECT_ITEMS {
-        // The third field is the kind id, and a dropdown entry must not offer what the cut cannot hold:
         // `Fx::effect_kind` answers None for anything EffectKind::parse does not know.
         let fx = naivepost::cut::Fx {
             kind: item.tip.to_string(),
@@ -237,8 +219,7 @@ fn sec_05_cut_1_screen_s12_the_effects_dropdown_holds_the_six_kinds_the_page_can
             item.name
         );
     }
-    // Exactly the six kinds, no duplicates and no seventh: a stop is folded into Speed by EffectKind,
-    // so listing one here would be a second door to the same record.
+    // A stop is folded into Speed by EffectKind, so listing one would be a second door to the same record.
     let kinds: Vec<&str> = cut_screen::EFFECT_ITEMS.iter().map(|i| i.tip).collect();
     let unique: std::collections::HashSet<&str> = kinds.iter().copied().collect();
     assert_eq!(unique.len(), 7, "seven distinct kinds: {kinds:?}");
@@ -259,8 +240,7 @@ fn sec_05_cut_1_screen_s12_the_effects_dropdown_holds_the_six_kinds_the_page_can
 
 #[test]
 fn sec_05_cut_1_screen_s13_undo_and_redo_grey_with_nothing_to_do_and_revert_with_no_edit() {
-    // HISTORY_BUTTONS order: Undo, Redo, Revert, Clear.
-    // P.layout.undoDepth 50 — cut::UNDO_DEPTH bounds how far either count can grow.
+    // HISTORY_BUTTONS order: Undo, Redo, Revert, Clear. P.layout.undoDepth 50.
     let [undo, redo, revert, clear] = cut_screen::history_buttons_enabled(0, 0, false);
     assert!(!undo, "nothing below the pointer to take back");
     assert!(!redo, "nothing above it to put back");
@@ -289,9 +269,7 @@ fn sec_05_cut_1_screen_s13_undo_and_redo_grey_with_nothing_to_do_and_revert_with
         "Revert does not care where the pointer is, only that there is something to lose"
     );
 
-    // The counts travel with the real stack: after N recorded edits the pointer sits at the top, so
-    // undo_left is everything but the current state and redo_left is nought. `History::can_undo` /
-    // `can_redo` are the same facts the table recomputes from the counts, which is what ties them.
+    // After N recorded edits undo_left is everything but the current state, and redo_left is nought.
     let mut history = naivepost::cut::History::open(&Cut::default());
     let mut edited = Cut::default();
     edited.segs.push(footage(0.0, 5.0));
@@ -310,9 +288,6 @@ fn sec_05_cut_1_screen_s13_undo_and_redo_grey_with_nothing_to_do_and_revert_with
     );
     assert_eq!(history.can_redo(), redo, "and so does the one ahead");
     history.undo();
-    // One step back from the top of a three-snapshot stack: one state below the pointer and one above,
-    // which is what the two live doors are counting. Read off `can_undo`/`can_redo` rather than the
-    // private pointer — the table takes counts, the stack answers the same question about itself.
     let [undo, redo, _, _] = cut_screen::history_buttons_enabled(1, 1, true);
     assert!(undo && redo, "one step back from the top, both doors open");
     assert_eq!(
@@ -321,7 +296,6 @@ fn sec_05_cut_1_screen_s13_undo_and_redo_grey_with_nothing_to_do_and_revert_with
         "the stack agrees there is something behind"
     );
     assert_eq!(history.can_redo(), redo, "and something ahead");
-    // And the depth never outruns the catalogue's bound.
     assert!(
         depth <= naivepost::cut::UNDO_DEPTH + 1,
         "// P.layout.undoDepth {}",
@@ -331,8 +305,7 @@ fn sec_05_cut_1_screen_s13_undo_and_redo_grey_with_nothing_to_do_and_revert_with
 
 #[test]
 fn sec_05_cut_1_screen_s14_the_idle_form_reads_seven_things_in_the_order_the_spec_lists() {
-    // §1 item 4: "readings: playhead, selection, cut, cut at 1×, source, segments" plus §A's leading
-    // aspect row — seven in all.
+    // §1 item 4 plus §A's leading aspect row: seven in all.
     assert_eq!(
         cut_screen::IDLE_FORM_ROWS,
         [
@@ -347,8 +320,6 @@ fn sec_05_cut_1_screen_s14_the_idle_form_reads_seven_things_in_the_order_the_spe
     );
     assert_eq!(cut_screen::IDLE_FORM_ROWS.len(), 7);
 
-    // The list describes what idle_readouts actually emits, in the same order: no drift between the
-    // row set the page builds and the values it fills them with.
     let cut = Cut {
         segs: vec![footage(0.0, 10.0)],
         ..Default::default()
@@ -361,7 +332,6 @@ fn sec_05_cut_1_screen_s14_the_idle_form_reads_seven_things_in_the_order_the_spe
         "seven rows, this order"
     );
 
-    // Every row gets its own widget name off its label, so a label is spelled once and the name follows.
     let names: Vec<String> = cut_screen::IDLE_FORM_ROWS
         .iter()
         .map(|l| cut_screen::readout_widget(l))
@@ -374,13 +344,10 @@ fn sec_05_cut_1_screen_s14_the_idle_form_reads_seven_things_in_the_order_the_spe
     );
     assert_eq!(names[1], "cut-readout-playhead");
     assert_eq!(names[6], "cut-readout-segments");
-    // "Cut at 1×" spells its × out rather than dropping it: a truncated-looking name reads as a bug.
+    // A truncated-looking name reads as a bug.
     assert_eq!(names[4], "cut-readout-cut-at-1-times");
 
-    // The two lengths that disagree when a speed effect is on: the s7 fixture's five seconds played at
-    // 2× beside a three-second card. The rate rides the SEGMENT (`Seg::rate`), which is what
-    // `cut_seconds` divides by — an `Fx` of kind speed records the effect but does not retime the cut,
-    // so building this with the Fx alone would leave both rows reading the same and prove nothing.
+    // The rate rides the segment (`Seg::rate`): an `Fx` of kind speed does not retime the cut.
     let sped = Cut {
         segs: vec![
             Seg {
@@ -426,20 +393,10 @@ fn sec_05_cut_1_screen_s14_the_idle_form_reads_seven_things_in_the_order_the_spe
     assert_eq!(value("Segments"), "2");
 }
 
-// --- the two ladders and the history chords -----------------------------------------------------
-//
-// These three were in `tests/suite/cut_screen_toolbar_widgets.rs` last round, where five areas shared one
-// `Application::run` and each area's leftover state tripped the next one's fixture. The rules are
-// pure arithmetic on `cut_screen`'s own constants, so they live here with the rest of the view
-// rules; the widget binary keeps only what needs a click to prove (the group order and the
-// split/undo/redo wire).
-
-/// §A's zoom ladder: every step is ×1.25, the ceiling is 240 px/s, and the floor is not a constant
-/// but the width of the whole session handed in by the caller — which is why `zoom_down` takes it as
-/// an argument rather than owning one.
+/// §A's zoom ladder: ×1.25 a step, a ceiling of 240 px/s, and a floor the caller hands in.
 #[test]
 fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_ends() {
-    // P.layout.zoomStep 1.25 — one press in multiplies by this, one press out divides by it.
+    // P.layout.zoomStep
     assert_eq!(cut_screen::ZOOM_STEP, 1.25);
     let start = cut_screen::ZOOM_AT_OPEN; // P.layout.zoomAtOpen 4.0
     let one_in = cut_screen::zoom_up(start, 0.0);
@@ -447,13 +404,12 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
         (one_in - start * cut_screen::ZOOM_STEP).abs() < 1e-9,
         "+ steps by the ratio: {start} -> {one_in}"
     );
-    // And the step inverts: − after + lands back where you started, so the ladder never drifts.
     assert!(
         (cut_screen::zoom_down(one_in, 0.0) - start).abs() < 1e-9,
         "− undoes + exactly"
     );
 
-    // P.layout.zoomMaxPps 240 — the ceiling stops the ladder however long it is pushed.
+    // P.layout.zoomMaxPps
     let mut pps = start;
     for _ in 0..80 {
         pps = cut_screen::zoom_up(pps, 0.0);
@@ -464,10 +420,7 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
         "// P.layout.zoomMaxPps stops the ladder"
     );
 
-    // The floor is the CALLER'S number, not a constant of its own: zooming out cannot pass "all of it
-    // fits". A page whose session is 100 s wide and 400 px across floors at 4 px/s; hand it a wider
-    // session and the floor moves with it. That is the rule the page relies on when it passes
-    // `cut_screen::ZOOM_AT_OPEN` (which is itself `layout.zoomAtOpen`) as the floor.
+    // The floor is the caller's number: a 100 s session across 400 px floors at 4 px/s.
     let wide_floor = 1.0;
     let mut pps = cut_screen::ZOOM_MAX;
     for _ in 0..200 {
@@ -477,8 +430,6 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
         pps, wide_floor,
         "zoom_out stops at the floor it was handed, not below it"
     );
-    // Same starting point, a floor ten times higher, and the ladder stops ten times sooner. Proves the
-    // floor is honoured rather than being decoration on the signature.
     let mut pps = cut_screen::ZOOM_MAX;
     for _ in 0..200 {
         pps = cut_screen::zoom_down(pps, wide_floor * 10.0);
@@ -490,14 +441,7 @@ fn sec_05_cut_1_screen_s6_the_zoom_ladder_steps_by_the_ratio_and_clamps_both_end
     );
 }
 
-/// §1 items 18-19 spell TWO redo chords because both hands reach for one of them. All three chords
-/// drive the SAME history the buttons do, and an unmodified letter is left alone: the handler must not
-/// swallow a plain `z`, or a text field on the page could not be typed into.
-///
-/// This one needs a window, so it stands apart from the two ladders above: the chord handler lives on
-/// the window's key controller and prints through the status line, and the check reads what the user
-/// would read. The shape (one application, one activate, flags for the assertion) is the one every
-/// other widget test in this repo uses.
+/// §1 items 18-19: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z drive the buttons' history, and a plain `z` is left to a text field.
 #[test]
 fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history() {
     use adw::prelude::*;
@@ -531,11 +475,7 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
             settle();
             let controller = ui::history_key_controller().expect("history has a key controller");
 
-            // Each chord gets its OWN edit underneath it. One note_edit cannot serve all three: after the
-            // first undo there is exactly one redo step left, so the second chord would answer
-            // "nothing to redo" and prove nothing about which chord was read. Two edits give the
-            // history [open, e1, e2] -- undo lands on e1 with e2 still ahead, and each of the two
-            // redo chords then has that one step to take.
+            // Each chord gets its own edit underneath, so each redo chord has a step to take.
             for second in [500.0, 520.0] {
                 let mut edited = ui::window_preview::newest_review_cut();
                 edited.segs.push(naivepost::cut::Seg {
@@ -547,9 +487,7 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
             }
             settle();
 
-            // Ctrl+Z undoes. The handler answers with `glib::Propagation`, which has no FromValue, so
-            // the signal is emitted for its side effect and the status line is what the check reads --
-            // the shape `tests/suite/cut_copy_paste_lane_widgets.rs::press_key` uses for Esc.
+            // The handler answers with `glib::Propagation`, which has no FromValue: the status line is read.
             let _ = controller.emit_by_name::<bool>(
                 "key-pressed",
                 &[
@@ -565,7 +503,6 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
                 "F2.13 S1: Ctrl+Z reached the history: {z}"
             );
 
-            // Ctrl+Y redoes -- the second chord §1 spells.
             let _ = controller.emit_by_name::<bool>(
                 "key-pressed",
                 &[
@@ -581,8 +518,7 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
                 "F2.13 S1: Ctrl+Y shares the one walk sentence: {y}"
             );
 
-            // Ctrl+Shift+Z redoes too, so either hand's habit works. Rewound first so it has a step
-            // of its own to take, rather than riding the previous chord's leftover.
+            // Rewound first so it has a step of its own to take.
             let _ = controller.emit_by_name::<bool>(
                 "key-pressed",
                 &[
@@ -607,8 +543,7 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
                 "F2.13 S1: Ctrl+Shift+Z also redoes with the same line: {zs}"
             );
 
-            // An UNMODIFIED letter is not ours: plain `z` leaves the status line exactly where it was,
-            // which is what lets a focused Entry keep its keystrokes.
+            // Plain `z` leaves the status line as it was, so a focused Entry keeps its keystrokes.
             let before = status_line(&window);
             let _ = controller.emit_by_name::<bool>(
                 "key-pressed",
@@ -633,7 +568,6 @@ fn sec_05_cut_1_screen_s8_ctrl_z_ctrl_shift_z_and_ctrl_y_all_reach_one_history()
     );
 }
 
-/// The page's status line -- what the user reads after a press or a chord.
 fn status_line(window: &adw::ApplicationWindow) -> String {
     use gtk4::prelude::Cast;
     naivepost::ui::find_status(window.upcast_ref::<gtk4::Widget>())

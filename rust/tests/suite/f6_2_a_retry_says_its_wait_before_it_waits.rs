@@ -1,5 +1,4 @@
-//! §09 §3: the retry ladder says each wait as it begins, not after the whole ladder, and a ⏹ that has landed says no
-//! wait that will never happen. First rewrite: the lines reached the log after every rung, and a stop logged a retry.
+//! §09 §3: the retry ladder says each wait as it begins, and a ⏹ that has landed says no wait that will never happen.
 
 use std::cell::RefCell;
 

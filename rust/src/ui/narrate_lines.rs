@@ -25,8 +25,7 @@ pub fn press_line_add_below(window: &adw::ApplicationWindow, index: usize) -> St
     let Some(entry) = s.entries.get(index) else {
         return narrate_page::say(window, narrate_details::nothing_picked());
     };
-    // The gap depends on whether the row above has audio to wait for (§F4.7): 0.5 s after its words,
-    // 1.2 s flat when there are none.
+    // §F4.7: 0.5 s after the row above's words, 1.2 s flat when it has none.
     let spoken = crate::ui::window::narrate_session_tree()
         .and_then(|tree| take_seconds(&tree, &s.entries, index))
         .unwrap_or(0.0);
@@ -48,7 +47,6 @@ pub fn press_line_add_below(window: &adw::ApplicationWindow, index: usize) -> St
                 crate::narration::sort_entries(&mut state.entries);
             });
             narrate_page::refresh(window);
-            // §F4.7: the new row is part of the narration record, so it is written like a typed line.
             crate::ui::narrate_text::note_structure_change(window);
             narrate_page::say(
                 window,
@@ -61,7 +59,7 @@ pub fn press_line_add_below(window: &adw::ApplicationWindow, index: usize) -> St
 
 /// **19** 🗑 remove this line.
 pub fn press_line_remove(window: &adw::ApplicationWindow, index: usize) -> String {
-    // Typed words onto their lines while the rows still number them, before the line goes.
+    // Typed words onto their lines while the rows still number them.
     crate::ui::narrate_text::pull_boxes(window);
     let s = narrate_page::read_state();
     let Some(entry) = s.entries.get(index) else {
@@ -69,16 +67,14 @@ pub fn press_line_remove(window: &adw::ApplicationWindow, index: usize) -> Strin
     };
     let clip_s = entry.s;
     let clip_e = entry.e;
-    // §F4.7: the longer sentence and the silent marker behind it are owed only when this was the
-    // clip's last line; with a sibling still on it the clip still speaks.
+    // §F4.7: the silent marker is owed only when this was the clip's last line.
     let last_of_clip = narrate_edit::delete_leaves_clip_silent(&s.entries, entry);
     let said = narrate_screen::remove_line(!last_of_clip, clip_s);
     narrate_page::mutate(|state| {
         state.entries.remove(index);
     });
     if last_of_clip {
-        // §F4.7: the marker question is asked of the FILE, so the row that just went has to be out of it
-        // first — hence the write before the marker, not after.
+        // The marker question is asked of the file, so the row must be out of it first.
         crate::ui::narrate_text::note_structure_change(window);
         record_silence(window, clip_s, clip_e);
     } else {
@@ -90,7 +86,7 @@ pub fn press_line_remove(window: &adw::ApplicationWindow, index: usize) -> Strin
 
 /// **14** the row's time field, typed.
 pub fn press_line_move(window: &adw::ApplicationWindow, index: usize, typed: &str) -> String {
-    // Typed words onto their lines while the rows still number them, before the order can change.
+    // Typed words onto their lines while the rows still number them.
     crate::ui::narrate_text::pull_boxes(window);
     let s = narrate_page::read_state();
     let Some(entry) = s.entries.get(index).cloned() else {
@@ -115,8 +111,7 @@ pub fn press_line_move(window: &adw::ApplicationWindow, index: usize, typed: &st
                 }
                 crate::narration::sort_entries(&mut state.entries);
             });
-            // §F4.7: a move rewrites the entry's bounds in the same file — owed like any other edit,
-            // and written BEFORE the emptied-clip marker for the reason given on `record_silence`.
+            // §F4.7: written before the emptied-clip marker, as in `press_line_remove`.
             if old != (target.s, target.e) {
                 crate::ui::narrate_text::note_structure_change(window);
                 record_silence(window, old.0, old.1);
@@ -133,8 +128,7 @@ pub fn press_line_move(window: &adw::ApplicationWindow, index: usize, typed: &st
     }
 }
 
-/// Put the box back to the second the line actually sits at, so a refusal reads as an answer rather
-/// than as the app ignoring what was typed (§1: "a time in a gap is refused and written back").
+/// Put the box back to the line's real second, so a refusal reads as an answer (§1).
 fn restore_time_field(window: &adw::ApplicationWindow, index: usize, entry: &Entry) {
     if let Some(field) = narrate_page::widget_in(window, &format!("line-time-{index}"))
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
@@ -143,8 +137,7 @@ fn restore_time_field(window: &adw::ApplicationWindow, index: usize, entry: &Ent
     }
 }
 
-/// Write the emptied clip into `narration.json`'s `silent` list through the file's own pair
-/// ([`crate::narration::load`] / [`crate::narration::save`]) — no second format writer.
+/// Through `narration.json`'s own load/save pair, no second format writer.
 fn record_silence(window: &adw::ApplicationWindow, clip_s: f64, clip_e: f64) {
     let Some(tree) = crate::ui::window::narrate_session_tree() else {
         return;

@@ -1,10 +1,6 @@
-//! F3.10 S4/S5 over a socket: two adjoining clips at one rate become ONE stretch, and the success line says
-//! so with the spec's own bytes. One scenario per binary — see `captions_wire_harness.rs`.
-//!
-//! The merge is arithmetic the model must not be asked to do: it names a rate per clip, and the app folds same-rate
-//! stretches nearer than P.policy.speedGapSeconds into one run so the render gets one ramp pair instead of two a
-//! hair apart (which is what once came back as two ×4 runs a second apart — a stutter on screen, two badges on
-//! the lane).
+//! F3.10 S4/S5 over a socket: two adjoining clips at one rate become one stretch (the app merges same-rate stretches
+//! nearer than P.policy.speedGapSeconds; the model is not asked to), and the success line says so with the spec's own
+//! bytes. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -15,8 +11,7 @@ use harness::*;
 use naivepost::cut_speed_pass::{self, Call};
 use naivepost::speeds_ask;
 
-/// The SPEEDS document §`prompts/system.md`'s `speed` row specifies, in the chat envelope a real server
-/// answers with, so the ask reads it through the same parser a live reply goes through.
+/// The SPEEDS document (`prompts/system.md`'s `speed` row) in the chat envelope a real server answers with.
 fn speeds_json(speeds: &[(u32, f64)]) -> String {
     set_speeds_json(speeds)
 }
@@ -26,7 +21,6 @@ fn captioned() -> Vec<(u32, usize)> {
     Vec::new()
 }
 
-/// The batch as the Cut page hands it: three 20 s clips at 0, 20 and 40.
 fn batch() -> naivepost::tools::clips::Clips {
     naivepost::tools::clips::Clips::new(&[(1, 0.0, 20.0), (2, 20.0, 20.0), (3, 40.0, 20.0)])
 }
@@ -53,14 +47,13 @@ fn f3_10_s5_live_speeds_same_rate_stretches_merge_and_the_line_is_said() {
         vec![Call { clip: 1, rate: 2.0 }, Call { clip: 2, rate: 2.0 }]
     );
 
-    // The gap the merge will use is the gap §10 catalogues — read from §05 §6, where this section's rows live.
+    // The gap §10 catalogues, read from §05 §6.
     let gap = params::cut()
         .into_iter()
         .find(|row| row.id == "P.policy.speedGapSeconds")
         .expect("the gap is catalogued");
     assert_eq!(gap.spelled, "4", "// P.policy.speedGapSeconds");
-    // The bound is "nearer than", and two clips that adjoin leave 0 s between them — inside it by definition,
-    // which is what the merge below acts on rather than any number this test could restate.
+    // Clips that adjoin leave 0 s between them: inside "nearer than" by definition.
 
     let clips = batch();
     let reply = cut_speed_pass::place(&clips, &asked.calls);
@@ -84,8 +77,7 @@ fn f3_10_s5_live_speeds_same_rate_stretches_merge_and_the_line_is_said() {
     assert_eq!(merged.dur, 40.0, "and covers both clips: 20 + 20");
     assert_eq!(merged.rate, 2.0, "at the rate the tool reported applying");
 
-    // S5's line: N counts CLIPS running fast, judged at each clip's middle, so a merged stretch still reads
-    // as the two clips it sped. Em dash U+2014, spelled by the module rather than copied here.
+    // S5's N counts clips running fast, judged at each clip's middle: a merged stretch reads as the two clips it sped.
     let footage = cut_speed_pass::footage_total(&clips);
     assert_eq!(
         footage, 60.0,
@@ -100,9 +92,7 @@ fn f3_10_s5_live_speeds_same_rate_stretches_merge_and_the_line_is_said() {
         said.contains("of video from") && said.contains("of footage"),
         "both clocks are named: {said:?}"
     );
-    // The seconds the line claims, derived from the app's own rate rule rather than typed in: each clip's own
-    // length divided by the rate covering its middle. Clips 1 and 2 fall under the merged ×2 (10 s on screen
-    // each); clip 3 keeps its 20 because no rate was asked for there. 40 s out of 60, padded as §F3.10 prints it.
+    // Each clip's length over the rate at its middle: clips 1 and 2 are 10 s each under ×2, clip 3 keeps its 20.
     let stretched = cut_speed_pass::merge(&reply.effects);
     assert_eq!(
         stretched.len(),

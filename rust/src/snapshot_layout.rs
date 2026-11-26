@@ -1,11 +1,9 @@
-//! Where a Cut-page snapshot puts its top/bottom divider, so `snapshot::run` holds no arithmetic and §05-cut#1 can be compared with `spec/img/05-cut.png`.
-//! Headless nothing drags the handle and GTK's allocation gives the preview the whole band, so this restores §A's `paned 660/380` for a shot only.
+//! Rests a Cut-page snapshot's dividers at §A's `paned 660/380`: headless, nothing drags the handle.
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// Rest BOTH Cut-page dividers once the window has a real size, as a drag would.
-/// A `gtk::Paned` clamps `set_position` into its minimums and headless those are read before allocation; `notify::height` never fires for a widget allocated once, so the shot asks from a drain that runs AFTER the window took §1's size.
+/// Asked from a drain after the window took §1's size: headless `notify::height` never fires once allocated.
 pub fn rest_page_splits(window: &adw::ApplicationWindow) {
     if let Some(divider) = crate::ui::find_source_widget(window, "main-divider")
         .and_then(|w| w.downcast::<gtk::Paned>().ok())
@@ -31,7 +29,7 @@ pub fn rest_page_splits(window: &adw::ApplicationWindow) {
     report_form_column(window);
 }
 
-/// Print what the Cut page form column was ALLOCATED at the shot size, to explain why a render opens on another reading than §1's 'Aspect ratio:' (badge **3**).
+/// Print the form column's allocation at the shot size, to explain a render opening on another reading.
 pub fn report_form_column(window: &adw::ApplicationWindow) {
     let Some(scroller) = crate::ui::find_source_widget(window, "cut-form-scroller")
         .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
@@ -58,7 +56,7 @@ pub fn report_form_column(window: &adw::ApplicationWindow) {
     );
 }
 
-/// Put the Cut page transport in the state §1 draws it (badges **5**-**9** are greyed until a preview plays): seed a cut, stand the red line in the first clip, press ▶, then hand back with the run bar's ⏹ so the frame does not depend on wall-clock time.
+/// §1's transport state (badges 5-9 greyed until a preview plays), handed back with ⏹ so time does not matter.
 pub fn stage_cut_transport(window: &adw::ApplicationWindow) {
     use crate::{cut, cut_line, ui};
     ui::seed_review_cut(&cut::Cut {

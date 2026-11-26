@@ -1,10 +1,5 @@
-//! §09-llm-and-tools#1-request-contract S4, the read-back half: a chunked answer arrives over a real socket
-//! and a real door returns the REASSEMBLED answer.
-//!
-//! `from_events` is unit-tested in `tests/suite/llm_request_contract.rs` and its routing over a socket in
-//! `tests/suite/wire.rs`. What neither proves is that a live door — cache, retry leg, prompt assembly and all — sends
-//! `"stream": true` and then reads the chunks back as one answer. This binary holds exactly ONE scenario,
-//! because the settings address and the working directory are process-wide (see `sec_09_stream_shared.rs`).
+//! §09-llm-and-tools#1 S4, the read-back half: a live door sends `"stream": true` over a real socket and returns
+//! the reassembled answer. One scenario per binary (settings address and cwd are process-wide).
 
 use crate::suite::sec_09_stream_shared as stream;
 
@@ -13,7 +8,7 @@ use stream::{decorated_clips, effects_chunks, never_stops};
 #[test]
 fn sec_09_llm_and_tools_1_request_contract_s4_a_streamed_answer_is_read_back() {
     let (_root, tree) = stream::fixture("effects");
-    let llm = stream::StreamLlm::start(effects_chunks());
+    let llm = stream::stream_llm(effects_chunks());
     stream::point_at(&llm.url());
     let held = decorated_clips();
     let asked = naivepost::effects_ask::ask_at_noted(
@@ -27,7 +22,7 @@ fn sec_09_llm_and_tools_1_request_contract_s4_a_streamed_answer_is_read_back() {
         1,
         &never_stops(),
     );
-    let seen = llm.next();
+    let seen = llm.next_seen();
     let body: serde_json::Value = serde_json::from_str(&seen.body).expect("the request is JSON");
     assert_eq!(
         body["stream"],

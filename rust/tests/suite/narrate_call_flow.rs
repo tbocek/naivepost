@@ -1,11 +1,5 @@
-// F4.2 S3/S4/S5 — the ATTEMPT LOOP, `naivepost::narrate_call::drive`. The message pair is pinned in
-// tests/suite/narrate_call.rs (s1..s15); what is tested here is only what the loop adds: the forward-only
-// match against echoed bounds, the refusal of a reply that leaves a clip unanswered or says nothing at
-// all, thinking being switched off after a call that wrote nothing, the bar counting only closed clips
-// and never going backwards, giving up after three attempts, and never answering from the reply cache.
-//
-// No display, no pipeline, no server: every answer comes from a closure, and every claim is read back
-// out of the values and callback observations below rather than from anything printed.
+// F4.2 S3–S5, the attempt loop `narrate_call::drive`: matching echoed bounds, refusals, thinking off, the bar,
+// the give-up, no reply cache. No display or server: every answer comes from a closure.
 
 use naivepost::cut::Seg;
 use naivepost::narrate_call::drive;
@@ -17,7 +11,7 @@ use naivepost::narrate_reply::{
 use crate::common;
 use common::seg;
 
-/// One entry in the prototype's reply shape, with the bounds the model echoed.
+/// One entry in the reply shape, with the bounds the model echoed.
 fn entry(start: f64, end: f64, at: f64, text: &str, emotion: &str) -> String {
     format!(
         "{{\"start\":{start},\"end\":{end},\"at\":{at},\"text\":\"{text}\",\"emotion\":\"{emotion}\"}}"
@@ -28,22 +22,18 @@ fn entries(list: &[String]) -> String {
     format!("{{\"entries\":[{}]}}", list.join(","))
 }
 
-/// A two-clip cut: the batch every test below asks about.
 fn two_clips() -> Vec<Seg> {
     vec![seg(100.0, 120.0), seg(120.0, 130.0)]
 }
 
-/// Nothing unfitted: these tests are about matching and retrying, not about F4.3's fit arithmetic, so
-/// the caller hands in an empty list and `finish` answers on completeness alone.
+/// Nothing unfitted: `finish` answers on completeness alone (F4.3's fit is not under test here).
 fn everything_fits(_: &[naivepost::narrate_run::Written]) -> Vec<u32> {
     Vec::new()
 }
 
-/// s16 — the tolerance is `ENTRY_MATCH_TOLERANCE_SECONDS` and nothing else: an echo 0.4 s off a clip
-/// still lands on it, while 0.6 s off matches no clip and is refused with the fault's exact wording.
 #[test]
 fn f4_2_s16_an_echo_within_the_tolerance_lands_and_one_outside_it_is_refused_by_name() {
-    // 0.4 is inside 0.5; both bounds of clip 1 shift together so only the closeness varies.
+    // 0.4 is inside 0.5; both bounds shift together so only the closeness varies.
     const {
         assert!(
             0.4 <= ENTRY_MATCH_TOLERANCE_SECONDS,
@@ -71,7 +61,7 @@ fn f4_2_s16_an_echo_within_the_tolerance_lands_and_one_outside_it_is_refused_by_
     );
     let written = got.expect("a 0.4 s echo matches its clip");
     assert_eq!(written.len(), 2);
-    // What is stored is the CLIP's own bounds, not the echoed ones.
+    // Stored are the clip's own bounds, not the echoed ones.
     assert_eq!((written[0].start, written[0].end), (100.0, 120.0));
     assert_eq!(written[0].at, 1.0);
 
@@ -91,9 +81,7 @@ fn f4_2_s16_an_echo_within_the_tolerance_lands_and_one_outside_it_is_refused_by_
     );
 }
 
-/// s17 — forward-only. Two entries for clips 1 and 2 arrive in order and land in play order; a third
-/// replaying clip 1 after clip 2 is REFUSED, not quietly re-sorted, because silently reordering lines is
-/// how a narration ends up spoken out of order.
+/// A replay of a passed clip is refused, not quietly re-sorted, which would speak the narration out of order.
 #[test]
 fn f4_2_s17_entries_are_matched_forward_only_and_a_replay_of_a_passed_clip_is_refused() {
     let clips = two_clips();
@@ -115,7 +103,6 @@ fn f4_2_s17_entries_are_matched_forward_only_and_a_replay_of_a_passed_clip_is_re
         "the written order is the play order"
     );
 
-    // Same two, then a walk back to clip 1: the cursor has already passed it.
     let walked_back = entries(&[
         entry(100.0, 120.0, 0.0, "first", "calm"),
         entry(120.0, 130.0, 2.0, "second", "happy"),
@@ -132,12 +119,10 @@ fn f4_2_s17_entries_are_matched_forward_only_and_a_replay_of_a_passed_clip_is_re
     assert_eq!(refused, unmatched_entry_fault(100.0, 120.0));
 }
 
-/// s18 — thinking. A first reply that wrote NOTHING switches thinking off for attempt 2; a reply that
-/// wrote some keeps it on. Read through the bool the fake `reply` closure receives, which is exactly what
-/// the next request would carry.
+/// Read through the bool the fake `reply` closure receives, which is what the next request would carry.
 #[test]
 fn f4_2_s18_a_reply_that_wrote_nothing_switches_thinking_off_for_the_next_attempt() {
-    // Case A: attempt 1 is unparseable, so it wrote nothing -> attempt 2 goes out without thinking.
+    // Case A: attempt 1 is unparseable, so attempt 2 goes out without thinking.
     let mut seen: Vec<(u32, bool)> = Vec::new();
     let ok_two = entries(&[
         entry(100.0, 120.0, 0.0, "first", "calm"),
@@ -169,7 +154,7 @@ fn f4_2_s18_a_reply_that_wrote_nothing_switches_thinking_off_for_the_next_attemp
         "an attempt that wrote nothing does not get to think again"
     );
 
-    // Case B: attempt 1 places one line but leaves clip 2 open, so it wrote SOMETHING -> thinking stays.
+    // Case B: attempt 1 places one line but leaves clip 2 open, so thinking stays.
     let mut kept: Vec<bool> = Vec::new();
     let partial = entries(&[entry(100.0, 120.0, 0.0, "only one", "calm")]);
     let _ = drive(
@@ -193,8 +178,6 @@ fn f4_2_s18_a_reply_that_wrote_nothing_switches_thinking_off_for_the_next_attemp
     );
 }
 
-/// s19 — three unusable replies give up. The count is `pass::attempts()` and the error names the last
-/// problem, so the log says what broke rather than just that something did.
 #[test]
 fn f4_2_s19_three_unusable_replies_give_up_naming_the_last_problem() {
     assert_eq!(
@@ -203,8 +186,7 @@ fn f4_2_s19_three_unusable_replies_give_up_naming_the_last_problem() {
         "one attempt count for every LLM job"
     );
     let mut calls = 0u32;
-    // Each reply echoes bounds that match no clip, so the refusal names them: attempt 3's echo is
-    // `0-4`, which is what the run must end on rather than attempt 1's `0-2`.
+    // Each echo matches no clip; the run must end on attempt 3's `0-4`, not attempt 1's `0-2`.
     let got = drive(
         &two_clips(),
         |attempt, _| {
@@ -233,8 +215,7 @@ fn f4_2_s19_three_unusable_replies_give_up_naming_the_last_problem() {
     );
 }
 
-/// s20 — the streaming bar counts only clips that actually closed and never moves backwards across a
-/// retry: a second attempt that gets further starts from where the first stopped, not from zero.
+/// A second attempt that gets further starts from where the first stopped, not from zero.
 #[test]
 fn f4_2_s20_progress_counts_closed_clips_and_never_goes_backwards_across_a_retry() {
     let mut ticks: Vec<(u32, u32)> = Vec::new();
@@ -275,9 +256,7 @@ fn f4_2_s20_progress_counts_closed_clips_and_never_goes_backwards_across_a_retry
     }
 }
 
-/// s21 — silence must be SAID. A reply whose every line is empty is a model refusing the job and is
-/// refused with `narrate_pass::no_line_fault`; a reply that skips a clip is refused with `clip_without_entry`,
-/// naming that clip and its bounds. Neither writes a silent video.
+/// Silence must be said: an all-empty reply is a model refusing the job; a skipped clip is named with its bounds.
 #[test]
 fn f4_2_s21_an_all_empty_reply_and_a_reply_with_a_hole_are_both_refused() {
     let clips = two_clips();
@@ -309,7 +288,6 @@ fn f4_2_s21_an_all_empty_reply_and_a_reply_with_a_hole_are_both_refused() {
         |_| {},
     )
     .expect_err("a skipped clip fails the attempt");
-    // Clip 1 is the one nobody answered; the forward walk put the second entry on clip 2.
     assert_eq!(refused, clip_without_entry(0, &clips));
     assert!(
         refused.contains("got no entry"),
@@ -317,9 +295,7 @@ fn f4_2_s21_an_all_empty_reply_and_a_reply_with_a_hole_are_both_refused() {
     );
 }
 
-/// s22 — never served from the reply cache. Driving the same request twice asks the model twice, and
-/// `served_from_cache` answers false: the expensive part is the voice, not the words, and the TTS cache
-/// is the cache.
+/// The expensive part is the voice, not the words: the TTS cache is the cache.
 #[test]
 fn f4_2_s22_the_same_request_driven_twice_asks_again_and_is_never_answered_from_cache() {
     assert!(
@@ -361,9 +337,7 @@ fn f4_2_s22_the_same_request_driven_twice_asks_again_and_is_never_answered_from_
     assert_eq!(first, second, "and both drives produce the same lines");
 }
 
-/// A server that answers with a bare JSON array is answering the same question as one that wraps it in
-/// `{"entries":[...]}`: the wrapper was never the point, so the loop must USE the list rather than spend
-/// an attempt refusing its formatting. The lines land on the CLIPS' own bounds, not the echoed ones.
+/// A bare array answers the same question as `{"entries":[...]}`; the lines land on the clips' own bounds.
 #[test]
 fn f4_2_a_bare_json_array_answer_is_used() {
     let clips = vec![seg(0.0, 10.0), seg(10.0, 20.0)];
@@ -405,8 +379,6 @@ fn f4_2_a_bare_json_array_answer_is_used() {
     );
 }
 
-/// One clip, and the model answered with a single entry object instead of a list. Same reasoning: the
-/// shape varies, the answer does not.
 #[test]
 fn f4_2_a_single_entry_object_answer_is_used() {
     let clips = vec![seg(0.0, 10.0)];
@@ -424,8 +396,6 @@ fn f4_2_a_single_entry_object_answer_is_used() {
     assert_eq!(written[0].text, "One line.");
 }
 
-/// An answer that is not entries at all still has to fail the way a refusal should: after the three
-/// attempts, with the reason naming what came back rather than pretending lines were written.
 #[test]
 fn f4_2_an_answer_that_is_not_entries_says_what_came_back() {
     let clips = two_clips();
@@ -457,8 +427,7 @@ fn f4_2_an_answer_that_is_not_entries_says_what_came_back() {
         refused.contains(prose),
         "and quotes what came instead: {refused}"
     );
-    // One rejection line per unusable reply, plus the thinking-off line the loop adds once when an
-    // attempt wrote nothing (§F4.2: a call spent entirely thinking gets no reasoning budget again).
+    // One rejection line per unusable reply, plus the thinking-off line once (§F4.2).
     let rejections: Vec<&String> = rejects
         .iter()
         .filter(|line| line.contains("rejected"))
@@ -480,19 +449,15 @@ fn f4_2_an_answer_that_is_not_entries_says_what_came_back() {
         rejects.iter().any(|line| *line == pass::thinking_off_log()),
         "the first prose reply wrote nothing, so thinking went off for the next: {rejects:?}"
     );
-    // Nothing was claimed as written: a failed run writes nothing (§F4.2's last paragraph).
     assert!(
         !refused.contains("written"),
         "a refusal claims no lines: {refused}"
     );
 }
 
-/// §F4.2's streaming progress: the bar is told about EVERY clip as it closes, in order, with the total
-/// always the whole batch — so the wait reads as work advancing rather than as one jump at the end.
 #[test]
 fn f4_2_the_bar_is_told_every_clip_that_closes() {
     let clips = vec![seg(0.0, 10.0), seg(10.0, 20.0), seg(20.0, 30.0)];
-    // One entry per clip, each answering the next in order; `drive` reports as it walks them.
     let answer = entries(&[
         entry(0.0, 10.0, 0.0, "first line", "calm"),
         entry(10.0, 20.0, 0.0, "second line", "calm"),
@@ -514,8 +479,6 @@ fn f4_2_the_bar_is_told_every_clip_that_closes() {
     );
 }
 
-/// The single attempt count lives in `roles`; asserted here so a retuned number moves this test rather
-/// than passing quietly on either side of the change.
 fn roles_attempts() -> u32 {
     naivepost::roles::LLM_ATTEMPTS
 }

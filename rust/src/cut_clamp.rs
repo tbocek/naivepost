@@ -4,31 +4,24 @@ use crate::cut::{self, Cut, EffectKind, Fx};
 use crate::cut_speed;
 use crate::fx_record;
 
-/// P.eng.effectMinSurvivingSeconds — a clamped band shorter than this is dropped instead of kept.
-/// §10's own wording: "a clamped effect band shorter than this is dropped".
+/// P.eng.effectMinSurvivingSeconds: a clamped band shorter than this is dropped.
 pub const MIN_SURVIVING_SECONDS: f64 = 1.0;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clamped {
-    /// The effects that are kept, in their original order, with the trimmed ones already trimmed.
     pub kept: Vec<Fx>,
-    /// How many were dropped — point effect without a footage scene under it, band under the floor,
-    /// label over an insert only.
+    /// Point effects with no footage under them, bands under the floor, labels over an insert only.
     pub dropped: usize,
-    /// One note per dropped effect, in cut order, spelled by [`crate::cut_clamp_line::note`] — the
-    /// kind word and the second it was at.
+    /// One note per dropped effect, in cut order ([`crate::cut_clamp_line::note`]).
     pub dropped_lines: Vec<String>,
-    /// The stops this pass left with no frame to hold: counted in `dropped`, and named here because
-    /// §9 wants a stop refused, not silently trimmed like the rest.
+    /// Stops left with no frame to hold, counted in `dropped` too: §9 refuses a stop rather than trimming it.
     pub(crate) dropped_stops: Vec<Fx>,
 }
 
-/// F3.12 S1..S4 — hold every effect to the cut as it will actually play.
 pub fn clamp_to_cut(cut: &Cut) -> Clamped {
     let mut out = Clamped::default();
     for fx in &cut.fx {
-        // F3.13: an audio shift names a camera, not footage seconds — every scene of it, or the scene its start
-        // reaches, whichever survives — so the cut never leaves it without a home and it is kept as it is.
+        // F3.13: an audio shift names a camera, not footage seconds, so the cut never leaves it homeless.
         if crate::fx_audio_shift::is_shift(fx) {
             out.kept.push(fx.clone());
             continue;
@@ -46,9 +39,7 @@ pub fn clamp_to_cut(cut: &Cut) -> Clamped {
     out
 }
 
-/// §9 (`A stop at a dropped second SHOULD be refused when placed`), applied where the clamp already
-/// works out which effects the cut leaves without a home: a stop whose frame cannot be held is
-/// named here so its caller can say so, in the words [`crate::effect_overlap::no_frame`] gives.
+/// §9: the seconds of stops the clamp left without a frame, for the caller to refuse.
 pub fn refused_stops(clamped: &Clamped) -> Vec<f64> {
     clamped
         .dropped_stops
@@ -57,8 +48,7 @@ pub fn refused_stops(clamped: &Clamped) -> Vec<f64> {
         .collect()
 }
 
-/// S5's line, verbatim from §F3.12: `">>> N effect(s) pointed at footage the final cut does not keep — dropped"`.
-/// The separator is an em dash (U+2014), as in every other line this tree logs.
+/// S5's line, verbatim from §F3.12 (em dash U+2014).
 pub fn log_line(dropped: usize) -> String {
     format!(
         ">>> {dropped} effect(s) pointed at footage the final cut does not keep \u{2014} dropped"
@@ -130,9 +120,7 @@ fn clamp_one(fx: &Fx, segs: &[cut::Seg]) -> Option<Fx> {
     Some(kept)
 }
 
-/// S4's "fades shrink proportionally": each fade keeps the share of the band it had before the
-/// trim, then both are put back inside the length by [`cut_speed::clamp_fades`], which is the one
-/// fade rule (§06-effects §7).
+/// S4: each fade keeps its share of the band, then [`cut_speed::clamp_fades`] fits both inside (§06-effects §7).
 fn shrink_fades(trans: f64, tout: f64, dur: f64, was: f64) -> (f64, f64) {
     let (trans, tout) = if was > 0.0 && dur < was {
         let share = dur / was;

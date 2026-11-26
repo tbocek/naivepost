@@ -1,6 +1,5 @@
-//! §05-cut §1, the session's rows: each footage file's length is measured on a worker, and only a file ffprobe
-//! cannot measure is reported, once. The first worker version logged "no row -- ffprobe gave no length" for every
-//! row still being measured, so every open of a good project listed each recording as a failure.
+//! §05-cut §1, the session's rows: each footage length is measured on a worker, and only a file ffprobe cannot
+//! measure is reported, once.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,7 +8,6 @@ use adw::prelude::*;
 use naivepost::project::{Project, Source};
 use naivepost::ui;
 
-/// A two-second test video written with ffmpeg.
 fn video(at: &std::path::Path) {
     let made = std::process::Command::new("ffmpeg")
         .args([

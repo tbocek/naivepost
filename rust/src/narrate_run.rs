@@ -5,8 +5,6 @@ use crate::narrate_rewrite::{clips_to_write, log_line, why};
 pub use crate::narrate_rules::voice_is_captions as voice_is_captions_only;
 use crate::narration::{Entry, Narration};
 
-/// S1's fourth refusal, word for word (§F4.1 S1; `spec/inventory/narrate.md` names the missing file as
-/// `session.tsv`, whose accessor is [`crate::layout::Tree::session_tsv`]).
 pub const NO_SESSION_TIMELINE: &str = "run Transcript first \u{2014} no session timeline";
 
 /// S1: the first thing ▶ says when it will not run, or `None` when every gate is open.
@@ -23,71 +21,52 @@ pub fn refuse(busy: bool, has_cut: bool, has_session_timeline: bool) -> Option<S
     None
 }
 
-// --- The two jobs and how the bar reads (S3, S6) -----------------------------------------------
-
-/// S3: the first job's name, drawn as `narration 1/2`.
 pub const JOB_NARRATION: &str = "narration";
-/// S6: the second job's name, drawn as `speaking 2/2`.
 pub const JOB_SPEAKING: &str = "speaking";
-/// S3: how many jobs one ▶ makes.
 pub const JOBS: usize = 2;
-/// S3: the bar's words before the first clip closes — the wait has to be named or it reads as hung.
+/// S3: the wait before the first clip closes is named, or it reads as hung.
 pub const STAGE_THINKING: &str = "thinking about it";
 
-/// S3: the bar once clips start closing, `writing N/M clips` — N written so far, M asked for.
 pub fn writing(written: usize, of: usize) -> String {
     format!("writing {written}/{of} clips")
 }
 
-/// S4: the log line after the record is saved and rebuilt.
 pub fn written_log(clips: usize) -> String {
     format!(">>> narration written for {clips} clips")
 }
 
-/// S4: the status between the two jobs — the write is done, the voice has not been laid yet.
 pub const SPEAKING_STATUS: &str = "narration written \u{2014} speaking it";
 
-/// S5: the captions-only voice stops the run after the write; the lines exist, nothing is spoken.
 pub fn captions_only_done(clips: usize) -> String {
     format!("narrate: captions only \u{2014} {clips} line(s) written, none spoken")
 }
 
-/// S6: the summary of the speaking pass.
 pub fn spoken_log(spoken: usize, cached: usize) -> String {
     format!("    narrate: {spoken} line(s) spoken, {cached} already in the cache")
 }
 
-/// S7: narrated, spoken, ready to hear.
 pub const DONE_SPOKEN: &str =
     "narration ready and spoken \u{2014} \u{25b6} the preview hears it in place";
 
-/// S7: ⏹ ended the run inside `stage`.
 pub fn stopped_status(stage: &str) -> String {
     format!("{stage} stopped")
 }
 
-/// S7: `stage` failed.
 pub fn failed_status(stage: &str) -> String {
     format!("{stage} failed \u{2014} see log")
 }
 
-// --- What this ▶ is going to write (S3/S4) ------------------------------------------------------
-
-/// The decision part of a run, made before any call: which clips get a line, and what the log says about
-/// why.
+/// Which clips get a line and what the log says about why, decided before any call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    /// The clips this run writes a line for, in play order.
     pub clips: Vec<(f64, f64)>,
-    /// The staleness reason behind [`Plan::log`] — one of the four §F4.1 S3 lists.
+    /// One of the four §F4.1 S3 lists.
     pub why: String,
-    /// The whole `>>> narrate: <why> — writing N clip(s), one LLM call, then speaking them` line.
     pub log: String,
-    /// Whether the chosen voice speaks at all; true ends the run right after the write (S5).
+    /// True ends the run right after the write (S5).
     pub captions_only: bool,
 }
 
-/// Decide the run.
 pub fn plan_run(rewrite: bool, clips: &[(f64, f64)], narration: &Narration, voice: &str) -> Plan {
     let without = crate::narrate_rewrite::indexes_without_line(clips, narration);
     let reason = why(
@@ -98,8 +77,7 @@ pub fn plan_run(rewrite: bool, clips: &[(f64, f64)], narration: &Narration, voic
         lines_off_cut(clips, narration),
     );
     Plan {
-        // With the toggle off, the clips to write are exactly the ones with no line; with it on they are
-        // all of them. Either way a clip left silent on purpose is not asked about (12 §3.24).
+        // Toggle on: every clip; off: those with no line. A clip left silent on purpose is not asked (12 §3.24).
         clips: crate::narrate_rewrite::clips_to_write(rewrite, clips, narration),
         why: reason.clone(),
         log: log_line(&reason, written_count(rewrite, clips, narration)),
@@ -107,8 +85,6 @@ pub fn plan_run(rewrite: bool, clips: &[(f64, f64)], narration: &Narration, voic
     }
 }
 
-/// How many clips this run writes a line for: every clip with the toggle on, only the ones missing a
-/// line with it off.
 fn written_count(rewrite: bool, clips: &[(f64, f64)], narration: &Narration) -> usize {
     clips_to_write(rewrite, clips, narration).len()
 }
@@ -121,9 +97,6 @@ pub fn lines_off_cut(clips: &[(f64, f64)], narration: &Narration) -> usize {
         .count()
 }
 
-// --- S6: whether one line is spoken ------------------------------------------------------------
-
-/// What the speaking pass does with one line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speak {
     SkippedBlank,
@@ -142,9 +115,6 @@ pub fn speak_line(text: &str, cached_wav_exists: bool) -> Speak {
     Speak::Synthesize
 }
 
-// --- S4: folding what the call answered into the record ---------------------------------------
-
-/// One line the F4.2 call answered with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub start: f64,
@@ -154,8 +124,7 @@ pub struct Written {
     pub emotion: String,
 }
 
-/// Fold the written lines into the record and return the result. A line for a clip left silent on purpose is not
-/// landed: the run was not asked about it, and the person's choice stands (12 §3.24).
+/// A line for a clip left silent on purpose is not landed: the person's choice stands (12 §3.24).
 pub fn fold_written(record: &Narration, written: &[Written]) -> Narration {
     let mut folded = record.clone();
     for line in written
@@ -182,7 +151,6 @@ pub fn fold_written(record: &Narration, written: &[Written]) -> Narration {
     folded
 }
 
-/// S6: decide every line of the record in one pass.
 pub fn speak_pass(record: &[Entry], cached: impl Fn(&Entry) -> bool) -> Vec<Speak> {
     record
         .iter()
@@ -190,7 +158,6 @@ pub fn speak_pass(record: &[Entry], cached: impl Fn(&Entry) -> bool) -> Vec<Spea
         .collect()
 }
 
-/// How the run ended, mapped onto the S7 statuses by the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     NothingWritten,
@@ -198,7 +165,6 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// The S7 status line for this ending.
     pub fn status(&self) -> String {
         match self {
             Outcome::NothingWritten => {
@@ -209,9 +175,8 @@ impl Outcome {
     }
 }
 
-/// §07 F4.1 S4: where a run's record lands on the page: its lines for the clips it was `asked` to write, and for
-/// every other clip the lines the page holds now, in time order. A line typed into another clip while the model
-/// answered stands (first rewrite: the record taken at the press replaced everything).
+/// §F4.1 S4: the run's lines for the clips it was `asked` to write, the page's current lines for every other clip,
+/// in time order, so a line typed while the model answered stands.
 pub fn landed_over(
     record: &crate::narration::Narration,
     now: &[crate::narration::Entry],

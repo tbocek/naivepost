@@ -1,7 +1,5 @@
-//! F2.4 S1 through the pointer: a REAL click (xdotool on the test's X display, GTK's own event route) on the
-//! Cut band puts the red line at the clicked second, on the picture row, on the ruler and on the selection
-//! band, zoomed in as a person works. The earlier tests emitted the click gesture's signal straight, which
-//! skips the route a real press takes through every gesture on the band; the person's click did nothing.
+//! F2.4 S1 through the pointer: a real click (xdotool) on the Cut band puts the red line at the clicked second,
+//! on the picture row, the ruler and the selection band, zoomed in as a person works.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +10,6 @@ use naivepost::project::{Project, Source};
 use naivepost::shell::Page;
 use naivepost::ui;
 
-/// A 20 s test video, picture and sound.
 fn video(at: &std::path::Path) {
     let made = std::process::Command::new("ffmpeg")
         .args([
@@ -76,7 +73,6 @@ fn f2_4_s1_a_real_click_on_the_band_places_the_line() {
             .emit_clicked();
         common::settle_workers();
         common::settle();
-        // The line in the middle of the take first, then zoomed in, as the person had it.
         let band = common::widget_in(&window, "track-band").expect("the tracks band");
         let middle = ui::cut_tracks::bands_for(naivepost::fx_lane::row_count(
             &ui::window_preview::newest_review_cut().fx,
@@ -88,15 +84,14 @@ fn f2_4_s1_a_real_click_on_the_band_places_the_line() {
                 .emit_clicked();
             common::settle_workers();
         }
-        // The rows as the page lays them out: an effects lane is always drawn, even an empty one.
+        // An effects lane is always drawn, even an empty one.
         let bands = ui::cut_tracks::bands_for(naivepost::fx_lane::row_count(
             &ui::window_preview::newest_review_cut().fx,
         ));
         let picture_y = bands.first_picture + bands.row_height / 2.0;
         let ruler_y = (bands.ruler.0 + bands.ruler.1) / 2.0;
         let selection_y = (bands.selection.0 + bands.selection.1) / 2.0;
-        // + zooms about the red line (F2.4: it keeps its place on screen), so with the line at 10 s the band is
-        // scrolled now, as a zoomed-in band usually is: the seconds are aimed at from the first one on screen.
+        // + zooms about the red line (F2.4), so the band is scrolled: seconds are aimed at from the first on screen.
         let first = ui::cut_view::origin() / ui::cut_view::band_scene_for().pps;
         assert!(
             first > 1.0,

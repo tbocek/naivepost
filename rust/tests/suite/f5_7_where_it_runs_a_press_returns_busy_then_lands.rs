@@ -1,15 +1,7 @@
-//! F5.7 "Where it runs" (spec/08-produce.md): a page press that asks a model walks on a worker. The press
-//! comes back at once with its button greyed (its busy face), a second press while it walks is ignored, and
-//! the model's answer lands on the status line when the walk does (§03-shell §1). The first rewrite waited
-//! for the model inside the click.
-//!
-//! The model is a loopback fake the settings name, slow on purpose: a press that waited for it inline could
-//! not come back in time.
+//! F5.7 "Where it runs": a page press that asks a model walks on a worker: it comes back at once greyed, a second
+//! press while it walks is ignored, and the answer lands on the status line (§03-shell §1). The fake model is slow.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
@@ -30,59 +22,17 @@ const MODEL: &str = "f57-where-model";
 const THREE_ANSWERS: &str = "TITLE: a title from the model\nTHUMBNAIL: an instruction from the \
 model\nThe model also wrote this paragraph about the video.";
 
-/// How long the fake model takes to answer: long beside a press's own work.
 const SLOW: Duration = Duration::from_millis(1500);
 
-/// How long the press may take to come back.
 const PRESS_LIMIT: Duration = Duration::from_millis(600);
 
-/// A loopback chat server that answers every request with [`THREE_ANSWERS`] after [`SLOW`], counting them.
-fn slow_model(arrivals: Arc<AtomicUsize>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port for the fake model");
-    let address = format!(
-        "http://127.0.0.1:{}",
-        listener.local_addr().expect("an address").port()
-    );
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let arrivals = Arc::clone(&arrivals);
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(stream.try_clone().expect("clone the socket"));
-                let mut length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = rest.trim().parse().unwrap_or(0);
-                    }
-                    if line.trim().is_empty() {
-                        break;
-                    }
-                }
-                let mut payload = vec![0u8; length];
-                if length > 0 && reader.read_exact(&mut payload).is_err() {
-                    return;
-                }
-                arrivals.fetch_add(1, Ordering::SeqCst);
-                std::thread::sleep(SLOW);
-                let body = serde_json::json!({
-                    "choices": [{ "message": { "content": THREE_ANSWERS }, "finish_reason": "stop" }]
-                })
-                .to_string();
-                let framed = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(framed.as_bytes());
-                let _ = stream.flush();
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            });
-        }
-    });
-    address
+/// A loopback chat server that answers every request with [`THREE_ANSWERS`] after [`SLOW`].
+fn slow_model() -> common::Fake {
+    let body = serde_json::json!({
+        "choices": [{ "message": { "content": THREE_ANSWERS }, "finish_reason": "stop" }]
+    })
+    .to_string();
+    common::Fake::start(vec![common::Reply::ok(body).after(SLOW)])
 }
 
 /// A port nothing listens on, for sd.cpp: no leg waits on a connect.
@@ -90,8 +40,7 @@ fn dead_address() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Pin cwd into a folder of our own, point the settings at `server`, and lay down the plain picture a
-/// re-word prints onto.
+/// Pin cwd into a folder of our own, point the settings at `server`, and lay down the picture a re-word prints on.
 fn scenario(server: &str) -> Tree {
     let root = common::temp_dir_created("f57-where");
     std::env::set_current_dir(&root).expect("cwd pinned to the scenario");
@@ -122,8 +71,8 @@ fn scenario(server: &str) -> Tree {
 #[test]
 fn f5_7_where_it_runs_a_press_returns_busy_then_lands() {
     common::one_app_round(|app| {
-        let arrivals = Arc::new(AtomicUsize::new(0));
-        let _tree = scenario(&slow_model(Arc::clone(&arrivals)));
+        let llm = slow_model();
+        let _tree = scenario(&llm.url());
         let model = naivepost::project::load(&common::fixture_dir()).expect("fixture loads");
         let window = ui::build_window(app, &model, naivepost::shell::Page::Produce.label());
         window.present();
@@ -207,7 +156,7 @@ fn f5_7_where_it_runs_a_press_returns_busy_then_lands() {
             "and the record on disk"
         );
         assert!(
-            arrivals.load(Ordering::SeqCst) >= 1,
+            !llm.seen().is_empty(),
             "the model the settings name was asked"
         );
         let opened = ui::window_logs()[mark..]

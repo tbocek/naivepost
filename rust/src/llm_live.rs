@@ -1,7 +1,5 @@
-//! 05 F2.14 (2026-11-22, the person chose it): while a model call that keeps a run waiting is out, the run's status
-//! line says how far it has got — how much it has thought, how much it has written, how long it has been — every
-//! [`EVERY`], and the bar pulses. First rewrite: the bar moved only when a round of the answer was complete, so a model
-//! thinking for minutes looked the same as a stuck one; the minute's heartbeat went to the log alone.
+//! 05 F2.14: while a model call a run waits on is out, the run's status line shows how much it has thought, written
+//! and how long it has been, every [`EVERY`], and the bar pulses.
 
 use std::time::Duration;
 
@@ -10,14 +8,11 @@ use crate::llm_liveness::{duration_spelling, size_spelling};
 /// How often the reading is refreshed.
 pub const EVERY: Duration = Duration::from_secs(2);
 
-/// What a call in flight has carried so far.
+/// What a call in flight has carried so far: bytes of thinking and of answer, seconds since the request went out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
-    /// Bytes of thinking the stream carried.
     pub thought: usize,
-    /// Bytes of answer.
     pub answered: usize,
-    /// Since the request went out.
     pub seconds: u64,
 }
 
@@ -34,10 +29,8 @@ pub fn line(head: &str, reading: &Reading) -> String {
     )
 }
 
-/// Hand the reading to the run that waits on `step`'s call: the Cut page's suggestion, and Narrate's ▶ Write-and-speak
-/// while it is still thinking. Other steps show none. The cut's line leads with the segments its answer has closed so
-/// far, read from what `probe` carried (05 S2b; first rewrite: they were counted only once the reply was complete, so a
-/// model writing out a long list for minutes still read "thinking over the whole session").
+/// Hand the reading to the run waiting on `step`'s call (Cut's suggestion, Narrate's ▶ while thinking); others show
+/// none. The cut's line leads with the segments `probe` has closed so far (05 S2b).
 pub fn publish(step: &str, reading: &Reading, probe: &crate::llm_watch_leg::Probe) {
     if step == crate::narrate_live::STEP {
         crate::ui::window_narrate::live_reading(*reading);

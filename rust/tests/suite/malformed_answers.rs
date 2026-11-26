@@ -78,7 +78,6 @@ fn a_scan_or_hold_file_with_junk_lines_keeps_only_whole_rows() {
 }
 
 proptest! {
-    /// No string makes a reader panic.
     #[test]
     fn no_text_makes_a_reader_panic(text in ".{0,200}") {
         let _ = joins::parse_quotes(&text);

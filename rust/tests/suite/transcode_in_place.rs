@@ -22,7 +22,6 @@ fn legs(encode: presses::RunArgv) -> Legs {
     }
 }
 
-/// The argv's output: the last argument, as ffmpeg reads it.
 fn output(args: &[String]) -> String {
     args.last().cloned().unwrap_or_default()
 }
@@ -85,8 +84,6 @@ fn a_failed_encode_leaves_the_video_as_it_was() {
     );
 }
 
-/// ↻ with no video on disk is refused before ffmpeg is asked (first rewrite: ffmpeg ran on a missing file and the
-/// press said the transcode failed).
 #[test]
 fn a_press_with_no_video_is_refused() {
     let dir = crate::common::temp_dir_created("transcode-none");
@@ -102,8 +99,7 @@ fn a_press_with_no_video_is_refused() {
     assert!(!asked.get(), "ffmpeg was never asked");
 }
 
-/// ↻ keeps every track: two subtitle languages in, two out, with their tags (first rewrite: ffmpeg's default pick
-/// kept the first subtitle stream only). Runs the real ffmpeg on a one-second file.
+/// Runs the real ffmpeg on a one-second file with two subtitle languages.
 #[test]
 fn a_transcode_keeps_every_subtitle_track() {
     let dir = crate::common::temp_dir_created("transcode-tracks");

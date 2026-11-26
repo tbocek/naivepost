@@ -1,6 +1,4 @@
-//! F5.5 S5 — the `<video>` tag page the run writes after BOTH halves of ▶ (spec/08-produce.md §F5.1
-//! S5, §F5.5). `produce_embed` owns every rule (the tag's text, which files count as tracks, the
-//! two notes).
+//! F5.5 S5: the `<video>` tag page written after both halves of ▶; `produce_embed` owns the rules.
 
 use std::path::PathBuf;
 
@@ -9,9 +7,7 @@ use crate::produce_embed as embed;
 use crate::project::{Codec, Container};
 use crate::roles::Language;
 
-/// The poster's ffmpeg leg, caller-supplied exactly as `narrate_tts::speak_line` supplies both of
-/// its network legs: it takes the argv [`embed::poster_command`] built, so no test needs an encoder
-/// standing.
+/// Takes the argv [`embed::poster_command`] built, so no test needs an encoder.
 pub type MakePoster = dyn Fn(&[String]) -> Result<(), String>;
 
 pub fn poster_through<F>(spawn: F) -> Box<MakePoster>
@@ -55,8 +51,7 @@ pub fn build_and_write(
 
     let printed = tree.thumbnail_png();
     let plain = tree.thumbnail_plain_png();
-    // `Option`, not a path that does not exist: "no poster" must be an answer the type carries, so
-    // the leg below cannot be reached with a made-up file name.
+    // "No poster" is an answer the type carries, so the leg is never reached with a made-up name.
     let source = match (printed.is_file(), plain.is_file()) {
         (true, _) => Some(printed),
         (false, true) => Some(plain),

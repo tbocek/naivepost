@@ -1,15 +1,12 @@
-//! §07-narrate#1-screen, number **9**: "Add file…" — copy one recording into the voices folder and use it
-//! (§A.6). The chooser only picks a path and hands it to [`answer_chooser`], so the tested door and the
-//! clicked one are the same function.
+//! §07-narrate#1-screen, number **9**: "Add file…" — copy one recording into the voices folder and use it (§A.6).
 
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
 use adw::prelude::*;
 use gtk4 as gtk;
 
-/// The chooser's own title, §A.6 quoted.
 const CHOOSER_TITLE: &str = "Choose a voice sample";
 
-/// **9** Add file…: open the chooser. A cancel says so and copies nothing.
+/// **9** Add file…: a cancel says so and copies nothing.
 #[expect(
     deprecated,
     reason = "the 4.10 replacement cannot offer a filtered native chooser"
@@ -21,7 +18,7 @@ pub fn press_add_file(window: &adw::ApplicationWindow) {
         .action(gtk::FileChooserAction::Open)
         .build();
     let filter = gtk::FileFilter::new();
-    // One suffix: a recording to clone from is audio, and the folder only ever lists `.wav`.
+    // One suffix: the folder only ever lists `.wav`.
     filter.set_name(Some("audio"));
     filter.add_pattern("*.wav");
     chooser.add_filter(&filter);
@@ -43,13 +40,11 @@ pub fn press_add_file(window: &adw::ApplicationWindow) {
     crate::ui::chooser_hold::show(&chooser);
 }
 
-/// Same count, for a test pressing the real button.
 pub fn choosers_raised_for_test() -> usize {
     NARRATE_PAGE.with(|page| page.choosers_raised.get())
 }
 
-/// The chooser's answer, the one door its response runs and a test drives: no pick says so; a pick is
-/// converted on a worker (§03-shell §1) and offered when it lands.
+/// The door the chooser's response runs: no pick says so; a pick is converted on a worker and offered when it lands.
 pub fn answer_chooser(window: &adw::ApplicationWindow, picked: Option<std::path::PathBuf>) {
     let Some(path) = picked else {
         set_status(window, &refused_no_file());
@@ -70,19 +65,18 @@ pub fn answer_chooser(window: &adw::ApplicationWindow, picked: Option<std::path:
     );
 }
 
-/// Put one sentence on the shell's status line; `say` is private to the page, so this goes straight to the widget.
+/// `say` is private to the page, so this goes straight to the widget.
 pub(crate) fn set_status(window: &adw::ApplicationWindow, said: &str) {
     if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
         status.set_text(said);
     }
 }
 
-/// The refusal when no file was chosen; a cancelled dialog must not read as a copy that happened.
+/// A cancelled dialog must not read as a copy that happened.
 pub fn refused_no_file() -> String {
     "no file chosen \u{2014} nothing was copied into the voices folder".to_string()
 }
 
-/// What the status line says while a chosen recording is being converted.
 pub fn copying_status(source: &std::path::Path) -> String {
     format!(
         "copying {} into the voices folder\u{2026}",
@@ -93,8 +87,7 @@ pub fn copying_status(source: &std::path::Path) -> String {
     )
 }
 
-/// The ffmpeg half of [`add_voice_file`]: convert `source` into the voices folder and answer the name it was
-/// filed under. Touches no window, so the chooser runs it on a worker.
+/// The ffmpeg half of [`add_voice_file`], touching no window: answers the name the file was filed under.
 pub fn copy_voice_file(source: &std::path::Path) -> Result<String, String> {
     if !source.exists() {
         return Err(format!(
@@ -105,11 +98,10 @@ pub fn copy_voice_file(source: &std::path::Path) -> Result<String, String> {
     let folder = voices_folder();
     crate::settings::ensure_voices_folder(&folder)?;
     let taken = crate::voices::list_wavs(&folder);
-    // `narrate_details::added_file_name` owns §6's `name-2`, `name-3` sequence; [`crate::voices::target_name`]
-    // delegates to it so a second copy can never overwrite or re-key the first.
+    // §6's `name-2`, `name-3` sequence: a second copy never overwrites or re-keys the first.
     let name = crate::voices::target_name(&taken, source);
     let target = folder.join(&name);
-    // §6 (`"Add file…"`): say what is about to happen before the conversion runs, the step a slow copy waits on.
+    // §6: said before the conversion runs, the step a slow copy waits on.
     crate::ui::window::log_line(&crate::narrate_details::reference_convert_log(&name));
     let ffmpeg = ffmpeg_program();
     let args: Vec<String> = vec![
@@ -132,15 +124,14 @@ pub fn copy_voice_file(source: &std::path::Path) -> Result<String, String> {
     Ok(name)
 }
 
-/// The window half: offer the copied voice now, since the picker's rows come from page state.
+/// Offered now, since the picker's rows come from page state.
 fn offer_copied(window: &adw::ApplicationWindow, name: &str) -> String {
     crate::ui::narrate_page::offer_voice(name);
     crate::ui::narrate_page::refresh(window);
     format!("{name} added to the voices folder \u{2014} pick it in the voice dropdown")
 }
 
-/// The voices folder this machine reads: Settings' `AUDIOCPP_VOICES`, else the legacy models root's `voices/`,
-/// else the platform's own ([`crate::settings::voices_folder`]'s rule), fed by the conf this process would read.
+/// Settings' `AUDIOCPP_VOICES`, else the legacy models root's `voices/`, else the platform's own.
 pub fn voices_folder() -> std::path::PathBuf {
     let paths = crate::settings::from_environment();
     let conf = paths
@@ -159,7 +150,7 @@ pub fn voices_folder() -> std::path::PathBuf {
     )
 }
 
-/// Which ffmpeg to run: the Settings box, else the bare name, as `speak_leg` reads it.
+/// The Settings box, else the bare name, as `speak_leg` reads it.
 fn ffmpeg_program() -> String {
     let conf = crate::settings::from_environment()
         .and_then(|paths| crate::settings::read(&paths).ok())

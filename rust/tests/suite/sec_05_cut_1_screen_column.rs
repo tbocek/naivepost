@@ -1,12 +1,5 @@
-//! §05-cut#1-screen — the FORM COLUMN's own shape, measured off a realized page: the eight idle readings
-//! sit "label left and value right", the pinned heading (title left, ✕ at its right end) shows only while a
-//! form is open, and the gutter stays a 30 px column inside each band rather than becoming a band of its own.
-//!
-//! `spec/05-cut.md` §1 ("Form column", "Tracks") and `spec/inventory/cut.md` §A. Before this round every
-//! value label carried `xalign 0.0` and the grid was pinned to `Align::Start`, so all eight values printed
-//! flush against their own labels with no right edge anywhere in the column — the reading column rendered
-//! fine and was wrong about which side the numbers belong on. Every number here comes out of the realized
-//! tree (`translate_coordinates`, `width()`), never off a screenshot.
+//! §05-cut §1 Screen, the form column on a realized page (inventory/cut.md §A): readings label left and value
+//! right, the pinned heading only with a form open, and the gutter a column inside each band.
 
 use crate::common;
 use adw::prelude::*;
@@ -21,13 +14,10 @@ static RAN_GUTTER: AtomicBool = AtomicBool::new(false);
 static RAN_CEILING: AtomicBool = AtomicBool::new(false);
 static RAN_TOP_READING: AtomicBool = AtomicBool::new(false);
 
-/// How far a value's right edge may fall short of the grid's own right edge and still count as
-/// right-aligned: a couple of pixels of padding, not a column's worth of slack. The bug put them
-/// hundreds of px short.
+/// How far a value may end short of the grid's right edge and still count as right-aligned.
 const VALUE_RIGHT_SLACK_PX: i32 = 8;
 
-/// A widget's horizontal extent in window coordinates: (left, right). One frame is shared by everything
-/// on the page because `translate_coordinates` answers relative to the native surface.
+/// A widget's horizontal extent in window coordinates: (left, right).
 #[allow(deprecated)] // 4.12's replacement needs a surface node this tree does not hand out
 fn span(widget: &gtk::Widget) -> (i32, i32) {
     let native = widget
@@ -40,10 +30,8 @@ fn span(widget: &gtk::Widget) -> (i32, i32) {
     (left, left + widget.width())
 }
 
-/// A window on the Cut page over a session with footage, sized the way a real window is (a Cut-page
-/// layout collapses to one column without an explicit size before `present()`). Its own temp root:
-/// `sec_05_cut_1_screen_layout.rs` re-points the process-wide cwd too, and the two files must not read
-/// each other's session.
+/// A Cut page over a session with footage, sized before `present()`; its own temp root, since the layout file
+/// re-points the process-wide cwd too.
 fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("cut-column-w-{}", std::process::id()));
@@ -78,14 +66,12 @@ fn cut_page(app: &adw::Application) -> adw::ApplicationWindow {
         }],
         ..Default::default()
     };
-    // §1 badge 29 is "the row's sound switch": the seeded scene's row has one in the gutter.
     naivepost::ui::seed_review_cut(&seeded);
     settle();
     window
 }
 
-/// §1's "idle readings, one per line, label left and value right": for each of the seven rows the key's
-/// right edge sits at or left of its value's left edge, and the value ends where the grid ends.
+/// §1's "label left and value right": each key ends left of its value, and the value ends where the grid ends.
 fn check_the_readings_are_label_left_value_right(app: &adw::Application) {
     let window = cut_page(app);
     let grid =
@@ -102,14 +88,9 @@ fn check_the_readings_are_label_left_value_right(app: &adw::Application) {
     );
     for label in naivepost::cut_screen::IDLE_FORM_ROWS {
         let name = naivepost::cut_screen::readout_widget(label);
-        // One row carries a CONTROL as its value rather than a plain label (the aspect dropdown), and for it
-        // the row's whole value cell is what has to end at the column's right edge -- `cut_form_column` drops
-        // the row's plain label when it attaches a control, so §1 still gets one line with one value per
-        // reading.
+        // The aspect row's value is a control: `cut_form_column` drops the row's plain label when it attaches one.
         let key_box = format!("{name}-key");
         let (key_name, value_name): (&str, &str) = match label {
-            // The row whose value is a CONTROL rather than a plain label: the aspect dropdown replaces its
-            // readout outright.
             "Aspect ratio" => (&key_box, "aspect-choice"),
             _ => (&key_box, &name),
         };
@@ -117,11 +98,8 @@ fn check_the_readings_are_label_left_value_right(app: &adw::Application) {
             .unwrap_or_else(|| panic!("the `{label}` row has no key label"));
         let value = common::find_named(&window, value_name)
             .unwrap_or_else(|| panic!("the `{label}` row has no value ({value_name})"));
-        // The grid's own right edge is the column's: the pane ends where the divider sits, and §1 wants
-        // each value reading at that end. (`cut-form` fills its pane -- see `cut_form_column`.)
         let (grid_right, value_right) = if value_name == "aspect-choice" {
-            // A row whose value is a CONTROL: measure its whole CELL (the readout-plus-dropdown box for
-            // Aspect ratio), not the first widget inside it.
+            // A control's whole cell is measured, not the first widget inside it.
             let cell = value.parent().expect("the control lives in a box");
             let (_, cell_right) = span(&cell);
             (grid_right, cell_right)
@@ -129,8 +107,7 @@ fn check_the_readings_are_label_left_value_right(app: &adw::Application) {
             let (_, right) = span(&value);
             (grid_right, right)
         };
-        // The grid's own right edge is the column's: the pane ends where the divider sits, and §1 wants
-        // each value reading at that end. (`cut-form` fills its pane -- see `cut_form_column`.)
+        // The grid's right edge is the column's: `cut-form` fills its pane.
         let (key_left, key_right) = span(&key);
         let (value_left, _) = span(&value);
         println!(
@@ -150,10 +127,7 @@ fn check_the_readings_are_label_left_value_right(app: &adw::Application) {
     RAN_VALUES.store(true, Ordering::SeqCst);
 }
 
-/// §1's idle column MEASURED AS PAINTED, not only as a tree: every reading the item lists must have real
-/// pixels in a real Cut-page window, and the pinned heading must have none while nothing is open. The
-/// label-left/value-right arithmetic is the check above; this one is the fact that the column is not an
-/// empty white panel (which is what the render showed once the readings fell out of the paned's pane).
+/// §1's idle column as painted: every reading has pixels, and the pinned heading none while nothing is open.
 fn check_the_idle_column_paints_every_reading(app: &adw::Application) {
     let window = cut_page(app);
     let idle =
@@ -166,7 +140,6 @@ fn check_the_idle_column_paints_every_reading(app: &adw::Application) {
         "the scroller holding the readings was squeezed to nothing: {} px",
         scroller.height()
     );
-    // One row per reading §1 lists, each with its key and its value on screen.
     let mut painted = 0;
     for label in naivepost::cut_screen::IDLE_FORM_ROWS {
         let name = naivepost::cut_screen::readout_widget(label);
@@ -196,7 +169,6 @@ fn check_the_idle_column_paints_every_reading(app: &adw::Application) {
         naivepost::cut_screen::IDLE_FORM_ROWS.len(),
         "every reading §1 lists is on the idle column"
     );
-    // And no heading: §1 says the idle column STARTS with the readings.
     let heading =
         common::find_named(&window, "cut-form-heading").expect("the pinned heading exists");
     assert!(
@@ -207,19 +179,10 @@ fn check_the_idle_column_paints_every_reading(app: &adw::Application) {
     RAN_IDLE_PAINTED.store(true, Ordering::SeqCst);
 }
 
-/// §1's idle column at the MINIMUM window: the readings are shown from their FIRST line. The scroller is
-/// squeezed to its 200 px floor there (the page cannot give it more), and a `gtk::ScrolledWindow` that gains
-/// an adjustment keeps whatever value it last had — so once anything scrolled it, the column opened on the
-/// TAIL of the eight rows and 'Thumbnails:', 'Aspect ratio:', 'Playhead:' and 'Selection:' were painted above
-/// the visible edge (measured in `shots/05-cut.png`: three clipped pills at the top of the column). This is
-/// the fact §1 states as "the idle column starts with the readings": the ladder buttons and the aspect
-/// dropdown are MAPPED and inside the scroller's own box, the 'Thumbnails:' key sits ABOVE 'Aspect ratio:',
-/// and every row's key is mapped.
+/// §1's idle column opens on its first reading: a `ScrolledWindow` keeps its last value when it gains an
+/// adjustment, so a column once scrolled would open on its tail.
 fn check_the_idle_column_opens_on_its_first_reading(app: &adw::Application) {
-    // BOTH sizes §1 allows the page to be seen at. Checking only the minimum is the hole that let the
-    // render be wrong while this file was green: at §1's minimum the row-count floor covers the readings,
-    // and in a taller window the form column is allocated a pane whose scroller was shorter than its own
-    // body, so the shot opened on 'Aspect ratio:' with 'Thumbnails:' (badge **2**) scrolled away above it.
+    // Both sizes §1 allows the page at: the clipping showed only in the taller window.
     let roomy = cut_page(app);
     column_opens_at_top(roomy, "at a 1440x900 window");
     let window = cut_page_at_minimum(app);
@@ -228,15 +191,9 @@ fn check_the_idle_column_opens_on_its_first_reading(app: &adw::Application) {
     RAN_TOP_READING.store(true, Ordering::SeqCst);
 }
 
-/// §1's "the idle column starts with the readings", measured on one realized page: the scroller sits at
-/// the top of its body, the ladder buttons and the aspect dropdown are MAPPED inside its own box, and
-/// 'Thumbnails:' reads ABOVE 'Aspect ratio:'.
+/// Scroller at the top of its body, ladder and aspect dropdown mapped inside it, 'Thumbnails:' above 'Aspect ratio:'.
 fn column_opens_at_top(window: adw::ApplicationWindow, where_: &str) {
-    // Open the page's own top/bottom divider at §A's 380 px — the SAME door a person's drag fires, and the
-    // state the spec's picture is drawn in. Without it a test window settles the divider wherever the two
-    // panes' own asks put it, which is why this column read wrong in the shot and right here: at §A's
-    // opening the form column's pane is exactly 380 px, and a column whose scroller is shorter than its
-    // own body loses its first reading at that height and at no other.
+    // Open the page's divider at §A's 380 px through the drag's own door, the state the spec's picture shows.
     if let Some(vsplit) =
         common::find_named(&window, "cut-page-split").and_then(|w| w.downcast::<gtk::Paned>().ok())
     {
@@ -261,11 +218,9 @@ fn column_opens_at_top(window: adw::ApplicationWindow, where_: &str) {
         adjust.page_size(),
         adjust.value()
     );
-    // Where the scroller's box is in window coordinates: a reading painted outside it is not on screen.
     let top = top_y(&scroller_box);
     let bottom = top + scroller.height();
-    // The viewport must be at the top of its body AND tall enough to hold it whole: a column that starts
-    // at its first line only because nothing scrolled it yet still loses that line as soon as anything does.
+    // At the top and tall enough to hold the body whole, or the first line goes as soon as anything scrolls.
     crate::common::wait_until(
         &format!("the idle readings fit their viewport {where_}"),
         || adjust.page_size() >= grid.measure(gtk::Orientation::Vertical, -1).1 as f64,
@@ -296,7 +251,6 @@ fn column_opens_at_top(window: adw::ApplicationWindow, where_: &str) {
             y + widget.height()
         );
     }
-    // §1's order in the column: the aspect row comes before the clocks.
     let aspect_key = common::find_named(&window, "cut-readout-aspect-ratio-key")
         .expect("the Aspect ratio key label");
     let playhead_key =
@@ -320,27 +274,20 @@ fn column_opens_at_top(window: adw::ApplicationWindow, where_: &str) {
     }
 }
 
-/// The preview's height ask can never push the page's divider past §A's opening. The ask IS the start
-/// pane's minimum: ask above 380 px and the paned clamps its handle down to it, the pane overflows the
-/// divider, and everything above the new handle position — §1's 'Thumbnails:' first — is clipped out of
-/// what the page draws. Measured before this rule held: `cut-top` 417 px tall at y=45 inside a paned
-/// whose own edge sat at y=82, and the shot opened on 'Aspect ratio:'.
+/// The preview's height ask never exceeds §A's 380 px opening: above it the paned clamps and clips 'Thumbnails:'.
 fn check_the_preview_ask_cannot_open_past_the_split(app: &adw::Application) {
     let _ = app;
-    // The picture is alone in its pane (the strip of effect bars under it is gone, 2026-11-20).
     // A pane bigger than §A's opening: the ceiling, not the pane, decides.
     let grown = naivepost::ui::cut_page_layout::preview_ask_ceiling(500);
     assert!(
         grown <= naivepost::ui::cut_page_layout::SELF_SPLIT_TOP_PX,
         "an over-large pane cannot ask the picture taller than \u{a7}A's 380 px opening: {grown}"
     );
-    // A pane smaller than the opening: the pane's own room decides, nothing is padded up.
     let tight = naivepost::ui::cut_page_layout::preview_ask_ceiling(240);
     assert_eq!(
         tight, 240,
         "a short pane keeps its own room, not \u{a7}A's number: {tight}"
     );
-    // Never zero or negative: a degenerate pane still gets a picture.
     assert!(
         naivepost::ui::cut_page_layout::preview_ask_ceiling(0) >= 1,
         "a degenerate pane still asks for at least one pixel of picture"
@@ -348,7 +295,6 @@ fn check_the_preview_ask_cannot_open_past_the_split(app: &adw::Application) {
     RAN_CEILING.store(true, Ordering::SeqCst);
 }
 
-/// A widget's top edge in window coordinates, the vertical twin of [`span`].
 #[allow(deprecated)] // 4.12's replacement needs a surface node this tree does not hand out
 fn top_y(widget: &gtk::Widget) -> i32 {
     let native = widget
@@ -360,12 +306,10 @@ fn top_y(widget: &gtk::Widget) -> i32 {
     y as i32
 }
 
-/// How far past the scroller's edge a widget may sit and still count as on screen: a row's own border and
-/// the sub-pixel rounding of `translate_coordinates`, not a row's worth of slack.
+/// A row's own border and `translate_coordinates`' sub-pixel rounding, not a row's worth of slack.
 const CLIP_SLACK_PX: i32 = 4;
 
-/// The same Cut page as [`cut_page`] but sized to §1's MINIMUM window, which is where the form column gets
-/// its shortest pane and the clipping showed up.
+/// The same Cut page at §1's minimum window, where the form column gets its shortest pane.
 fn cut_page_at_minimum(app: &adw::Application) -> adw::ApplicationWindow {
     let window = cut_page(app);
     common::size_to_minimum(&window);
@@ -373,9 +317,7 @@ fn cut_page_at_minimum(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// §A's pinned heading: absent on the idle column, and once a form is open it carries the title at its
-/// left and the ✕ at its right end. The form is opened through the program's own door — the chooser seam
-/// `tests/suite/cut_form_frame_widgets.rs` uses, i.e. what the native file dialog's callback calls.
+/// §A's pinned heading: absent while idle; with a form open (the chooser's seam), title left and ✕ at the right.
 fn check_the_pinned_heading_shows_only_with_a_form(app: &adw::Application) {
     let window = cut_page(app);
     let heading =
@@ -384,9 +326,7 @@ fn check_the_pinned_heading_shows_only_with_a_form(app: &adw::Application) {
         !heading.is_visible(),
         "the idle column starts with the readings and NO heading (§1)"
     );
-    // Left up, not closed: the checks that run after this one hold a window on purpose, and `cut_page`
-    // closes the one the previous check left behind. Closing here would take the tree this round's other
-    // checks are still reading (`hold_last_window` keeps the newest window alive for exactly that reason).
+    // Left up: later checks read this tree, and `cut_page` closes the previous window.
 
     let video = {
         let dir = std::env::temp_dir().join(format!("np-column-sting-{}", std::process::id()));
@@ -416,9 +356,7 @@ fn check_the_pinned_heading_shows_only_with_a_form(app: &adw::Application) {
     let (title_left, title_right) = span(title.upcast_ref());
     let (close_left, close_right) = span(&close);
     println!("HEADING title \"{words}\" x={title_left}..{title_right}, close x={close_left}..{close_right}");
-    // A widget that has not been allocated yet answers 0 px wide, which says nothing about WHERE the ✕ sits.
-    // Force a real allocation through the page's own repaint and drain the loop until the cross has pixels,
-    // failing after `common::WAIT_LIMIT` if it never does -- never a guess about how many turns are enough.
+    // An unallocated widget reads 0 px wide: repaint, then wait until the ✕ has pixels.
     naivepost::ui::cut_preview_frame::repaint(&window);
     crate::common::wait_until(
         "the pinned heading is laid out (the ✕ gets its own width)",
@@ -439,8 +377,7 @@ fn check_the_pinned_heading_shows_only_with_a_form(app: &adw::Application) {
     RAN_HEADING.store(true, Ordering::SeqCst);
 }
 
-/// §1's gutter: \"a 30 px column down the left edge of every band, NOT a band of its own\". So the number
-/// is one constant the band offsets by, and no widget anywhere on the page is a gutter band.
+/// §1: the gutter is "a 30 px column down the left edge of every band, NOT a band of its own".
 fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
     let window = cut_page(app);
     let gutter = naivepost::cut_screen::GUTTER_PX;
@@ -461,12 +398,9 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
              each band's timeline space"
         );
     }
-    // What DOES live in the gutter are the switches and badges, drawn over the band's own first 30 px.
     let layers = common::find_named(&window, "track-layers")
         .expect("the gutter belongs to the band's layer stack, which paints it in its first 30 px");
-    // §B's rail is IN that stack: the whole-cut badge and the lane switches are overlay children of
-    // `track-layers`, not boxes the page packs beside it — a direct-children scan would miss them, because
-    // `gtk::Overlay` keeps each overlay child in its own private layout child.
+    // `gtk::Overlay` keeps each overlay child in a private layout child, so a direct-children scan misses the rail.
     fn inside(node: &gtk::Widget, name: &str) -> bool {
         if node.widget_name() == name {
             return true;
@@ -492,8 +426,7 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
         );
     }
     println!("GUTTER rails inside track-layers: gutter-badges + gutter-switches");
-    // And the controls §B names are drawn IN the gutter, on the band itself: badge 23 (the whole-cut fold
-    // badge) at its top and badge 29 (the row's sound switch) below it, every one inside the first 30 px.
+    // Badge 23 at the gutter's top and badge 29 below it, all inside the first 30 px.
     let marks = naivepost::ui::cut_band_marks::placed_on();
     use naivepost::ui::cut_band_marks::Mark;
     let badge = marks
@@ -511,8 +444,6 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
             naivepost::cut_screen::GUTTER_PX
         );
     }
-    // §1's order IN the gutter: the whole-cut fold-all badge is its first control, above the rows' sound switches
-    // ("fold-all badge, per-row sound switches, empty-row cross").
     println!(
         "GUTTER order: fold-all y={}, row 1 switch y={}",
         badge.y, switch.y
@@ -524,8 +455,7 @@ fn check_the_gutter_is_a_column_not_a_band(app: &adw::Application) {
         badge.y,
         switch.y
     );
-    // The real press, fired the way the toolkit fires it: a click on the band where the row's switch is drawn
-    // reaches the hearing rule, which is what makes this the wire as well as the position check.
+    // A real click where the row's switch is drawn reaches the hearing rule.
     let heard_before = matches!(switch.mark, Mark::RowSound(_, true));
     let gesture =
         naivepost::ui::window::band_line_gesture_for_test().expect("the band takes clicks");

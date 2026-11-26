@@ -41,8 +41,7 @@ fn sec_10_parameters_4_prompts_s9_captions_ask_is_thinking_off() {
     assert_eq!(asked.calls[0].clip, 1, "for clip 1");
 
     let seen = llm.next_seen();
-    // §10 §4: the captions pass is outside the four thinking-on prompts, so both spellings of the
-    // switch must reach the fake switched off.
+    // §10 §4: captions is not one of the four thinking-on prompts.
     let sent: serde_json::Value = serde_json::from_str(&seen.body).expect("the request is JSON");
     assert_eq!(
         sent["enable_thinking"],
@@ -56,7 +55,6 @@ fn sec_10_parameters_4_prompts_s9_captions_ask_is_thinking_off() {
     );
     assert_eq!(seen.method, "POST", "a chat call is a POST");
     assert_eq!(seen.path, "/v1/chat/completions", "the LLM's chat path");
-    // The message layout §F3.9 spells: header, one CLIP line with its length, offsets inside the clip.
     assert!(
         seen.body
             .contains("THE CLIPS, AND WHAT WAS SAID OVER EACH:"),
@@ -75,7 +73,6 @@ fn sec_10_parameters_4_prompts_s9_captions_ask_is_thinking_off() {
         !seen.body.contains("[+14.6s]") && !seen.body.contains("[+16.2s]"),
         "no session seconds leaked into the offsets"
     );
-    // The shipped captions prompt rode in the system message.
     assert!(
         seen.body
             .contains("You put words on screen over a cut that has already been chosen"),
@@ -85,7 +82,6 @@ fn sec_10_parameters_4_prompts_s9_captions_ask_is_thinking_off() {
         seen.body.contains("the swearing kept"),
         "the subtitler cleaning rule rode out with it"
     );
-    // And the two tools this item names are offered to the model.
     assert!(
         seen.body.contains("add_caption"),
         "add_caption was offered: the body names the tool it wants back"
@@ -94,7 +90,6 @@ fn sec_10_parameters_4_prompts_s9_captions_ask_is_thinking_off() {
         seen.body.contains("\"finish\""),
         "finish was offered so the reply can be closed"
     );
-    // The timed row landed: every ask writes one, whatever the answer was.
     let rows = read(&fixture.tree.requests_tsv());
     assert!(
         rows.contains("captions"),

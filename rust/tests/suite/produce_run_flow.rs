@@ -1,15 +1,5 @@
-//! F5.1 ▶ Produce — the LOGIC. `spec/08-produce.md` §F5.1, checked against `naivepost::produce_flow`:
-//! what makes the press refuse, when it asks to overwrite, what the snapshot owns, the one opening line,
-//! and the three ways a run ends. The wire (the shell's real ▶ reaching these) is
-//! `tests/suite/produce_run_widgets.rs`; nothing here builds a widget.
-//!
-//! Every sentence asserted below is quoted from the spec text rather than paraphrased, because this item is
-//! mostly wording: "the video is already what this page describes" and "The encode takes minutes and there
-//! is no undo for it." are the feature. A code change that rewords them should fail here, not quietly move
-//! the goalposts.
-//!
-//! The two halves of the run (F5.6 words, F5.2 render) arrive as closures, so no model, no sd.cpp and no
-//! ffmpeg stands for any case in this file.
+//! F5.1 ▶ Produce: the refusal, the overwrite question, the snapshot, the opening line and the three endings.
+//! Spec sentences are quoted, not paraphrased: a code change that rewords them should fail here.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,18 +13,15 @@ use naivepost::run;
 
 const ITEM: &str = "F5.1";
 
-/// §F5.1 S1's refusal, quoted. `cut::NO_CUT_YET` must equal this byte for byte.
+/// §F5.1 S1's refusal; `cut::NO_CUT_YET` must equal it byte for byte.
 const SPEC_NO_CUT: &str = "no cut yet \u{2014} build one on the Cut step first";
 
-/// §F5.1 S2's skip line, quoted.
 const SPEC_SKIP: &str =
     ">>> the video is already what this page describes \u{2014} not encoding it again \
 (\u{21bb} beside Transcode encodes anyway)";
 
-/// §F5.1 S2's confirmation body, quoted after the `<path> — size, age` line it follows.
 const SPEC_NO_UNDO: &str = "The encode takes minutes and there is no undo for it.";
 
-/// Two clips, so "N clips" reads as 2 in every opening-line assertion.
 fn two_clips() -> Vec<Seg> {
     vec![
         Seg {
@@ -52,7 +39,6 @@ fn two_clips() -> Vec<Seg> {
     ]
 }
 
-/// A cut with two clips and an aspect, so the frame box has a shape to read.
 fn cut_two() -> Cut {
     Cut {
         segs: two_clips(),
@@ -61,7 +47,6 @@ fn cut_two() -> Cut {
     }
 }
 
-/// A project with one footage source: nothing locked, and `snapshot_sources` has something to sort.
 fn project_with_footage() -> Project {
     Project {
         sources: vec![Source {
@@ -73,7 +58,6 @@ fn project_with_footage() -> Project {
     }
 }
 
-/// The run one `snapshot` call produces over `cut`, with `publish_written` set by the caller.
 fn run_over(cut: Cut, publish_written: bool) -> flow::Run {
     let (_root, tree) = common::tree_in("run-over");
     crate::common::produce_run(
@@ -87,12 +71,9 @@ fn run_over(cut: Cut, publish_written: bool) -> flow::Run {
     )
 }
 
-// ---- S1: the refusal ---------------------------------------------------------------------------
-
 #[test]
 fn f5_1_s1_refuses_busy_before_no_cut() {
-    // Both gates shut and busy answers first: the person hears about the run they already have before
-    // they hear about a cut they do not.
+    // Busy answers first: the person hears about the run they have before a cut they do not.
     let said = flow::refuse(true, false).expect("busy refuses");
     assert_ne!(
         said,
@@ -125,12 +106,9 @@ fn f5_1_s1_refuses_no_cut() {
     );
 }
 
-// ---- S2: up to date, overwrite, or just encode --------------------------------------------------
-
 #[test]
 fn f5_1_s2_the_overwrite_answer_decides_whether_the_encode_runs() {
-    // The question is only half of S2; the other half is that an ANSWER runs the encode. The response ids
-    // are the flow's constants, so a dialog and this rule cannot drift apart.
+    // An answer runs the encode; the response ids are the flow's constants, so dialog and rule cannot drift.
     assert!(
         flow::overwrite_proceeds(flow::ANSWER_OVERWRITE),
         "{ITEM} S2: Overwrite means encode anyway"
@@ -145,8 +123,7 @@ fn f5_1_s2_the_overwrite_answer_decides_whether_the_encode_runs() {
          press cannot destroy an encode"
     );
 
-    // And the pair the dialog shows, built over a REAL file so the size and the age in the body are facts
-    // about that file rather than strings handed in by the caller.
+    // Over a real file, so the size and age in the body are facts about it.
     let root = common::temp_root("s2-ask");
     let video = root.join("final.mp4");
     std::fs::write(&video, vec![7u8; 4096]).expect("a video to ask about");
@@ -176,8 +153,7 @@ fn f5_1_s2_the_overwrite_answer_decides_whether_the_encode_runs() {
         "two paragraphs, spelled apart as §S2 writes them"
     );
     assert_eq!(lines[2], SPEC_NO_UNDO, "then the cost, verbatim");
-    // A missing file still answers: the gate asked because a video was there, but nothing here may panic
-    // on one that vanished between the check and the dialog.
+    // A video that vanished between the check and the dialog must not panic.
     let (gone_title, gone_body) = flow::overwrite_asked(&root.join("nope.mp4"));
     assert_eq!(gone_title, "Overwrite nope.mp4?");
     assert!(gone_body.contains(SPEC_NO_UNDO), "{gone_body}");
@@ -185,10 +161,7 @@ fn f5_1_s2_the_overwrite_answer_decides_whether_the_encode_runs() {
 
 #[test]
 fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
-    // S3 says the press snapshots "the cut, lines, settings, sources, publish state, aspect". Two of those
-    // were being dropped on the floor on the way to the encoder: the cut's own effect list (the render was
-    // handed an empty one, so a zoom or a volume rode nothing) and the footage's frame shape (a hardcoded
-    // 1920x1080 stood in for whatever this session actually filmed). Both are checked over real files.
+    // S3 snapshots the cut's effect list and the footage's frame shape too, both over real files.
     let (root, tree) = common::tree_in("s3-snapshot");
     let _ = root;
     let cut = Cut {
@@ -203,8 +176,7 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
         ..Default::default()
     };
     cut::save(&cut, &tree).expect("cut written");
-    // A frame Prepare would have extracted for the first footage recording, at a shape that is NOT the
-    // fallback: a portrait camera, matching the cut's 9:16.
+    // A portrait frame matching the cut's 9:16, so the shape is not the 1920x1080 fallback.
     let frames = tree.frames_dir("take");
     std::fs::create_dir_all(&frames).expect("frames folder");
     let surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 1080, 1920).expect("surface");
@@ -231,7 +203,7 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
         &recordings,
         Default::default(),
     );
-    // The effects reach the render through `fx_for`; ask it the way `plan_clips` does.
+    // Ask `fx_for` the way `plan_clips` does.
     let asked = snap.cut.fx.clone();
     assert_eq!(
         asked.len(),
@@ -254,7 +226,7 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
         vec![(0.0, 20.0)],
         "and hands over the filmed spans"
     );
-    // F4.3's bound comes off the same spans: a clip ending 5 s into a 20 s run has 15 s of footage left.
+    // F4.3's bound comes off the same spans: a clip ending 5 s into a 20 s run has 15 s left.
     let mid = Seg {
         s: 0.0,
         e: 5.0,
@@ -287,8 +259,7 @@ fn f5_1_s3_the_snapshot_carries_the_page_s_effect_list_and_frame_shape() {
 
 #[test]
 fn f5_1_s3_the_run_carries_the_session_s_narration_lines() {
-    // S3's "lines": without them the words half has nothing to caption and §F5.2 S2's speaking step is
-    // vacuous, which is exactly what `lines: vec![]` used to mean.
+    // S3's "lines": without them the words half has nothing to caption.
     let (root, tree) = common::tree_in("s3-lines");
     let _ = root;
     let cut = cut_two();
@@ -301,12 +272,12 @@ fn f5_1_s3_the_run_carries_the_session_s_narration_lines() {
             Default::default(),
         )
     };
-    // Nothing written yet: zero lines, and NOT an error — a session that was never narrated is a normal one.
+    // Never narrated is a normal session: zero lines, not an error.
     assert!(
         gather(&tree).lines.is_empty(),
         "no narration file means no lines, not a failure"
     );
-    // Write two through the real writer (which sorts them, so the order asserted below is the file's).
+    // Through the real writer, which sorts them.
     let narration = naivepost::narration::Narration {
         entries: vec![
             naivepost::narration::Entry {
@@ -343,12 +314,9 @@ fn f5_1_s3_the_run_carries_the_session_s_narration_lines() {
 
 #[test]
 fn f5_1_s4_the_words_half_works_from_the_page_s_publish_state() {
-    // S4 turns on whether `publish.json` exists, and S3 snapshots the publish STATE. Reading the file where
-    // the page's rows should be is how a fresh session ended up asking the model to draw a thumbnail from no
-    // instruction and no title, and then writing that emptiness back over whatever the person had typed.
+    // S3 snapshots the page's publish state, not `publish.json`, which here holds an old record.
     let (root, tree) = common::tree_in("s4-publish");
     let _ = root;
-    // The file holds an OLD record: a title and an instruction from some earlier run.
     let stale = naivepost::project::Publish {
         title: "an old title".into(),
         prompt: "the instruction that drew the last one".into(),
@@ -356,7 +324,6 @@ fn f5_1_s4_the_words_half_works_from_the_page_s_publish_state() {
         ..Default::default()
     };
     naivepost::publish::save(&stale, &tree).expect("publish.json written");
-    // The page now describes something else entirely (and on a fresh session, describes nothing).
     let held = naivepost::project::Publish {
         title: "what the person typed now".into(),
         prompt: "draw the slide, not the speaker".into(),
@@ -375,17 +342,14 @@ fn f5_1_s4_the_words_half_works_from_the_page_s_publish_state() {
         merged.frames, stale.frames,
         "while a field no page row spells (the image row a redraw left behind) survives the merge"
     );
-    // And the distinction S4's three shapes turn on survives: with NO publish state at all (no page), the
-    // run falls back to the file rather than pretending nothing was ever written.
+    // With no publish state at all (no page), the run falls back to the file.
     let none = naivepost::ui::produce_snapshot::merge_publish(None, &stale);
     assert_eq!(
         none.title, stale.title,
         "no page state means the file answers"
     );
 
-    // And through the door the PROGRAM calls: `encode_and_finish` hands the run
-    // `publish_of(&snap)`, so the same answer must come out of a real snapshot rather than only of the
-    // pure two-record helper above. Asserting here is what makes un-wiring that merge fail a test.
+    // The same answer through a real snapshot, the door `encode_and_finish` uses (`publish_of(&snap)`).
     let snap = naivepost::ui::produce_snapshot::gather(
         &tree,
         &cut_two(),
@@ -406,8 +370,7 @@ fn f5_1_s4_the_words_half_works_from_the_page_s_publish_state() {
         reached.frames, stale.frames,
         "while the field no page row spells (the image row an earlier redraw left) survives into the run"
     );
-    // The brief is built from the run's lines and cut; a run whose lines are empty says so out loud rather
-    // than silently describing nothing.
+    // A run with no lines says so rather than describing nothing.
     let brief = flow::opening_line(&run_over(cut_two(), true), false);
     assert!(
         brief.starts_with(">>> producing "),
@@ -437,7 +400,6 @@ fn f5_1_s2_up_to_date_skips_with_the_said_line() {
 
 #[test]
 fn f5_1_s2_asks_to_overwrite_when_a_video_exists() {
-    // Stale but present: the overwrite question comes before anything is written.
     assert_eq!(flow::gate(false, true), flow::Gate::ConfirmOverwrite);
     assert_eq!(
         flow::overwrite_title("final.mp4"),
@@ -464,16 +426,12 @@ fn f5_1_s2_no_video_encodes_without_asking() {
         flow::Gate::Encode,
         "nothing to overwrite, so nothing to ask"
     );
-    // And the third case the gate exists to catch: a matching stamp with no file behind it is MISSING,
-    // not up to date, so it encodes rather than skipping into an absent video.
+    // A matching stamp with no file behind it is missing, not up to date.
     assert_eq!(flow::gate(true, false), flow::Gate::Encode);
 }
 
-// ---- S3: the snapshot, and the one function that answers "what is the cut" ---------------------
-
 #[test]
 fn f5_1_s3_page_cut_beats_the_file() {
-    // A saved file says one thing, the live editor another: the editor wins, so an unsaved tweak renders.
     let (_root, tree) = common::tree_in("page-wins");
     let file_cut = Cut {
         segs: vec![Seg {
@@ -500,7 +458,7 @@ fn f5_1_s3_page_cut_beats_the_file() {
 
 #[test]
 fn f5_1_s3_falls_back_to_cut_json() {
-    // Nothing live: `cut/cut.json` answers, which is what render, subtitles, brief and stamp all read.
+    // Nothing live: `cut/cut.json` answers.
     let (_root, tree) = common::tree_in("fallback");
     let file_cut = Cut {
         segs: vec![
@@ -544,8 +502,6 @@ fn f5_1_s3_falls_back_to_cut_json() {
         "an empty editor is not a cut; the file keeps answering"
     );
 }
-
-// ---- S4: the one opening line ------------------------------------------------------------------
 
 #[test]
 fn f5_1_s4_opening_line_without_publish_json_says_the_text_and_picture_are_left_alone() {
@@ -614,11 +570,8 @@ fn f5_1_s4_words_failure_is_logged_and_the_render_carries_on() {
         "{said}"
     );
 
-    // Structurally: a words half that fails does not stop the render half from being asked. The file name
-    // is made up rather than read off the run (`ending_for` is `run_with`'s own tail, and only the DONE line
-    // uses the name): a test must not touch the project folder, because several cases here share
-    // `/tmp/np-tree-<pid>-run-over` and a sibling's `tree_in` wipes that folder — which is how this case
-    // used to fail in a full-suite run while passing on its own.
+    // A failing words half does not stop the render half. The file name is made up, not read off the run:
+    // cases here share `/tmp/np-tree-<pid>-run-over` and a sibling's `tree_in` wipes it.
     let run = run_over(cut_two(), true);
     let calls: Rc<RefCell<Vec<&'static str>>> = Rc::new(RefCell::new(vec![]));
     let log = calls.clone();
@@ -657,11 +610,9 @@ fn f5_1_s4_words_failure_is_logged_and_the_render_carries_on() {
     );
 }
 
-// ---- S5/S6: ordering and the three endings ----------------------------------------------------
-
 #[test]
 fn f5_1_s5_the_tag_page_writes_after_both_halves() {
-    // S5: the tag page comes after BOTH halves. Counted rather than eyeballed: the order is the rule.
+    // Counted, not eyeballed: the order is the rule.
     let run = run_over(cut_two(), true);
     let order: Rc<RefCell<Vec<&'static str>>> = Rc::new(RefCell::new(vec![]));
     let seen = order.clone();
@@ -689,8 +640,6 @@ fn f5_1_s5_the_tag_page_writes_after_both_halves() {
         done.contains(&"words-done") && done.contains(&"render-done"),
         "{done:?}"
     );
-    // Both halves finished before `finish` could be reached: neither closure saw the other's name, and
-    // `finish` only ever runs once both returned.
     assert_eq!(
         done.iter().filter(|n| **n == "words-done").count(),
         1,
@@ -726,11 +675,10 @@ fn f5_1_s6_render_error_is_the_verdict_even_when_the_tag_failed() {
         render::failure_log(),
         "{ITEM} S6: the RENDER's error is the run's verdict"
     );
-    // The same run with the tag page intact and the render still bad: unchanged verdict.
     let mut tag_fixed = halves.clone();
     tag_fixed.tag_ok = true;
     assert_eq!(flow::finish(&tag_fixed).status, render::failure_log());
-    // And a good render with a bad tag page is DONE: a helper page is a bonus (produce_embed's rule).
+    // A good render with a bad tag page is DONE: a helper page is a bonus.
     let mut render_ok = halves.clone();
     render_ok.render_ok = true;
     render_ok.tag_ok = false;
@@ -786,7 +734,6 @@ fn f5_1_s6_done_logs_the_finished_line() {
         "two spaces, as the prototype writes it: {}",
         ending.log
     );
-    // The bar's progress text is the same numbers in its own shape.
     assert_eq!(
         flow::progress_text("produce/final.mp4", 187.5, "41 MB"),
         "produced produce/final.mp4 \u{2014} 41 MB, took 187.5 s"
@@ -799,8 +746,7 @@ fn f5_1_s6_done_logs_the_finished_line() {
 
 #[test]
 fn f5_1_s6_a_run_that_skipped_the_encode_writes_no_stamp() {
-    // F5.3: the stamp lands once the render returns without error. A skipped encode wrote none, so a
-    // later change still finds the old stamp and still says why it differs.
+    // F5.3: a skipped encode writes no stamp, so a later change still finds the old one.
     assert!(!render::stamp_written(false, false), "skipped: no stamp");
     assert!(!render::stamp_written(true, true), "failed: no stamp");
     assert!(

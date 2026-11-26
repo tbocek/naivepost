@@ -1,5 +1,5 @@
-//! §08-produce#1-screen encoder settings: label + control pairs, three per line on the first two lines and two on each after, each label directly left of its control.
-//! Two grids because the picture has two; every pair owns its own label and control columns (else GTK drew a label over the previous dropdown), and one size group aligns the first labels.
+//! §08-produce#1-screen encoder settings: label + control pairs, each label directly left of its control. Every
+//! pair owns its label and control columns (else GTK draws a label over the previous dropdown).
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -7,7 +7,7 @@ use gtk4 as gtk;
 use crate::produce_screen as screen;
 use crate::ui::produce_page::{read_state, row_widget, ProduceState};
 
-/// The picture's lines by §1 item: **11** two dropdown lines, **12** Subtitles · Translate, **13**/**14** Quality beside Channels, then Frame edges (the picture still draws Frame timing, the VFR tick that is gone). Original audio gets its own line (a slider ran past the column); it is left out when narration is off.
+/// The picture's lines by §1 item; Original audio has its own line, left out when narration is off.
 const LINES: [&[&str]; 6] = [
     &["Container", "Codec", "Preset"],
     &["Resolution", "Frame rate", "Audio"],
@@ -19,13 +19,13 @@ const LINES: [&[&str]; 6] = [
 
 const DROPDOWN_LINES: usize = 2;
 
-/// Build the settings into `settings` with the page's current values already in them, so `refresh` can rebuild rows without a repaint landing on a default. Rows come from `settings_rows_shown` (Original audio is absent when narration is off, §F4.8).
+/// Seeded with the page's current values, so `refresh` can rebuild rows without a default landing.
 pub(crate) fn build_settings(settings: &gtk::Box) {
     let s = read_state();
     build_settings_from(settings, &s, &screen::settings_rows_shown());
 }
 
-/// The same rows seeded from `s`, showing `shown`: the page's grid and the Profiles window's (§03-shell F0.14 S9), which shows every row and reads back with [`rows_from`].
+/// The page's grid and the Profiles window's (§03-shell F0.14 S9), read back with [`rows_from`].
 pub(crate) fn build_settings_from(settings: &gtk::Box, s: &ProduceState, shown: &[&str]) {
     let first_labels = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
     let (dropdowns, rest) = LINES.split_at(DROPDOWN_LINES);
@@ -72,7 +72,7 @@ fn control(s: &ProduceState, name: &str) -> gtk::Widget {
             scale.set_size_request(140, -1);
             scale.set_value(value);
             if name == "Quality (CRF)" {
-                // §A: the default is marked on the slider (2026-11-23: first rewrite drew no mark).
+                // §A: the default is marked on the slider.
                 scale.add_mark(f64::from(screen::CRF_MARK), gtk::PositionType::Bottom, None);
             }
             scale.set_tooltip_text(Some(screen::tooltip(name)));
@@ -105,7 +105,7 @@ fn control(s: &ProduceState, name: &str) -> gtk::Widget {
     }
 }
 
-/// §A's Translate: "menu of ticks". The button names the ticked languages or "none"; the popover holds one `translate-tick-<language>` per offered language.
+/// §A's Translate, a "menu of ticks": one `translate-tick-<language>` per offered language.
 fn translate_menu(s: &ProduceState) -> gtk::MenuButton {
     let menu = gtk::MenuButton::new();
     menu.set_widget_name(&row_widget("Translate"));
@@ -126,7 +126,7 @@ fn translate_menu(s: &ProduceState) -> gtk::MenuButton {
     menu
 }
 
-/// What the Translate button reads: the ticked languages in order, or "none". The video's own spoken language is never named (§F5.4 S3 drops it).
+/// The ticked languages in order, or "none"; the video's own spoken language is never named (§F5.4 S3).
 pub fn translate_label(ticked: &[String], spoken: &str) -> String {
     let own = crate::roles::language_code(spoken);
     let shown: Vec<&str> = ticked
@@ -161,7 +161,7 @@ fn setting_label(text: &str) -> gtk::Label {
     label
 }
 
-/// The rows as a built grid holds them, spelled as a profile's `## produce` section: what the Profiles window saves.
+/// Spelled as a profile's `## produce` section: what the Profiles window saves.
 pub(crate) fn rows_from(settings: &gtk::Widget) -> Vec<(String, String)> {
     let find = |name: &str| find_in(settings, name);
     screen::defaults()
@@ -231,13 +231,13 @@ fn find_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         }
         child = current.next_sibling();
     }
-    // A popover (the Translate ticks) is not among a menu button's children until it opens.
+    // A popover is not among a menu button's children until it opens.
     node.downcast_ref::<gtk::MenuButton>()
         .and_then(|menu| menu.popover())
         .and_then(|popover| find_in(popover.upcast_ref(), name))
 }
 
-/// The same rows as flowing pairs for the Profiles window (§03-shell F0.14 S9), every item as wide as the widest. The Produce page keeps its fixed lines ([`build_settings_from`]).
+/// Flowing pairs for the Profiles window (§03-shell F0.14 S9), every item as wide as the widest.
 pub(crate) fn build_settings_flow(settings: &gtk::Box, s: &ProduceState, shown: &[&str]) {
     let flow = gtk::FlowBox::new();
     flow.set_widget_name("produce-flow");

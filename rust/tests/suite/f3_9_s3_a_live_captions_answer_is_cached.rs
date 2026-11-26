@@ -1,6 +1,5 @@
-//! F3.9 over a socket, the caching side read the other way: a reply that WAS read is kept, and the
-//! next identical ask is answered out of that slot without a wire or a second row in `requests.tsv`.
-//! One scenario per binary (`XDG_CONFIG_HOME`/cwd are process-wide) -- see the harness.
+//! F3.9 over a socket: a reply that was read is kept, and the next identical ask is answered from that slot with no
+//! wire and no second `requests.tsv` row. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -13,7 +12,6 @@ fn cache_dir(fixture: &Fixture) -> std::path::PathBuf {
     fixture.root.join("session.naivepost/cache/llm/captions")
 }
 
-/// Whether anything under this step's name holds `needle`.
 fn kept(fixture: &Fixture, needle: &str) -> bool {
     let mut stack = vec![cache_dir(fixture)];
     while let Some(dir) = stack.pop() {
@@ -37,8 +35,7 @@ fn f3_9_s3_a_live_captions_answer_is_cached_so_the_next_identical_ask_opens_no_s
     let fixture = fixture("cached");
     let clips = vec![(1u32, 10.0), (2u32, 10.0)];
     let answer = add_captions_json(&[(1, 0.5, 3.5, "The network is live")]);
-    // Only ONE scripted reply: were the second ask to reach this server it would be handed the same
-    // text, so the test would pass for the wrong reason. The proof it did not is the row count.
+    // One scripted reply, so the row count is what proves the second ask did not reach the server.
     let llm = FakeLlm::start(vec![answer.clone()]);
     point_at(&llm.url());
 
@@ -65,17 +62,14 @@ fn f3_9_s3_a_live_captions_answer_is_cached_so_the_next_identical_ask_opens_no_s
         kept(&fixture, "The network is live"),
         "a readable answer is kept"
     );
-    // The stored bytes are the ANSWERING round's envelope: since §3's answer on this item the answer IS a call
-    // list, so what the pass read and keeps is the envelope carrying `add_caption` (see `clip_rules_tools_leg::answering_envelope`). A tool
-    // answer's prose `content` is not the answer, which is why it is no longer what lands in the slot.
+    // The slot holds the answering round's envelope carrying `add_caption`, not the tool answer's prose.
     assert!(
         kept(&fixture, "add_caption"),
         "the call is what got cached: {:?}",
         cache_dir(&fixture)
     );
 
-    // Same settings, same prompt, same attempt: the slot answers it, so the fake sees no second
-    // request. §09 §10 still wants the hit in the log: one `cache` line, and no second WIRE line.
+    // Same settings, prompt and attempt: the slot answers; §09 §10 logs one `cache` line and no second wire line.
     let second = captions_ask::ask(
         &fixture.tree,
         "Caption every spoken line.",

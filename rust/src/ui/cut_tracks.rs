@@ -1,7 +1,5 @@
-//! §05-cut.md §1 "Tracks": the band's drawing, from state alone. None of it is a rule: every x comes
-//! from `cut_trim::clip_boxes`, every gap from `cut_fold::dropped_gaps`, every lane row from
-//! `fx_lane::lane_layout`, so it paints into a memory surface and is measured a pixel at a time (§00-principles §5).
-//! The red playhead has its own surface and paint ([`paint_playhead`]) so a tick does not repaint the band.
+//! §05-cut.md §1 "Tracks": the band's drawing, from state alone, so it paints into a memory surface and is measured
+//! a pixel at a time. The red playhead has its own surface ([`paint_playhead`]) so a tick does not repaint the band.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -14,11 +12,11 @@ use crate::ui::cut_colours::{GROUND, PLAYHEAD_RGB};
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 pub(crate) use crate::ui::cut_tracks_draw::*;
 pub const PLAYHEAD_PX: f64 = 2.0;
-/// §A: ruler 16 px (`cut_trim::RULER_H`), selection band 22, effects row 26 (`fx_lane::lane_height_px(1)`), picture row `thumbHt + 4`.
+/// §A: ruler 16 px, selection band 22, effects row 26, picture row `thumbHt + 4`.
 pub const SELECTION_BAND_PX: f64 = 22.0;
 pub const LANE_DASH_PX: [f64; 2] = [4.0, 3.0];
 pub const PICTURE_ROW_EXTRA_PX: f64 = 4.0;
-/// The wave strip's share of a camera row (§27 Tracks): the lower third of the row's pitch, chosen here since no §10 row gives it.
+/// The lower third of a camera row's pitch (§27 Tracks); no §10 row gives it.
 pub const ROW_WAVE_PX: f64 = (THUMB_DEFAULT_PX as f64 + PICTURE_ROW_EXTRA_PX) / 3.0;
 pub const WAVE_MIN_PX: f64 = 6.0;
 pub const FILM_MIN_PX: f64 = 16.0;
@@ -36,7 +34,7 @@ pub fn set_thumb_px(px: u32) {
     });
 }
 
-/// The sound strip's height as the grip left it; every painter and press reader asks this, never the opening [`ROW_WAVE_PX`].
+/// As the grip left it; every painter and press reader asks this, never the opening [`ROW_WAVE_PX`].
 pub fn row_wave_px() -> f64 {
     let room = thumb_px() as f64 + PICTURE_ROW_EXTRA_PX - FILM_MIN_PX;
     CUT_PAGE
@@ -54,7 +52,7 @@ pub fn rows_pitch_px() -> i32 {
     thumb_px() as i32 + PICTURE_ROW_EXTRA_PX as i32
 }
 
-/// §A's tick ladder `0.2 0.5 1 2 5 10 30 60 120 300 600 s`: the FIRST step at least 70 px apart at this zoom.
+/// §A's tick ladder `0.2 0.5 1 2 5 10 30 60 120 300 600 s`: the first step at least 70 px apart at this zoom.
 pub fn tick_step_seconds(pps: f64) -> f64 {
     const LADDER: [f64; 11] = [
         0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0,
@@ -65,7 +63,6 @@ pub fn tick_step_seconds(pps: f64) -> f64 {
         .unwrap_or(*LADDER.last().expect("the ladder is not empty"))
 }
 
-/// Everything the painter needs, resolved: built by `Scene::of` or by a test, so no rule hides in a draw callback.
 #[derive(Debug, Clone)]
 pub struct Scene {
     pub pps: f64,
@@ -74,26 +71,22 @@ pub struct Scene {
     pub segs: Vec<cut::Seg>,
     pub fx: Vec<cut::Fx>,
     pub recordings: Vec<timeline::Recording>,
-    /// The row each of `recordings` is drawn on (`timeline::rows_for`), in order; empty means all on row 0. One
-    /// camera's files filmed in sequence share a row.
+    /// The row each of `recordings` is drawn on (`timeline::rows_for`); empty means all on row 0.
     pub recording_rows: Vec<usize>,
     pub folds: Vec<[f64; 2]>,
     pub selection: Option<(f64, f64)>,
     pub watched_row: Option<i32>,
     pub row_count: usize,
     pub shift: std::collections::BTreeMap<String, f64>,
-    /// Thumbnails keyed by the recording's base name; an absent entry draws no pictures.
     pub thumbs: Vec<(String, Vec<std::path::PathBuf>)>,
     pub marks: crate::ui::cut_band_marks::BandMarks,
-    /// The red line's second (§1's badge 30), here so the playhead layer asks the SAME scene as the band.
     pub line: f64,
 }
 
-/// Where one second of the tape is DRAWN, in the band's pixels, after the 30 px gutter, unscrolled (§B: second 0 is at x = 30).
-/// A folded cell carries no width, so a folded stretch draws nothing and its neighbours close up.
+/// Band pixels after the 30 px gutter, unscrolled (§B: second 0 is at x = 30); a folded stretch takes no width.
 pub fn band_x(scene: &Scene, t: f64) -> f64 {
     let span = band_span(scene);
-    // Past the last filmed second the seconds still run linearly: extrapolate, or every late mark piles on `total_px`.
+    // Past the last filmed second: extrapolate, or every late mark piles on `total_px`.
     let last = span
         .cells
         .iter()
@@ -103,13 +96,11 @@ pub fn band_x(scene: &Scene, t: f64) -> f64 {
     span.x_of(t.min(last)) + (t - last).max(0.0) * scene.pps
 }
 
-/// The second a press at `x_px` lands on: [`band_x`] inverted, with the scroll added back, through folds and
-/// unfilmed gaps (neither takes width), extrapolated past the last filmed second.
+/// [`band_x`] inverted, scroll added back, through folds and unfilmed gaps, extrapolated past the last second.
 pub fn band_t_at(scene: &Scene, x_px: f64) -> f64 {
     span_t_at(&band_span(scene), x_px + scene.origin)
 }
 
-/// [`timeline::Span::t_at`] extrapolated past the end at the span's zoom; `x` is unscrolled.
 pub fn span_t_at(span: &timeline::Span, x: f64) -> f64 {
     let pps = span.pps.max(f64::EPSILON);
     let last = span
@@ -141,7 +132,6 @@ pub fn span_x_of(span: &timeline::Span, t: f64) -> f64 {
     span.x_of(t.min(last)) + (t - last).max(0.0) * span.pps
 }
 
-/// The band's laid-out span (§B: runs cut at folded gaps, gutter first), rebuilt per call so a fold toggle repaints through it.
 pub fn band_span(scene: &Scene) -> timeline::Span {
     timeline::Span::new(
         timeline::cells(&scene.runs(), &scene.folds),
@@ -150,7 +140,6 @@ pub fn band_span(scene: &Scene) -> timeline::Span {
     )
 }
 
-/// The kept clips' DRAWN `(x, width)` pairs through [`band_x`], by index into `scene.segs`; `draw_kept_bars` paints these boxes.
 pub fn band_boxes(scene: &Scene) -> Vec<(f64, f64)> {
     scene
         .segs
@@ -166,7 +155,6 @@ pub fn band_boxes(scene: &Scene) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// A clip's second on the SESSION clock after its camera's shift; `s`/`e` are already session seconds.
 fn session_second(local: f64, shift: f64) -> f64 {
     // `session_at(session, session, …)` would double the second.
     (local - shift).max(0.0)
@@ -179,7 +167,6 @@ pub fn band_span_px(scene: &Scene, from: f64, to: f64) -> (f64, f64) {
 }
 
 impl Scene {
-    /// The row recording `index` is drawn on (0 when the scene was built without a colouring).
     pub(crate) fn row_of(&self, index: usize) -> usize {
         self.recording_rows.get(index).copied().unwrap_or(0)
     }
@@ -258,8 +245,7 @@ pub fn scene_from(
     scene
 }
 
-/// The band's laid-out height for THIS window, from the scene the page would paint. `install` sized the surfaces
-/// before any cut, so anything charging for the stack (layout, snapshot crop) asks this, not a widget not yet re-laid-out.
+/// Anything charging for the stack asks this: `install` sized the surfaces before any cut.
 pub fn band_height_for_window() -> i32 {
     let mut scene = crate::ui::cut_view::band_scene_for();
     scene.thumbs = scene
@@ -285,8 +271,7 @@ pub fn scrollbar() -> gtk::Scrollbar {
     bar.set_widget_name("track-scrollbar");
     bar
 }
-/// Build the band, hang both layers on it and insert it plus its scrollbar after `after`, returning the scrollbar.
-/// `scene` and `thumbs` are asked at draw time, so a project opened later still gets its frames.
+/// Returns the scrollbar. `scene` and `thumbs` are asked at draw time, so a project opened later gets its frames.
 pub fn install(
     window: &adw::ApplicationWindow,
     host: &gtk::Box,
@@ -294,8 +279,7 @@ pub fn install(
     scene: impl Fn() -> Scene + Clone + 'static,
     tree: impl Fn() -> Option<layout::Tree> + Clone + 'static,
 ) -> gtk::Scrollbar {
-    // Moved into the draw closure (`'static`). Frames are listed on a worker and held per folder version
-    // (`cut_picture_cache`, §03-shell §1): a paint never lists. A folder with none draws no pictures (§1).
+    // Frames are listed on a worker and held per folder version (`cut_picture_cache`): a paint never lists.
     let thumb_for = move |base: &str| {
         tree()
             .map(|tree| crate::ui::cut_picture_cache::frames_of(&tree, base))
@@ -312,12 +296,11 @@ pub fn install(
     };
     let band = build(
         band_height_px(&with_thumbs(), thumb_px()).ceil() as i32,
-        // The MINIMUM, not the width: `build` makes the band expand; headless tests never lay out.
+        // The minimum, not the width: `build` makes the band expand; headless tests never lay out.
         BAND_WIDTH_PX,
     );
     attach(&band.surface, &band.playhead, &band.layers, with_thumbs);
-    // The band grows with every row an edit adds and WIDENS with the page: the draw is clipped to its allocation, so
-    // ask for the width GTK gave it or the ruler stops at 480 px. Redraw doors find the surfaces via [`band_of`].
+    // The draw is clipped to its allocation, so ask for the width GTK gave it or the ruler stops at 480 px.
     let widen = band.layers.clone();
     let redraw = band.surface.clone();
     widen.connect_map(move |_| {
@@ -333,8 +316,7 @@ pub fn install(
         let measured = measured.clone();
         glib::idle_add_local_once(move || crate::ui::cut_view::settle_view(&measured));
     });
-    // F2.12 S6: the hold goes on wherever a band is installed. Hand over the surface just built: `band_of` would
-    // answer an OLDER page's band here, as `host.insert_child_after` below has not yet put this one in the tree.
+    // F2.12 S6. Hand over the surface just built: `band_of` would answer an older page's band.
     crate::ui::cut_card_hold::wire(window, &band.surface);
     host.insert_child_after(&band.layers, Some(after));
     let bar = scrollbar();
@@ -343,21 +325,16 @@ pub fn install(
     bar
 }
 
-/// The band's MINIMUM width, so an unlaid-out page (headless) still measures a real tape. The band spans the PAGE via `hexpand` + `halign(FILL)` in [`build`].
 pub const BAND_WIDTH_PX: i32 = 480;
 
 pub fn band_height_for(scene: &Scene) -> i32 {
     band_height_px(scene, thumb_px()).ceil() as i32
 }
 
-/// The band's height with nothing cut or fitted: the same sum the painter lays out, asked of an empty scene (an empty
-/// lane is one row, `fx_lane::row_count`; unknown camera count is one row), so layout and ink agree on where the tape begins.
 pub fn idle_band_height() -> i32 {
     band_height_for(&idle_scene(1))
 }
 
-/// The scene the band costs with nothing cut: `count` footage rows (at least one, as the painter), no clips, effects or
-/// lanes. `cut_page_layout` prices the bottom pane from it, or the second camera row is clipped off the surface.
 pub fn idle_scene(count: usize) -> Scene {
     Scene {
         pps: crate::ui::cut_view::pps(),
@@ -377,9 +354,7 @@ pub fn idle_scene(count: usize) -> Scene {
     }
 }
 
-/// Hang both layers on their drawing areas; everything painted comes from `scene` at draw time. Both return `Proceed`
-/// so existing button and gesture handling keeps working. The height is settled when the picture is asked for
-/// (the door [`fit_band_height_for_window`] opens), so a redraw that only queues a frame lands on the right height.
+/// The height is settled when the picture is asked for, so a redraw that only queues a frame lands on it.
 pub fn attach(
     surface: &gtk::DrawingArea,
     playhead: &gtk::DrawingArea,
@@ -407,7 +382,6 @@ pub fn attach(
     });
 }
 
-/// The band (repaints on every edit) and the playhead (every tick), two `DrawingArea`s in one overlay (§1).
 pub struct Band {
     pub surface: gtk::DrawingArea,
     pub playhead: gtk::DrawingArea,
@@ -418,7 +392,7 @@ pub fn build(height: i32, width: i32) -> Band {
     let surface = gtk::DrawingArea::new();
     surface.set_widget_name("track-band");
     picture_rows::note_band(&surface);
-    // §1: the band runs the PAGE's width; `FILL` (not `START`) makes the expansion real, or GTK keeps handing every draw 480 px.
+    // §1: the band runs the page's width; `FILL`, not `START`, or GTK keeps handing every draw 480 px.
     surface.set_size_request(width, height);
     surface.set_hexpand(true);
     surface.set_halign(gtk::Align::Fill);
@@ -427,20 +401,17 @@ pub fn build(height: i32, width: i32) -> Band {
     playhead.set_size_request(width, height);
     playhead.set_hexpand(true);
     playhead.set_halign(gtk::Align::Fill);
-    // The line overlay must not swallow the presses the band owns.
     playhead.set_can_target(false);
     let layers = gtk::Overlay::new();
     layers.set_widget_name("track-layers");
     layers.set_hexpand(true);
     layers.set_halign(gtk::Align::Fill);
-    // A named holder for the per-gap fold badges (`fold-button-<i>`, §B), overlay children so they share the band's pixels.
     let badges = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     badges.set_widget_name("fold-badges");
     badges.set_can_target(false);
     badges.set_halign(gtk::Align::Start);
     badges.set_valign(gtk::Align::Start);
-    // §B's gutter is a 30 px RAIL of overlay children inside `track-layers`, found by name like `fold-badges`:
-    // `gutter-badges` takes the whole-cut fold badge (§1 badge 23), `gutter-switches` the lane switches and empty-row ✕ (badge 29).
+    // §B's gutter: a 30 px rail of overlay children — `gutter-badges` (§1 badge 23), `gutter-switches` (badge 29).
     let rail = || {
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
         column.set_can_target(false);
@@ -459,14 +430,14 @@ pub fn build(height: i32, width: i32) -> Band {
     layers.add_overlay(&badges);
     layers.add_overlay(&gutter_badges);
     layers.add_overlay(&gutter_switches);
-    // Per-row sound switches in a `Fixed` of their own: the stacking rail would move every control below a switch.
+    // A `Fixed` of their own: the stacking rail would move every control below a switch.
     let gutter_rows = gtk::Fixed::new();
     gutter_rows.set_widget_name("gutter-row-switches");
     gutter_rows.set_halign(gtk::Align::Start);
     gutter_rows.set_valign(gtk::Align::Start);
     gutter_rows.add_css_class("cut-gutter-col");
     layers.add_overlay(&gutter_rows);
-    // The rail is dark ink: controls must be flat glyphs, not Adwaita's light button plate (`spec/img/05-cut.png`, badges 23/29).
+    // The rail is dark ink: flat glyphs, not Adwaita's light button plate.
     for column in [&gutter_badges, &gutter_switches] {
         column.add_css_class("cut-gutter-col");
     }
@@ -486,7 +457,6 @@ pub fn build(height: i32, width: i32) -> Band {
     }
 }
 
-/// Flat rail buttons sized to the 30 px column (§B gives the gutter 30 px of TIMELINE space).
 fn install_gutter_css_once() {
     static LOADED: std::sync::Once = std::sync::Once::new();
     LOADED.call_once(|| {
@@ -514,7 +484,6 @@ fn install_gutter_css_once() {
     });
 }
 
-/// This window's gutter rail by name, searched from `content` (a closed window's tree can survive; the `fold_badges_box` rule).
 fn gutter_column(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Box> {
     let content = window.content()?;
     crate::ui::window::find_widget_by_name(content.upcast_ref(), name)?
@@ -522,7 +491,6 @@ fn gutter_column(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Box
         .ok()
 }
 
-/// The rail for the whole-cut fold badge: `gutter-badges` (§B), else the older `fold-all-holder` for a page without a band.
 pub fn gutter_badges_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     gutter_column(window, "gutter-badges").or_else(|| crate::ui::cut_folds::fold_badges_box(window))
 }
@@ -542,7 +510,6 @@ pub fn row_wave_top(row: usize) -> f64 {
     rows(&crate::ui::cut_view::band_scene_for(), thumb_px()).wave_top(row)
 }
 
-/// The band's two surfaces found again through the window by the names [`build`] gave them, so no remembered copy goes stale.
 pub fn band_of(window: &adw::ApplicationWindow) -> Option<(gtk::DrawingArea, gtk::Overlay)> {
     let content = window.content()?;
     let layers = crate::ui::window::find_widget_by_name(content.upcast_ref(), "track-layers")?
@@ -554,8 +521,6 @@ pub fn band_of(window: &adw::ApplicationWindow) -> Option<(gtk::DrawingArea, gtk
     Some((band, layers))
 }
 
-/// Grow THIS window's band to the scene it is about to paint; the door the page's redraw calls. [`install`] sized it
-/// for the page as it opened and a `DrawingArea` clips to its allocation.
 pub fn fit_band_height_for_window(window: &adw::ApplicationWindow, scene: &Scene) {
     if let Some((band, layers)) = band_of(window) {
         fit_band_height(&layers, &band, scene);
@@ -566,14 +531,13 @@ pub fn band_height_px(scene: &Scene, thumb_px: u32) -> f64 {
     rows(scene, thumb_px).height(scene)
 }
 
-/// Grow the band's surfaces to the scene (a row per camera). Compared against the SIZE REQUEST, not
-/// the measured height, which only catches up after the next layout. The red line is grown too (§1: "across both bands").
+/// Compared against the size request, not the measured height, which only catches up after the next layout.
 pub fn fit_band_height(layers: &gtk::Overlay, band: &gtk::DrawingArea, scene: &Scene) {
     let tall = band_height_for(scene);
     if band.size_request().1 == tall {
         return;
     }
-    // Height only: a width request pins the band to its minimum and undoes the span from `hexpand` in [`build`].
+    // Height only: a width request pins the band to its minimum and undoes the `hexpand` span.
     band.set_size_request(-1, tall);
     layers.set_size_request(-1, tall);
     let held = layers.observe_children();
@@ -602,8 +566,7 @@ impl Rows {
 
 pub const ROW_GRIP_PX: f64 = 3.0;
 
-/// The thumbnail-size grip under band height `y` (§1 badge 2): the bottom edge of a picture row within [`ROW_GRIP_PX`].
-/// Answers how many rows sit at or above that edge, since a drag grows every one of them.
+/// §1 badge 2: a picture row's bottom edge within [`ROW_GRIP_PX`]; answers how many rows sit at or above it.
 pub fn row_grip_at(scene: &Scene, y: f64) -> Option<usize> {
     let rows = rows_for_press(scene);
     let count = rows.camera_rows(scene);
@@ -617,7 +580,6 @@ pub enum Grip {
     Wave,
 }
 
-/// The grip under band height `y`, shared by press and pointer. The bottom edge goes first when both are in reach.
 pub fn grip_at(scene: &Scene, y: f64) -> Option<Grip> {
     if let Some(above) = row_grip_at(scene, y) {
         return Some(Grip::Row(above));
@@ -668,18 +630,14 @@ pub struct Rows {
 }
 
 impl Rows {
-    /// Where one row's wave strip begins: the lower [`row_wave_px`] of its picture row. Painters and press readers all ask this.
     pub fn wave_top(&self, row: usize) -> f64 {
         self.pictures + row as f64 * self.row_h + (self.row_h - row_wave_px())
     }
 }
 
-/// The `rows` arithmetic as the surfaces a press can land on (§A's order: ruler, selection band, effects lane, then a
-/// picture row with its wave strip per camera row), so a press handler need not build a whole `Scene`.
 pub fn bands_for(fx_rows: usize) -> crate::cut_select::SurfaceBands {
     let held = rows_of(fx_rows, thumb_px());
-    // A camera row is a picture band PLUS its wave strip (§27 Tracks), splitting the unchanged row PITCH ([`row_wave_px`]).
-    // A wave-height of 0 would make `Surface::WaveStrip` unreachable and F2.9's footage/sound fork unaimable by hand.
+    // A camera row is a picture band plus its wave strip (§27 Tracks); a 0 wave-height would make it unaimable (F2.9).
     crate::cut_select::SurfaceBands {
         ruler: (0.0, cut_trim::RULER_H),
         selection: (cut_trim::RULER_H, held.effects),
@@ -721,14 +679,12 @@ pub fn plates(scene: &Scene, recording: &timeline::Recording) -> Vec<String> {
     if let Some(shift) = scene.shift.get(&recording.base) {
         out.push(format!("{:+.2} s", shift));
     }
-    // Once, after the shift (first rewrite: a row with a hand shift said its sound twice).
     if let Some(sound) = crate::ui::cut_sound_plate::carried(&recording.base) {
         out.push(format!("sound: {sound}"));
     }
     out
 }
 
-/// Where the red line stands on the band's surface: [`band_x`] (after the gutter, through the folds) less the scroll.
 pub fn playhead_x(scene: &Scene) -> f64 {
     band_x(scene, scene.line) - scene.origin
 }
@@ -739,8 +695,7 @@ pub fn paint_playhead(cr: &cairo::Context, x: f64, height: f64) {
     let _ = cr.fill();
 }
 
-/// The frames the band may show for one recording: Prepare's extracted JPEGs on the grid, oldest first. Cached in the
-/// scene so a draw never touches the disk; a missing folder answers empty (§1's prototype note).
+/// Prepare's extracted frames, oldest first; cached in the scene so a draw never touches the disk.
 pub fn frame_paths(tree: &layout::Tree, base: &str) -> Vec<std::path::PathBuf> {
     let dir = tree.frames_dir(base);
     crate::ui::cut_picture_cache::note_listed_here();
@@ -749,8 +704,7 @@ pub fn frame_paths(tree: &layout::Tree, base: &str) -> Vec<std::path::PathBuf> {
             entries
                 .flatten()
                 .map(|entry| entry.path())
-                // The frame's STAMP is the rule (§B.3, and `frame_near` compares names byte-wise), not one encoder's suffix:
-                // `.jpg` from Prepare, plus `.png` so the snapshot bench and fixtures can plant a decodable file.
+                // The frame's stamp is the rule (§B.3), not the suffix: `.png` too, so the bench can plant one.
                 .filter(|path| {
                     path.file_name()
                         .and_then(|n| n.to_str())
@@ -760,7 +714,7 @@ pub fn frame_paths(tree: &layout::Tree, base: &str) -> Vec<std::path::PathBuf> {
         })
         .unwrap_or_default();
     out.sort();
-    // Two files can claim the same second and the row draws ONE cell per second; the newest file wins.
+    // Two files can claim the same second and the row draws one cell per second; the newest file wins.
     out.dedup_by(|a, b| {
         let same_second = |p: &std::path::Path| {
             p.file_name()
@@ -787,9 +741,9 @@ pub fn frame_paths(tree: &layout::Tree, base: &str) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Which extracted frame is nearest a second: the last at or before it, else the first, so "nearest" means "not from the future".
+/// The last at or before it, else the first: "nearest" means "not from the future".
 pub fn frame_near(paths: &[std::path::PathBuf], at: f64) -> Option<std::path::PathBuf> {
-    // Compared as instants (`clock::read_frame`, both name shapes), not file names: `…48.000.jpg` sorts after `…48.000`.
+    // Compared as instants (`clock::read_frame`), not names: `…48.000.jpg` sorts after `…48.000`.
     let instant = |path: &std::path::PathBuf| {
         path.file_name()
             .and_then(|name| name.to_str())

@@ -1,14 +1,9 @@
-//! F4.5 S3 at the PLAYER: which files and which second the picture's command line is built from.
-//!
-//! The rules module can say "ducked, hushed, rate 2" all day; what counts is that those numbers reach the
-//! subprocess. So these checks read the argv the media layer builds — `--volume`, `-s` and the file list — for
-//! cuts whose speed effect and camera assignment make the right answer differ from the naive one (the cut's own
-//! second into a flat list of every recording).
+//! F4.5 S3 at the player: the picture's argv (`--volume`, `-s`, the file list) for cuts whose speed effects and camera
+//! assignment make the right answer differ from the cut's own second into a flat list.
 
 use naivepost::cut::{Cut, Fx, Seg};
 use naivepost::narrate_preview_media as media;
 
-/// A footage clip off camera `cam`, kept in the cut.
 fn clip(s: f64, e: f64, cam: i32) -> Seg {
     Seg {
         s,
@@ -19,7 +14,6 @@ fn clip(s: f64, e: f64, cam: i32) -> Seg {
     }
 }
 
-/// A speed effect over `t..t+dur` playing at `rate`.
 fn speed(t: f64, dur: f64, rate: f64) -> Fx {
     Fx {
         kind: "speed".into(),
@@ -30,18 +24,14 @@ fn speed(t: f64, dur: f64, rate: f64) -> Fx {
     }
 }
 
-/// S3: a stretched second must ask the player for twice the ground inside the recording.
-///
-/// `gst-play-1.0` has no rate flag (measured on this container's `--help-all`: only `--volume`, `-a`, `-i` and
-/// `-s`), so converting the SECOND is the only way a speed effect reaches the cue at all — otherwise "speed
-/// effects apply at seeks" would be true of the page's clock and false of the picture.
+/// S3: a stretched second asks the player for twice the ground; `gst-play-1.0` has no rate flag, so the second is
+/// converted.
 #[test]
 fn f4_5_s3_the_cue_asks_the_player_for_the_footage_second() {
     let plain = Cut {
         segs: vec![clip(0.0, 20.0, 0)],
         ..Default::default()
     };
-    // No effect: the distance into the clip, unchanged.
     assert_eq!(media::footage_second(&plain, 0.0), 0.0);
     assert_eq!(media::footage_second(&plain, 7.5), 7.5);
 
@@ -60,7 +50,6 @@ fn f4_5_s3_the_cue_asks_the_player_for_the_footage_second() {
     assert_eq!(media::footage_second(&fast, 2.0), 2.0);
     assert_eq!(media::footage_second(&fast, 18.0), 18.0);
 
-    // Half speed: half the footage ground per cut second.
     let slow = Cut {
         segs: vec![clip(10.0, 30.0, 0)],
         fx: vec![speed(10.0, 20.0, 0.5)],
@@ -91,18 +80,7 @@ fn f4_5_s3_the_cue_asks_the_player_for_the_footage_second() {
     assert_eq!(media::footage_second(&gap, 25.0), 25.0);
 }
 
-/// S3/S1: the cue starts at the recording that actually covers the target.
-///
-/// `-s` seeks into the FIRST file named, so with two cameras the covering one has to lead the list or the seek
-/// lands in the wrong recording — 30 s into cam0 when the second belongs to cam1.
-/// S3/S1: the cue starts at the recording that actually covers the target.
-///
-/// `-s` seeks into the FIRST file named, so with two cameras the covering one has to lead the list or the seek
-/// lands in the wrong recording — 5 s into cam0 when the second belongs to cam1.
-/// S3/S1: the cue starts at the recording that actually covers the target.
-///
-/// `-s` seeks into the FIRST file named, so with two cameras the covering one has to lead the list or the seek
-/// lands in the wrong recording — 5 s into cam0 when the second belongs to cam1.
+/// S3/S1: `-s` seeks into the first file named, so the recording covering the target leads the list.
 #[test]
 fn f4_5_s3_the_cue_starts_at_the_recording_that_covers_the_target() {
     let root = std::env::temp_dir().join(format!("np-f45-bedcue-{}", std::process::id()));
@@ -142,13 +120,11 @@ fn f4_5_s3_the_cue_starts_at_the_recording_that_covers_the_target() {
         ..Default::default()
     };
 
-    // Inside cam0's clip: cam0 leads, and the second is the plain distance.
     let first = media::cue_files(&tree, &cut, 5.0);
     assert_eq!(first.first().map(String::as_str), Some(cam0.as_str()));
     assert_eq!(media::footage_second(&cut, 5.0), 5.0);
 
-    // Inside cam1's clip AND inside a 2× stretch: cam1 leads so `-s` means "this second of cam1", and the
-    // converted second is twice the distance into the clip.
+    // Inside cam1's clip and a 2× stretch: cam1 leads, and the second is twice the distance into the clip.
     let second = media::cue_files(&tree, &cut, 25.0);
     assert_eq!(
         second.first().map(String::as_str),

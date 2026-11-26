@@ -1,13 +1,4 @@
-//! §07-narrate#6 — Details confirmed against the code (verification pass).
-//!
-//! One test per bullet of §6 (`spec/07-narrate.md:248-257`), named
-//! `sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_sN…`: the previous narration's
-//! log line and the captions short-circuit, what an unusable reply says and how entries are matched, what
-//! the Inputs row and its tooltip read, the re-roll and sample refusals, the reference build's log, how an
-//! added file is named, what the take band states, and the preview's hold bound.
-//!
-//! Ids cited: `P.machine.narrationContextSeconds`, `P.policy.narrationMinWords`/`MaxWords`,
-//! `P.eng.takeMinSeconds`, `P.eng.narrationMaxExtendSeconds`, `tool:ffmpeg.pcm`.
+//! §07-narrate §6: the details confirmed against the code, one test per bullet.
 
 use crate::common;
 use crate::common::params::Param;
@@ -32,14 +23,12 @@ fn seg(s: f64, e: f64) -> Seg {
     }
 }
 
-/// §10's own spelling of one id, from the catalogue.
+/// An id's value as §10's catalogue spells it.
 fn spelled(rows: &[Param], id: &str) -> Option<String> {
     rows.iter()
         .find(|row| row.id == id)
         .map(|row| row.spelled.clone())
 }
-
-// ---- s1 [F4.1]: previous file kept once a valid narration came back ---------------
 
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_previous_and_silent_and_captions(
@@ -48,17 +37,13 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
         ITEM,
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
-    // §6: the log names where the overwritten narration is kept. Four leading spaces because it hangs
-    // under the step's own line rather than starting one.
+    // Four leading spaces: the line hangs under the step's own line.
     assert_eq!(
         det::previous_kept_log("proj.naivepost/narrate/narration.prev.json"),
         "    the narration it replaced is kept at proj.naivepost/narrate/narration.prev.json"
     );
 
-    // The file copy itself is F4.1's round (narrate_data::keep_previous needs a project tree, which this
-    // headless test does not build). What §6 confirms about the replacement is that the deliberate silence
-    // goes with it: a silent marker alone says "nothing said here", and one real entry on the same bounds
-    // makes it a clip with a line — the marker never outlives the narration it was written against.
+    // The silent marker goes with the narration it was written against: one real entry makes it a clip with a line.
     let record = Narration {
         entries: vec![entry(0.0, 10.0, 0.0, "the replacement's own line")],
         silent: vec![Silent { s: 0.0, e: 10.0 }],
@@ -66,16 +51,12 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s1_prev
     assert!(record.is_silent(0.0, 10.0));
     assert!(record.has_line(0.0, 10.0));
 
-    // §6 [F4.1]: a captions-only voice still opens and closes the speaking job so the bar finishes — it
-    // speaks nothing (rules::voice_is_captions is true) yet the bar is driven by narrate_pass::progress,
-    // which counts clips, not lines. progress(2,2) is the close.
+    // §6 [F4.1]: a captions-only voice speaks nothing, yet progress counts clips, so the bar still closes.
     assert!(rules::voice_is_captions(
         naivepost::narrate_screen::CAPTIONS
     ));
     assert_eq!(naivepost::narrate_run::writing(2, 2), "writing 2/2 clips");
 }
-
-// ---- s2 [F4.2] validation: every clip answered, entries matched forward only -------
 
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_validation_forward_only(
@@ -85,7 +66,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
 
-    // A skipped clip and an entry that matches nothing (§6's two sentences), plus the all-empty refusal.
     let segs = [seg(0.0, 10.0), seg(10.0, 20.0), seg(20.0, 30.0)];
     assert_eq!(
         reply::clip_without_entry(2, &segs),
@@ -100,17 +80,15 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
         "every clip came back with no line at all"
     );
 
-    // Forward-only: the fault says "or is out of order" because a reply that walks back to an earlier clip
-    // matches nothing and is refused rather than quietly re-sorted.
+    // Forward-only: a reply walking back to an earlier clip is refused, not re-sorted.
     assert!(reply::unmatched_entry_fault(0.0, 10.0).contains("out of order"));
 
-    // The refusal the run logs: attempt number plus the fault, so a retry reads as a redo of that reason.
     assert_eq!(
         pass::rejected_log(2, &pass::missing_clip_fault(3, 20.0, 30.0)),
         ">>> narration attempt 2 rejected: clip 3 (20.0-30.0) got no entry"
     );
 
-    // Every line has to survive the word budget (§10's floor and ceiling per second of video).
+    // §10's word floor and ceiling per second of video.
     assert_eq!(pass::word_ceiling(5.0), 8);
     assert_eq!(pass::word_ceiling(120.0), 30);
     let rows = crate::common::params_narrate::rows();
@@ -127,8 +105,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
         8.0
     );
 
-    // Several entries on one clip play in offset order whatever order they arrived in — put back by
-    // Narration::sort on every read and write.
+    // Entries on one clip play in offset order whatever order they arrived in (`Narration::sort`).
     let mut record = Narration {
         entries: vec![
             entry(10.0, 20.0, 1.0, "the later clip"),
@@ -141,15 +118,11 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s2_vali
     let at: Vec<f64> = record.entries.iter().map(|line| line.at).collect();
     assert_eq!(at, vec![1.0, 4.0, 1.0]);
 
-    // §6's "with tools, these are finish's answers": a reply is refused before anything is written, so the
-    // faults above are all a caller can get. A placement the model gave is kept inside the clip, never on its last
-    // second, and none is the clip's head.
+    // A placement stays inside the clip, never on its last second; none means the clip's head.
     assert_eq!(pass::at_offset(2.5, 10.0), 2.5);
     assert_eq!(pass::at_offset(0.0, 10.0), 0.0);
     assert_eq!(pass::at_offset(12.0, 10.0), 9.0);
 }
-
-// ---- s3: the Inputs tooltip names its inputs -------------------------------------
 
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inputs_tooltip() {
@@ -157,7 +130,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         ITEM,
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
-    // The two counts ▶ would fix, as the ⚠ readout's tooltip says them.
     assert_eq!(det::stale_mark(1, 0), "1 clip unwritten");
     assert_eq!(det::stale_mark(0, 1), "1 line off the cut");
 
@@ -176,8 +148,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         "Spoken by Mira at -1.5 semitones (narrate/voice_ref.wav)"
     );
 
-    // The whole tooltip, in §6's order: the cut file, why it is stale and what fixes it, the transcript,
-    // the session context verbatim, the voice. Rows separated by a blank line.
     let tip = det::inputs_tooltip(
         2,
         120.0,
@@ -198,8 +168,6 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         "Session context (Describe), sent with the narration:\na demo of the app"
     );
 
-    // The page's own row (§1): N clip(s) · mm:ss, the counts ▶ would fix after a ⚠, and a missing timeline named on
-    // the line rather than in the tooltip.
     assert_eq!(
         screen::inputs_readout(4, 95.0, 3, 2, true, true),
         "4 clip(s) \u{b7} 01:35 \u{b7} \u{26a0} 3 clip(s) unwritten, 2 line(s) off the cut"
@@ -212,16 +180,11 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s3_inpu
         screen::inputs_readout(0, 0.0, 0, 0, true, false),
         det::NO_CUT_LINE
     );
-    // Outputs names the three things this page owns.
     assert_eq!(
         screen::outputs_readout(),
         "narrate/ \u{2014} narration.json, the voice reference and the synthesis cache"
     );
 }
-
-// ---- s4: re-roll and sample refusals ---------------------------------------------
-
-// ---- s5: the reference build's log ------------------------------------------------
 
 #[test]
 fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_reference_build_log() {
@@ -229,9 +192,7 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_refe
         ITEM,
         "sec_07_narrate_6_details_confirmed_against_the_code_verification_pass"
     );
-    // §6 writes the line as "X s, N words | N hand-picked take(s) from <base>": the bar separates the two
-    // kinds of reference, because they fail differently — an automatic one that sounds wrong is a ranking
-    // to overrule by hand, a hand-picked one is seconds to re-pick. So exactly one half appears.
+    // The bar separates the two kinds of reference (they fail differently), so exactly one half appears.
     assert_eq!(
         det::reference_build_log(13.4, 41, 0, "rec-2025-08-14"),
         ">>> voice reference built: 13.4 s, 41 words from rec-2025-08-14"
@@ -241,18 +202,12 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_refe
         ">>> voice reference built: 13.4 s, 3 hand-picked take(s) from rec-2025-08-14"
     );
 
-    // A pasted recording that is not mono PCM yet is converted by ffmpeg (tool:ffmpeg.pcm); this page only
-    // says why.
     assert_eq!(
         det::reference_convert_log("guest.wav"),
         "guest.wav is not mono PCM \u{2014} converting it with ffmpeg"
     );
 
-    // The automatic ranking behind the line — the speaker with the most turn time, solo turns (nobody else
-    // within P.eng.refPadSeconds), narrowed to their words and ranked by words said with length as
-    // tie-break, takes under P.eng.refMinWordsPerSecond dropped unless that leaves none — is F4.6's decision
-    // and deliberately not re-implemented or restated here. Its five numbers are catalogued once each, in
-    // §07's section, built from the `voice_ref` constants `plan_reference` reads (§07-narrate#4-parameters-used).
+    // The ranking itself is F4.6's; here only its five numbers, catalogued once each in §07's section.
     let rows = crate::common::params_narrate::rows();
     assert_eq!(
         spelled(&rows, "P.machine.refWantSeconds").as_deref(),
@@ -264,9 +219,3 @@ fn sec_07_narrate_6_details_confirmed_against_the_code_verification_pass_s5_refe
         Some("1.5")
     );
 }
-
-// ---- s6: "Add file…" never overwrites --------------------------------------------
-
-// ---- s7: the take band's messages -------------------------------------------------
-
-// ---- s8: the preview's bounds -----------------------------------------------------

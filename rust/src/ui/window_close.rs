@@ -1,15 +1,10 @@
-//! §03-shell.md §1 S9: the narration write a close owes.
-//!
-//! `narrate_text::flush_owed` reads the Narrate page's process-global state, which belongs to whichever page
-//! was refreshed last. A window closed while its own tab was showing never ran the switch that carries the two
-//! copies together (`carry_into_held_record`), so both are written, newest last: typing lands in the page's
-//! state and a tab leave writes the held record.
+//! §03-shell §1 S9: the narration write a close owes. A window closed on its own tab never carried the
+//! page's copy into the held record, so both are written, newest last.
 
 use crate::layout;
 use crate::narration;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
-/// Write the owed narration for `window`, then settle the flag so nothing writes it twice.
 pub(crate) fn flush_held_narration() {
     let owed = WINDOW_PAGE.with(
         |WindowPage {
@@ -36,7 +31,7 @@ pub(crate) fn flush_held_narration() {
     let Some(tree) = layout::Tree::new(&dir).ok() else {
         return;
     };
-    // `silent` is the file's to keep, never invented here: a flush of text must not erase the clips a delete remembered as silent.
+    // `silent` is the file's to keep: a text flush must not erase the clips a delete remembered as silent.
     let silent = narration::load(&tree)
         .map(|existing| existing.silent)
         .unwrap_or_default();
@@ -64,7 +59,6 @@ pub(crate) fn flush_held_narration() {
             },
             &tree,
         ) {
-            // The window is closing, so the terminal hears it as well as the log.
             let line = format!("!!! could not save the narration -- {why}");
             eprintln!("naivepost: {line}");
             crate::ui::window_logs::say_failure(&line);
@@ -78,6 +72,5 @@ pub(crate) fn flush_held_narration() {
     ) {
         shell.borrow_mut().narration_pending.flush();
     }
-    // The live project reaches disk here too (§2 S6).
     let _ = crate::ui::window_line_step::flush_session_on_close();
 }

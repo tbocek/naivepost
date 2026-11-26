@@ -1,9 +1,5 @@
-// F2.14 §S2b — the model cut on a project that has no cut yet.
-//
-// The press asks on a worker, and the page's recordings are a thread-local of the window's thread: read on the worker
-// they were empty, the fallback (the recordings the cut implies) was empty too with no cut, so the press found no
-// footage and refused "run Describe first" on a project that had been described (09-admin, 2026-11-07). The press
-// now takes the recordings at the click and hands them to its worker.
+// F2.14 §S2b: the model cut on a project with no cut yet: the press takes the page's recordings (a thread-local of the
+// window's thread) at the click and hands them to its worker.
 
 use adw::prelude::*;
 

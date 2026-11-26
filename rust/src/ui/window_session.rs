@@ -7,8 +7,7 @@ use crate::narration::{self, Narration};
 use crate::shell::{Page, Shell};
 use crate::startup;
 
-/// Does this holder already own a child with exactly this widget name? Scoped to the holder on purpose —
-/// see [`wire_fold_all`] for what a tree-wide search costs.
+/// Scoped to the holder on purpose: see [`wire_fold_all`] for what a tree-wide search costs.
 pub(crate) fn holder_children_named(holder: &gtk::Box, name: &str) -> bool {
     holder
         .observe_children()
@@ -18,8 +17,7 @@ pub(crate) fn holder_children_named(holder: &gtk::Box, name: &str) -> bool {
         .any(|child| child.widget_name() == name)
 }
 
-/// The shell as the window starts: on the page named, or on Prepare for `""` and for a name that is
-/// not one of the four (a page nobody asked for is not a reason to fail to open).
+/// On Prepare for `""` and for a name that is not one of the four pages.
 pub(crate) fn start_shell(page: &str) -> Shell {
     match Page::all()
         .into_iter()
@@ -34,7 +32,6 @@ pub(crate) fn start_shell(page: &str) -> Shell {
     }
 }
 
-/// The folder this window is working on, with its cut and narration read from it.
 pub(crate) fn session_reads() -> (Option<layout::Tree>, Cut, Narration) {
     let dir = startup::open_dir();
     let tree = if dir.join(crate::project::PROJECT_FILE).is_file() {

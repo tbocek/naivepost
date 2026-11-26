@@ -1,7 +1,5 @@
-//! §03-shell F0.12 "Where it runs (new)": "Add source files…" hands the copy to a worker. The press returns at
-//! once with the copy standing as the run (so ▶ waits for it and ⏹ can end it), the bar counts the bytes as
-//! they land, and each file's row appears when that file is on disk. The first rewrite copied every byte inside
-//! the chooser's callback, the window frozen for as long as the card took.
+//! §03-shell F0.12 "Where it runs": "Add source files…" returns at once with the copy standing as the run, the bar
+//! counting bytes as they land and each file's row appearing when that file is on disk.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,7 +39,6 @@ fn f0_12_where_it_runs_the_copy_returns_with_the_run_open() {
             Some(naivepost::run::Step::Prepare),
             "the copy stands as the run while its bytes go down"
         );
-        // And the bar shows it: ⏹ is live for the copy (2026-11-21: never repainted, ⏹ stayed grey).
         assert!(
             ui::stop_button(&window).expect("⏹").is_sensitive(),
             "⏹ can stop the copy"

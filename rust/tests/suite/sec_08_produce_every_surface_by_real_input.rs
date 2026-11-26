@@ -1,7 +1,5 @@
-//! §08-produce through the pointer: the images row's slot buttons, the thumbnail's drag-a-box and ✎, the heading
-//! buttons and the run bar's ▶ / ⏹ pressed with REAL input (`common::real_input`: xdotool on the test's X display,
-//! GTK's own event route), each effect asserted on the page's state. A press that calls a server is pointed at a
-//! port nothing listens on, so it ends on its own failure sentence without leaving the machine.
+//! §08-produce through the pointer: every Produce surface pressed with real input (`common::real_input`), each
+//! effect asserted on the page; server calls go to a port nothing listens on.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -81,7 +79,6 @@ fn project(root: &Path) -> (PathBuf, Vec<PathBuf>) {
     (dir, pictures)
 }
 
-/// Settings that name a model on [`NOBODY`] for every server.
 fn point_settings_nowhere() {
     let paths = naivepost::settings::from_environment().expect("settings folder");
     let mut conf = naivepost::settings::Conf::default();
@@ -114,7 +111,6 @@ fn other_window(window: &adw::ApplicationWindow) -> Option<gtk4::Window> {
         })
 }
 
-/// A real Escape on the dialog a press raised, which answers Cancel and closes it.
 fn escape_from(window: &adw::ApplicationWindow, what: &str) {
     drain(Duration::from_millis(50), Duration::from_millis(400));
     let dialog = other_window(window).unwrap_or_else(|| panic!("{what} is on screen"));
@@ -172,7 +168,6 @@ fn sec_08_produce_every_surface_answers_real_input() {
         );
         escape_from(&window, "the image chooser");
         assert!(frames().is_empty(), "a closed chooser added nothing");
-        // The chooser's answer door, as a pick lands: two slots, base first.
         for picture in &pictures {
             ui::produce_choosers::answer_image(&window, None, picture);
         }
@@ -259,7 +254,7 @@ fn sec_08_produce_every_surface_answers_real_input() {
             escape_from(&window, which);
         }
 
-        // ↻ over the thumbnail and ↻ beside Title walk on a worker and land their own sentence; nobody answers here.
+        // ↻ over the thumbnail and ↻ beside Title land their own sentence; nobody answers here.
         for name in ["thumbnail-redraw", "title-suggest"] {
             let before = status(&window);
             let pressed = button(&window, name);
@@ -273,10 +268,8 @@ fn sec_08_produce_every_surface_answers_real_input() {
             );
         }
 
-        // F5.1 and §03-shell §2: ▶ opens the run, ⏹ stops it between two of the encoder's steps. Pressed before
-        // ↻ Transcode, whose finished video would put S2's Overwrite question in front of the run.
-        // The encoder's first step holds until the click has landed: a real click takes over a second, so a step of
-        // a fixed length could end the walk's last checkpoint first, and the run would rightly finish.
+        // F5.1, §03-shell §2: ▶ opens the run, ⏹ stops it between encoder steps; before ↻ Transcode (S2's Overwrite).
+        // The first step holds until the click lands: a real click takes over a second.
         static STOP_PRESSED: AtomicBool = AtomicBool::new(false);
         naivepost::produce_translate::set_spawn_for_test(spawn_when(&STOP_PRESSED));
         let play = ui::play_button(&window).expect("the run bar's \u{25b6}");
@@ -320,8 +313,7 @@ fn sec_08_produce_every_surface_answers_real_input() {
     assert!(RAN.load(Ordering::SeqCst), "the round never ran");
 }
 
-/// The scripted encoder: each command's output appears on disk after `wait`.
-/// [`spawn_after`] that answers once `go` is set, or after 30 s so a click that never lands fails rather than hangs.
+/// The scripted encoder, answering once `go` is set, or after 30 s so a click that never lands fails, not hangs.
 fn spawn_when(go: &'static AtomicBool) -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(move |command: &naivepost::produce_exec::Command| {
         let until = std::time::Instant::now() + Duration::from_secs(30);
@@ -332,6 +324,7 @@ fn spawn_when(go: &'static AtomicBool) -> naivepost::produce_translate::SpawnSlo
     })
 }
 
+/// The scripted encoder: each command's output appears on disk after `wait`.
 fn spawn_after(wait: Duration) -> naivepost::produce_translate::SpawnSlot {
     std::sync::Arc::new(move |command: &naivepost::produce_exec::Command| {
         std::thread::sleep(wait);

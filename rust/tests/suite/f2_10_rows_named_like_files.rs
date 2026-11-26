@@ -1,8 +1,4 @@
-//! F2.10: the preview shows the camera of the scene under the line also when the session's files are NAMED
-//! like rows. The cut names its rows `cam<N>` from 0; two files called `cam1.mkv` and `cam2.mkv` are rows 1
-//! and 2. The page kept a recording when its name was one of the cut's row names, so `cam1` (it reads like the
-//! second row) stayed, `cam2` was dropped, and every scene shown from the second row was looked up in a list
-//! without that camera: the preview showed the first camera there (10-interview, 2026-11-12).
+//! F2.10: the preview shows the scene's camera also when the session's files are named like rows (`cam1.mkv`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -70,7 +66,6 @@ fn f2_10_files_named_cam1_and_cam2_are_shown_by_their_rows() {
             "both files are on the page, one row each"
         );
 
-        // The first scene from the upper row, the second from the lower.
         let scene = |s: f64, e: f64, cam: i32| Seg {
             s,
             e,

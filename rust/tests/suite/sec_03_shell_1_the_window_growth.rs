@@ -1,15 +1,5 @@
-//! §03-shell.md §1, the half of the window sentence that points UPWARD: "Above the minimum the layout grows
-//! with the window and no part has a fixed pixel size: the video preview scales to the room it is given
-//! (keeping its aspect), text boxes, lists and the log take the extra height and get their own scrollbar when
-//! their content is longer, the timeline's lanes share the height that is left, and splits keep their
-//! proportions."
-//!
-//! `tests/suite/window_shrinks.rs` measures the floor; nothing measured the growing direction, which is how
-//! the Cut page could pin its preview to a 240×135 plate and pass every round. So this file allocates the
-//! SAME window twice — once at §1's minimum, once well above it — and reads where the picture, the lane under
-//! it and the tape actually landed each time. Every number comes from a drawn box (`compute_bounds`,
-//! `width()`/`height()` once GTK's frames show the layout at rest), never from a `measure` ask, and nothing
-//! waits on a guessed amount of time.
+//! §03-shell §1, above the minimum: the layout grows with the window and no part has a fixed pixel size. The same
+//! window is allocated at the minimum and well above it, and every number is read off a drawn box.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -23,13 +13,11 @@ use common::{fixture_dir, hold_last_window, release_last_window, wait_until};
 
 static RAN_GROWTH: AtomicBool = AtomicBool::new(false);
 
-/// The bigger box the same window is allocated: comfortably past §1's minimum on BOTH axes, so a part that
-/// only reacts to width (or only to height) cannot hide behind the other axis staying put.
+/// Past §1's minimum on both axes, so a part that reacts to one axis only cannot hide behind the other.
 const BIG_W: i32 = 1900;
 const BIG_H: i32 = 1500;
 
-/// A Cut-page window whose session HAS footage, since an empty Cut page draws none of the parts this
-/// measures. Built at §1's minimum, laid out, and handed back with its divider for the position checks.
+/// A Cut-page window whose session has footage, built at §1's minimum and laid out.
 fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let root = std::env::temp_dir().join(format!("naivepost-sec03grow-{}", std::process::id()));
@@ -52,12 +40,9 @@ fn cut_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Grow the window to `w`×`h` and wait until it is that big, so what the checks below read are the boxes GTK
-/// gave a window of that size, rather than a size forced on it for one frame.
+/// Grow the window to `w`×`h` and wait until it is that big.
 fn lay_out(window: &adw::ApplicationWindow, w: i32, h: i32) {
     window.present();
-    // The window grows for real: a size request moves the X window, and the shell lays itself out at the
-    // new size with nothing asked of it by the test.
     window.set_size_request(w, h);
     common::wait_for_stable_layout(window);
     let surface = window.surface().expect("a presented window has a surface");
@@ -68,7 +53,6 @@ fn lay_out(window: &adw::ApplicationWindow, w: i32, h: i32) {
     );
 }
 
-/// The shell's page/bottom-bar divider.
 fn divider(window: &adw::ApplicationWindow) -> gtk::Paned {
     ui::find_source_widget(window, "main-divider")
         .expect("§1: page and bottom bar are two halves of a divider")
@@ -76,17 +60,14 @@ fn divider(window: &adw::ApplicationWindow) -> gtk::Paned {
         .expect("the divider is a gtk::Paned")
 }
 
-/// Where a named widget was drawn, panicking with the name in the message: a missing box is itself a failure
-/// of "on screen at once", not something to skip.
+/// Where a named widget was drawn; a missing box is itself a failure.
 fn drawn(window: &adw::ApplicationWindow, named: &str) -> (f64, f64, f64, f64) {
     ui::window_shot::bounds_in_window_for_test(window.upcast_ref(), named)
         .unwrap_or_else(|| panic!("{named} has no drawn box"))
 }
 
-/// §1: "the video preview scales to the room it is given (keeping its aspect)" and "the timeline's lanes
-/// share the height that is left". Measured by giving one live Cut window two allocations and comparing where
-/// its picture landed in each: at the minimum it already stands at §A's floor, and past the minimum it must be
-/// taller again — a panel pinned to a pixel size would report the same height twice.
+/// §1: "the video preview scales to the room it is given" and "the timeline's lanes share the height that is
+/// left": a panel pinned to a pixel size would report the same height at both allocations.
 fn check_the_preview_grows_with_the_room(app: &adw::Application) {
     let window = cut_window(app);
     let (_, _, _, small_h) = drawn(&window, "preview-panel");
@@ -109,11 +90,7 @@ fn check_the_preview_grows_with_the_room(app: &adw::Application) {
         big_w > shell::WINDOW_MIN_W as f64 / 2.0,
         "and it keeps its share of the width too: {big_w} px"
     );
-    // The picture and the tape under the pane both still have pixels: the leftover height is shared, not spent on
-    // the picture alone (the strip of effect bars under the picture is gone, 2026-11-20). The window's own box is read off the widget rather than the
-    // allocation asked for: under xvfb the headless WM reports a few px more than §1's number (the same
-    // reason the band check below measures `window.height()`), and a control near the bottom edge would
-    // otherwise fail a comparison against a size the window was never given.
+    // The window's own box, not the allocation asked for: under xvfb the headless WM reports a few px more.
     let (win_w, win_h) = (window.width() as f64, window.height() as f64);
     for name in ["preview-panel", "track-layers", "cut-bottom"] {
         let (x, y, w, h) = drawn(&window, name);
@@ -123,8 +100,7 @@ fn check_the_preview_grows_with_the_room(app: &adw::Application) {
              {win_w:.0}x{win_h:.0} px window",
         );
     }
-    // Splits keep their proportions: the shell's own divider hands the extra height to the PAGE half, so
-    // its position grows with the window rather than sitting where the minimum left it.
+    // Splits keep their proportions: the divider hands the extra height to the page half.
     let handle_big = divider(&window).position();
     println!("GROWTH divider position {handle_small} -> {handle_big} for {BIG_H} px of window");
     assert!(
@@ -135,16 +111,13 @@ fn check_the_preview_grows_with_the_room(app: &adw::Application) {
     window.close();
 }
 
-/// §1's margin under the bottom bar: the band ends this far above the window's bottom edge.
 const MARGIN: f64 = naivepost::ui::margins::BAR_EDGE_PX as f64;
 
-/// §1's collapsed band keeps its own height however tall the window gets, and it still ends §1's 12 px margin
-/// above the window's bottom edge: the log's scroller is where a long log goes, so nothing empty opens under the run bar.
+/// The collapsed band keeps its height however tall the window gets, and still ends §1's margin above the edge.
 fn check_the_bottom_band_keeps_its_own_height(app: &adw::Application) {
     let window = cut_window(app);
     let (_, _, _, small_band) = drawn(&window, "bottom-bar");
     lay_out(&window, BIG_W, BIG_H);
-    // The divider settles on the new height through the same allocations: wait for the band to get there.
     wait_until(
         "the collapsed band reached the window's bottom margin",
         || {
@@ -155,15 +128,12 @@ fn check_the_bottom_band_keeps_its_own_height(app: &adw::Application) {
     let (ex, ey, _, eh) = drawn(&window, "log-expander");
     let (_, _, _, band_h) = drawn(&window, "bottom-bar");
     println!("BAND at {BIG_W}x{BIG_H}: expander y {ey} h {eh} x {ex}; bottom-bar {band_h} (was {small_band})");
-    // The window's own bottom edge, which under xvfb sits a little below the box it was allocated (the
-    // headless WM adds decoration height), so "no empty space" is measured against the real edge.
+    // Under xvfb the window's real bottom edge sits a little below its allocated box.
     let win_h = window.height() as f64;
     assert!(
         (ey + eh + MARGIN - win_h).abs() <= 2.0,
         "\u{a7}1: with the log collapsed there is no empty space under the band but its 12 px margin: it ends at {:.0}+{:.0} in a {win_h:.0} px window", ey + eh, eh
     );
-    // The band did not grow with the window: what it gained over the minimum is GTK's own spacing around the
-    // two rows \u00a71 counts, printed above rather than hidden.
     assert!(
         band_h - small_band <= 60.0,
         "\u{a7}1: the collapsed band keeps its own height instead of eating the page's extra room: {small_band} -> {band_h}"
@@ -171,8 +141,7 @@ fn check_the_bottom_band_keeps_its_own_height(app: &adw::Application) {
     window.close();
 }
 
-/// §1's one rule on every page: 12 px from the window's edges and from the divider under the page, one line for a
-/// divider, one height for a button. And nothing empty under Cut's tape: the bottom half is its three rows.
+/// §1's one rule on every page: 12 px from the edges and dividers, one line for a divider, one button height.
 fn check_every_page_keeps_the_same_margins(app: &adw::Application) {
     let (mut seed, session) = {
         release_last_window();
@@ -265,7 +234,6 @@ fn check_every_page_keeps_the_same_margins(app: &adw::Application) {
                 "{page}: {name} stands on the one video plate"
             );
         }
-        // An open log gives way; the run bar and the log header stay inside the window, on every page.
         let log: gtk::Expander = ui::find_source_widget(&window, "log-expander")
             .expect("the log expander")
             .downcast()
@@ -282,7 +250,6 @@ fn check_every_page_keeps_the_same_margins(app: &adw::Application) {
         log.set_expanded(false);
         common::wait_for_stable_layout(&window);
         if page == "Cut" {
-            // 12 px between the line and the toolbar under it, as on each side of every divider.
             let cut_split: gtk::Paned = ui::find_source_widget(&window, "cut-page-split")
                 .expect("the top/bottom divider")
                 .downcast()
@@ -319,9 +286,7 @@ fn check_every_page_keeps_the_same_margins(app: &adw::Application) {
     }
 }
 
-/// The grip above the sound strip through the page: the pointer offers it at the line and not beside it, a
-/// drag's height lands on the band, the row's sound switch follows, and the status line says the height and the
-/// end of its travel.
+/// The grip above the sound strip: offered at the line only, a drag sizes the band, and the status says the height.
 fn check_the_sound_strip_grip_sizes_the_strip(app: &adw::Application) {
     use naivepost::ui::{cut_tracks, cut_view, window};
     release_last_window();
@@ -380,11 +345,8 @@ fn check_the_sound_strip_grip_sizes_the_strip(app: &adw::Application) {
     window.close();
 }
 
-/// §1 "the toolbar, the tracks, the scrollbar": the Cut page's bottom half stays inside the page, whichever way
-/// the page's height is taken from it. Dragging the page's divider down, or making the open log taller, takes
-/// it from the picture. The first rewrite let the handle go past the half's minimum, so the half kept its height
-/// and slid out of the page: the tape's lower rows and the scrollbar were cut off (08-dex, 2026-10-30). Read off
-/// drawn boxes, so it holds on any headless display.
+/// §1 "the toolbar, the tracks, the scrollbar": the Cut page's bottom half stays inside the page however its height
+/// is taken (divider dragged down, log opened taller); the picture gives way.
 fn check_the_cut_bottom_half_keeps_its_floor(app: &adw::Application) {
     release_last_window();
     let root = std::env::temp_dir().join(format!("naivepost-sec03cut-{}", std::process::id()));
@@ -452,12 +414,8 @@ fn sec_03_shell_1_the_window_s1h_above_the_minimum_the_preview_grows_with_the_ro
     );
 }
 
-/// §1: "text boxes, lists and the log take the extra height" and "splits keep their proportions". With the log
-/// OPEN, a window that grows keeps the band's share of the height, so the log grows with it; a handle dragged up
-/// gives the log that room too; and either way the log's text box reaches the band's bottom margin, with no
-/// empty space under it. The first rewrite snapped the open band back to 220 px of log at every resize and left
-/// a dragged band blank under the log. Read off drawn boxes and the window's own height only, so it holds on any
-/// headless display (the surface's size includes client-side shadows on some).
+/// §1: with the log open, a growing window or a handle dragged up gives the log the room, and its text box
+/// reaches the band's bottom margin with no empty space under it.
 fn check_the_open_log_takes_the_extra_height(app: &adw::Application) {
     release_last_window();
     let root = std::env::temp_dir().join(format!("naivepost-sec03log-{}", std::process::id()));

@@ -1,5 +1,4 @@
-//! F0.15's button: ↺ beside ▶ and ⏹. [`crate::reset`] decides what goes; this asks first, removes on a worker
-//! (a project's frames are tens of thousands of files) and refreshes every page the way ⟳ does.
+//! F0.15's ↺: asks first, removes on a worker (a project's frames are tens of thousands of files), then refreshes.
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -13,15 +12,12 @@ thread_local! {
     static IN_FLIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// What ▶ says while a reset's removal runs.
 pub const REMOVING: &str = "a reset is removing files \u{2014} \u{25b6} waits until it is done";
 
-/// Is a reset's removal running on its worker?
 pub fn removing() -> bool {
     IN_FLIGHT.with(std::cell::Cell::get)
 }
 
-/// The question open now, if any.
 pub fn open_question() -> Option<adw::MessageDialog> {
     WINDOW_PAGE.with(
         |WindowPage {
@@ -31,7 +27,6 @@ pub fn open_question() -> Option<adw::MessageDialog> {
     )
 }
 
-/// ↺, its tooltip and its press.
 pub(crate) fn button(window: &adw::ApplicationWindow) -> gtk::Button {
     let reset_ = gtk::Button::from_icon_name("edit-clear-all-symbolic");
     reset_.set_widget_name("reset-button");
@@ -97,7 +92,6 @@ fn ask(window: &adw::ApplicationWindow) {
     dialog.present();
 }
 
-/// S3-S4: the removal on a worker, then every page re-read from what is left, through ⟳'s own door.
 fn remove(
     window: &adw::ApplicationWindow,
     tree: Tree,

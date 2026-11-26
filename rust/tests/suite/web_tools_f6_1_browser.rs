@@ -1,16 +1,5 @@
-//! F6.1 §2's web tools over a REAL browser: the Firefox this machine has (firefox-esr in the build container),
-//! driven over WebDriver BiDi exactly as the program drives it, reading pages from a local HTTP server.
-//!
-//! The first version of this file pointed the settings at a shell script that printed a page to stdout,
-//! imitating `firefox --dump-dom`. Firefox has no such flag, so every check passed while the program's own
-//! searches and reads all timed out. A real browser is the only thing that can answer for one. Nothing here
-//! touches the network: DuckDuckGo's result markup is served from 127.0.0.1, and the search door is asked for
-//! that page ([`web_browser::search_with`]), the same door `query_for` uses with the engine's address.
-//!
-//! # Why one scenario at a time
-//!
-//! The settings file, `cwd` and the XDG folders are process-wide, so two checks may not be inside their
-//! scenarios at the same moment ([`fixture`]'s guard, the same shape `tests/suite/wire.rs` needs).
+//! F6.1 §2's web tools over a real Firefox driven over WebDriver BiDi, reading pages from a local HTTP server.
+//! One scenario at a time: the settings file, `cwd` and the XDG folders are process-wide.
 
 use std::path::{Path, PathBuf};
 
@@ -21,8 +10,7 @@ use naivepost::web_tools::{self, Hit};
 
 use crate::common;
 
-/// A page wide enough to clear `web_tools::MIN_PAGE_CHARS`, so an emptiness refusal can only come from the stub
-/// printing nothing at all and not from the floor being high.
+/// Clears `web_tools::MIN_PAGE_CHARS`, so an emptiness refusal can only come from no text at all.
 fn long_page(body: &str) -> String {
     format!(
         "<html><body><p>{body}</p><p>{}</p></body></html>",
@@ -30,12 +18,10 @@ fn long_page(body: &str) -> String {
     )
 }
 
-/// The Firefox the checks drive.
 fn firefox() -> PathBuf {
     common::firefox()
 }
 
-/// A local server holding `pages`: its base address.
 fn serve(pages: Vec<(&'static str, String)>) -> String {
     let site = common::Site::start();
     for (path, body) in pages {
@@ -45,7 +31,6 @@ fn serve(pages: Vec<(&'static str, String)>) -> String {
     site.url("")
 }
 
-/// Point the settings at `browser`, the way the Settings box does.
 fn point_at(browser: &Path) {
     let paths = settings::from_environment().expect("settings folder");
     let mut conf = settings::read(&paths).unwrap_or_default();
@@ -53,12 +38,10 @@ fn point_at(browser: &Path) {
     settings::save(&paths, &conf).expect("settings written");
 }
 
-/// A scenario: the temp root plus the guard that keeps this the only test inside the process-wide env. Derefs to
-/// the root so a caller joins paths onto it and never has to know about the guard.
+/// Derefs to the root, so a caller joins paths onto it without knowing about the guard.
 struct Scenario {
     root: PathBuf,
-    /// Dropped last, which is why the folder goes in `Drop`: the removal must happen while no other test can be
-    /// writing its own settings into the same place.
+    /// Dropped last: the folder is removed while no other test can be writing its settings there.
     _scenario: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -75,8 +58,7 @@ impl Drop for Scenario {
     }
 }
 
-/// The scenario root: settings + data under one temp folder, cwd pinned there, exclusive until the returned
-/// scenario is dropped — see the module's "why one scenario at a time".
+/// Settings and data under one temp folder, cwd pinned there, exclusive until dropped.
 fn fixture(tag: &str) -> Scenario {
     let scenario = common::scenario_lock()
         .lock()
@@ -97,9 +79,7 @@ fn fixture(tag: &str) -> Scenario {
     }
 }
 
-/// A DuckDuckGo-shaped result page, in the markup the engine serves today: `<article data-testid="result">`
-/// blocks, each with its `result-title-a` anchor and a `data-result="snippet"` line. The older `result__a`
-/// shape has its own check below.
+/// The engine's current markup: `<article data-testid="result">` blocks with `result-title-a` and a snippet line.
 fn ddg_page(urls: &[&str]) -> String {
     let articles = urls
         .iter()
@@ -116,7 +96,7 @@ fn ddg_page(urls: &[&str]) -> String {
     format!("<html><head><title>search</title></head><body>{articles}</body></html>")
 }
 
-/// The search door on the local server: what `query_for` does with the engine's address, with this page's.
+/// What `query_for` does with the engine's address, with this page's.
 fn local_search(base: String) -> impl Fn(&str) -> Result<Vec<Hit>, String> {
     move |query: &str| {
         web_browser::search_with(
@@ -128,10 +108,7 @@ fn local_search(base: String) -> impl Fn(&str) -> Result<Vec<Hit>, String> {
     }
 }
 
-// ---- S5/the browser leg -------------------------------------------------------------------
-
-/// A search through a real browser: the ladder asks its three queries, each page is read for its result
-/// anchors, and what comes back is the numbered hit list plus §2's log line naming the rung that answered.
+/// The ladder asks its three queries; §2's log line names the rung that answered.
 #[test]
 fn f6_1_web_s5_a_real_search_answers_with_numbered_hits_and_logs_its_ladder() {
     let _root = fixture("search");
@@ -182,13 +159,11 @@ fn f6_1_web_s5_a_real_search_answers_with_numbered_hits_and_logs_its_ladder() {
     );
 }
 
-/// A results page that showed nothing on its first look and is too busy to answer a later one found nothing: the
-/// model is told "no results", not that the page "did not finish" (on a loaded machine the last look of a
-/// no-results ladder ran past its 15 s and the whole search came back as a broken tool).
+/// A page that showed nothing and then stops answering found nothing: the model is told "no results", not
+/// that the page "did not finish".
 #[test]
 fn f6_1_web_s5_a_page_that_showed_nothing_then_stops_answering_found_nothing() {
     let _root = fixture("busy");
-    // The first look answers at once and finds no result; every later look holds the page past the deadline.
     let base = serve(vec![(
         "/search",
         "<html><body><p>Nothing here.</p><script>\
@@ -207,7 +182,7 @@ fn f6_1_web_s5_a_page_that_showed_nothing_then_stops_answering_found_nothing() {
     assert!(hits.is_empty(), "{hits:?}");
 }
 
-/// Eight is the cap (`P.eng.searchHits`): a page with more results still answers eight.
+/// `P.eng.searchHits`.
 #[test]
 fn f6_1_web_s5_hits_are_capped_at_eight() {
     let _root = fixture("cap");
@@ -223,8 +198,7 @@ fn f6_1_web_s5_hits_are_capped_at_eight() {
     );
 }
 
-/// The old DuckDuckGo markup (`result__a`/`result__snippet`, no `<article>`) is still read: engines change this
-/// without asking.
+/// `result__a`/`result__snippet`, no `<article>`: engines change this without asking.
 #[test]
 fn f6_1_web_s5_the_older_result_markup_is_still_read() {
     let _root = fixture("older");
@@ -247,7 +221,6 @@ fn f6_1_web_s5_the_older_result_markup_is_still_read() {
     );
 }
 
-/// A read through a real browser: page text, not markup, with the count §2 logs.
 #[test]
 fn f6_1_web_s5_a_real_read_returns_page_text_and_logs_the_count() {
     let _root = fixture("read");
@@ -277,8 +250,7 @@ fn f6_1_web_s5_a_real_read_returns_page_text_and_logs_the_count() {
     assert!(said.ends_with(" characters)"), "{said}");
 }
 
-/// §3's row: at most 6000 bytes, cut back to a character boundary, marked. Driven through the real leg so the
-/// whole path (browser → text → clip) is the one the program uses.
+/// §3's row: at most 6000 bytes, cut back to a character boundary, marked.
 #[test]
 fn f6_1_web_s5_a_long_page_is_clipped_on_a_character_boundary() {
     let _root = fixture("clip");
@@ -307,7 +279,6 @@ fn f6_1_web_s5_a_long_page_is_clipped_on_a_character_boundary() {
     );
 }
 
-/// A bot wall is named, not handed over — through the real leg, so a captcha page cannot reach the model.
 #[test]
 fn f6_1_web_s5_a_bot_wall_is_named_not_handed_over() {
     let _root = fixture("wall");
@@ -329,7 +300,6 @@ fn f6_1_web_s5_a_bot_wall_is_named_not_handed_over() {
     );
 }
 
-/// A page with nothing in it: the page had no text, which is a refusal rather than an empty answer.
 #[test]
 fn f6_1_web_s5_a_page_with_no_text_refuses() {
     let _root = fixture("empty");
@@ -341,8 +311,7 @@ fn f6_1_web_s5_a_page_with_no_text_refuses() {
     assert_eq!(answer, "web_read failed: the page had no text", "{answer}");
 }
 
-/// §2's 45 s is ONE budget including browser boot, and a page that never arrives must end the call at the
-/// deadline with a reason, the browser killed rather than waited on.
+/// §2's 45 s is one budget including browser boot; the browser is killed rather than waited on.
 #[test]
 fn f6_1_web_s5_a_browser_that_outlives_its_budget_is_killed_and_says_so() {
     let _root = fixture("timeout");
@@ -363,8 +332,7 @@ fn f6_1_web_s5_a_browser_that_outlives_its_budget_is_killed_and_says_so() {
     );
 }
 
-/// The browser is found the way §2 says: the settings value first, then PATH, then the usual install paths —
-/// and a named-but-missing binary answers with the filesystem's reason, which is what the step's log line needs.
+/// A named-but-missing binary answers with the filesystem's reason, for the step's log line.
 #[test]
 fn f6_1_web_s5_firefox_is_found_by_setting_then_path_then_install_paths() {
     let root = fixture("find");
@@ -376,12 +344,12 @@ fn f6_1_web_s5_firefox_is_found_by_setting_then_path_then_install_paths() {
             .expect("executable");
     }
 
-    // The setting wins, even when a real firefox is on PATH: a person who named one meant that one.
+    // The setting wins even with a real firefox on PATH.
     let found =
         web_browser::firefox_path(&named.to_string_lossy()).expect("the named binary is used");
     assert_eq!(found, named, "the settings box's own binary");
 
-    // Nothing named: PATH order decides, and the container ships firefox-esr where Debian ships firefox.
+    // Nothing named: PATH order decides (the container ships firefox-esr where Debian ships firefox).
     let on_path = web_browser::firefox_path("").expect("something on PATH");
     let name = on_path
         .file_name()
@@ -394,7 +362,6 @@ fn f6_1_web_s5_firefox_is_found_by_setting_then_path_then_install_paths() {
         "{name} is one of the names or places §2 lists"
     );
 
-    // Named but missing: the reason is the filesystem's, ready for `unavailable_log`'s `firefox: <stat error>`.
     let missing = web_browser::firefox_path("/no/such/firefox-at-all");
     let why = missing.expect_err("a missing binary is not silently ignored");
     assert!(!why.trim().is_empty(), "the reason is not blank: {why}");
@@ -403,7 +370,6 @@ fn f6_1_web_s5_firefox_is_found_by_setting_then_path_then_install_paths() {
     assert!(line.contains("firefox:"), "§2's shape: {line}");
     assert!(line.contains(&why), "quoting the stat error: {line}");
 
-    // `off` is the setting's own word for turning the web away, and gets its own line.
     let off =
         web_tools::unavailable_log("narrate", "off", false, false, "").expect("off is explained");
     assert!(off.contains("web search is off"), "{off}");
@@ -413,7 +379,6 @@ fn f6_1_web_s5_firefox_is_found_by_setting_then_path_then_install_paths() {
     );
 }
 
-/// The offer itself: a machine with no browser gets neither web tool, and says so once — the sentence §2 gives.
 #[test]
 fn f6_1_web_s5_a_step_without_a_browser_drops_the_tools_and_says_why_once() {
     let _root = fixture("offer");
@@ -444,9 +409,7 @@ fn f6_1_web_s5_a_step_without_a_browser_drops_the_tools_and_says_why_once() {
     assert!(line.starts_with(">>> narrate: no web search"), "{line}");
 }
 
-/// The setting is honoured, not merely consulted: the browser the box names is the one launched. The named
-/// binary is a wrapper that records its launch and then runs the real firefox, so the page coming back AND the
-/// record together prove the leg used the setting rather than the firefox on PATH.
+/// The named binary is a wrapper that records its launch and then runs the real firefox.
 #[test]
 fn f6_1_web_s5_a_named_browser_is_the_one_that_answers() {
     let root = fixture("named");
@@ -481,8 +444,7 @@ fn f6_1_web_s5_a_named_browser_is_the_one_that_answers() {
     assert_eq!(launched, 1, "and it was the named binary that ran, once");
 }
 
-/// Page text keeps paragraph structure and drops scripts: the 200-character floor is meaningless if a whole page
-/// collapses to one line or a stylesheet counts as content.
+/// The 200-character floor is meaningless if a page collapses to one line or a stylesheet counts as content.
 #[test]
 fn f6_1_web_s5_page_text_keeps_lines_and_drops_scripts() {
     let html = "<html><head><script>var secret = 'do not read me';</script>\

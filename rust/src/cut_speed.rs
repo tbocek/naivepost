@@ -6,7 +6,6 @@ use crate::fx_record;
 use crate::fx_zoom;
 use crate::tools::{self, cutpass};
 
-/// P.eng.minClipSeconds.
 const MIN_CLIP_SECONDS: f64 = cutpass::MIN_CLIP_SECONDS;
 
 pub const MIN_MARKED_SECONDS: f64 = 0.2;
@@ -22,11 +21,12 @@ pub const STOP_FADE_SECONDS: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pressed {
-    /// A marked stretch: the effect's seconds are the band's seconds.
-    Stretched { t: f64, dur: f64 },
+    Stretched {
+        t: f64,
+        dur: f64,
+    },
     /// No band worth the name, but a line: a stop goes there.
     StopAtLine,
-    /// Neither — [`NO_SECONDS`].
     Refused,
 }
 
@@ -34,9 +34,7 @@ pub enum Pressed {
 pub fn marked_stretch(selection: Option<(f64, f64)>) -> Option<(f64, f64)> {
     let (a, b) = selection?;
     let (from, to) = (a.min(b), a.max(b));
-    // `to - from == MIN_MARKED_SECONDS` is tested as "not below it" rather than "at or above it": 0.2 is not
-    // representable in binary, so the width of a band dragged to exactly the floor can come out one ulp under it
-    // and would be thrown away as a click that slipped.
+    // "Not below the floor" within 1e-9: 0.2 is inexact in binary, so a band dragged to it can come out an ulp under.
     (to - from > MIN_MARKED_SECONDS || (to - from - MIN_MARKED_SECONDS).abs() < 1e-9)
         .then_some((from, to - from))
 }
@@ -73,8 +71,7 @@ pub fn initial(pressed: Pressed) -> Option<Fx> {
     }
 }
 
-/// S1: the stop a press with only the line opens its form on: at the line, as a volume or a label at the line is
-/// (first rewrite: at 0:00, whatever second the line stood on).
+/// S1: with only the line, the stop's form opens at the line.
 pub fn initial_at_line(line: f64) -> Fx {
     let mut fx = initial(Pressed::StopAtLine).expect("a line is never refused");
     fx.t = line.max(0.0);
@@ -142,7 +139,7 @@ pub fn sound_stored(choice: &str) -> &'static str {
         _ if choice == SOUND_CHOICES[2] => "own",
         _ if choice == SOUND_CHOICES[3] => "scene",
         _ if choice == SOUND_CHOICES[4] => "mute",
-        // Including the first row and anything unrecognised: no answer, the clip's own sound.
+        // The first row and anything unrecognised: no answer, the clip's own sound.
         _ => "",
     }
 }
@@ -205,7 +202,6 @@ pub fn clamp_speed(rate: f64, dur: f64) -> (f64, f64) {
     (rate, dur)
 }
 
-/// F3.3 S2/S3.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     pub t: f64,
@@ -213,7 +209,7 @@ pub struct Form {
     pub rate: f64,
     pub trans: f64,
     pub tout: f64,
-    /// The curve's display name; [`fx_zoom::curve_stored`] decides what gets written.
+    /// The display name; [`fx_zoom::curve_stored`] decides what gets written.
     pub curve: String,
     pub snd: &'static str,
 }
@@ -233,8 +229,7 @@ pub fn apply(form: &Form) -> Fx {
         tout,
         rate,
         snd: form.snd.to_string(),
-        // Reused from the zoom round rather than copied: "Linear" is LINEAR_EASE (empty, so no `ease` key and an
-        // untouched file stays byte-identical) and a curve name this build does not know survives untouched.
+        // "Linear" stores no `ease` key, so an untouched file stays byte-identical; an unknown curve survives.
         ease: fx_zoom::curve_stored(&form.curve).to_string(),
         ..Default::default()
     }
@@ -284,7 +279,7 @@ pub struct Span {
 }
 
 impl Span {
-    /// How long this stretch comes out on screen, which is the length the render measures it by.
+    /// The length the render measures this stretch by: its seconds on screen.
     fn on_screen(&self) -> f64 {
         (self.to - self.from) / applied_rate(self.rate)
     }
@@ -316,8 +311,7 @@ pub fn stair_count(seconds: f64, from: f64, to: f64) -> usize {
 }
 
 pub fn stairs_in(t: f64, dur: f64, rate: f64, inp: f64, out: f64) -> Vec<Span> {
-    // One ramp's stairs, appended in order. Kept a free fn with the destination passed in rather than a closure over
-    // `steps`, which would be two mutable borrows of the same Vec.
+    // A free fn taking the destination, since a closure over `steps` would borrow it mutably twice.
     fn ramp(steps: &mut Vec<Span>, at: f64, length: f64, from: f64, to: f64) {
         let n = stair_count(length, from, to);
         for i in 0..n {

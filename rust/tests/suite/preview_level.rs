@@ -1,4 +1,4 @@
-//! 05 F2.5 S6a (new): the Cut preview plays a quiet recording louder, as far as its loudest peak allows.
+//! 05 F2.5 S6a: the Cut preview plays a quiet recording louder, as far as its loudest peak allows.
 
 use naivepost::preview_level::{self, Level};
 use naivepost::wave_build;
@@ -20,7 +20,6 @@ fn f2_5_s6a_a_quiet_recording_is_played_louder() {
     other.push(47);
     assert!((wave_build::preview_gain(&other) - gain).abs() < 1e-9);
 
-    // A recording at a normal level, and one that holds nothing, are played as they are.
     assert_eq!(wave_build::preview_gain(&[210u8; 100]), 1.0);
     assert_eq!(wave_build::preview_gain(&[0u8; 100]), 1.0);
     assert_eq!(wave_build::preview_gain(&[]), 1.0);

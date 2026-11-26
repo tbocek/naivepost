@@ -9,7 +9,7 @@ use crate::ui::produce_page;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
 use crate::ui::produce_press_wiring;
 
-/// How many times the named dialog was raised on this thread: "image", "export" or "save-video".
+/// "image", "export" or "save-video".
 pub fn asks_for_test(which: &str) -> usize {
     PAGE.with(|ProducePage { asks, .. }| asks.borrow().get(which).copied().unwrap_or(0))
 }
@@ -18,8 +18,7 @@ fn count(which: &'static str) {
     PAGE.with(|ProducePage { asks, .. }| *asks.borrow_mut().entry(which).or_insert(0) += 1);
 }
 
-/// Where the image chooser opens: the first footage recording's frames folder, else the page's publish folder,
-/// else the project itself ("Add image… to edit one of your own frames", §A's empty state).
+/// The first footage recording's frames folder, else the page's publish folder, else the project itself (§A).
 fn image_folder() -> PathBuf {
     let tree = crate::ui::produce_languages::session_tree();
     produce_press_wiring::frame_source_stems()
@@ -30,8 +29,7 @@ fn image_folder() -> PathBuf {
         .unwrap_or_else(|| tree.dir().to_path_buf())
 }
 
-/// ＋ Add image… (`slot` None) or slot `slot`'s Change… (`Some`): an image chooser over [`image_folder`]; the pick
-/// goes to [`answer_image`].
+/// ＋ Add image… (`slot` None) or slot `slot`'s Change… (`Some`).
 #[allow(deprecated)] // the same GtkFileChooser API every other chooser in the app keeps
 pub fn open_image_chooser(window: &adw::ApplicationWindow, slot: Option<usize>) {
     count("image");
@@ -64,8 +62,7 @@ pub fn open_image_chooser(window: &adw::ApplicationWindow, slot: Option<usize>) 
     crate::ui::chooser_hold::show(&chooser);
 }
 
-/// The image chooser's answer: the picked file as the row's entry ([`entry_for`]), added at the end
-/// (`slot` None) or put in slot `slot`'s place, through the same doors the page always used.
+/// Added at the end (`slot` None) or put in slot `slot`'s place.
 pub fn answer_image(window: &adw::ApplicationWindow, slot: Option<usize>, picked: &Path) -> String {
     let entry = entry_for(picked);
     match slot {
@@ -74,9 +71,8 @@ pub fn answer_image(window: &adw::ApplicationWindow, slot: Option<usize>, picked
     }
 }
 
-/// How a picked picture is written in the row: one of the session's own frames as the moment it shows
-/// (`frame:<seconds>`, the form the crop, the request and the cut-taken images use), anything else as a path
-/// (`project:` inside the project, absolute outside: §1's one path rule).
+/// One of the session's own frames as `frame:<seconds>`, anything else as a path (`project:` inside, absolute
+/// outside: §1's one path rule).
 pub fn entry_for(picked: &Path) -> String {
     let tree = crate::ui::produce_languages::session_tree();
     let same = |path: &Path| {
@@ -126,7 +122,6 @@ fn open_save_dialog(
     crate::ui::chooser_hold::show(&chooser);
 }
 
-/// ⤓ export: a save dialog on `<project>-thumbnail.jpg`, then [`answer_export`].
 pub fn open_export_dialog(window: &adw::ApplicationWindow) {
     count("export");
     let default = produce_press_wiring::offered_export_name();
@@ -135,14 +130,14 @@ pub fn open_export_dialog(window: &adw::ApplicationWindow) {
     });
 }
 
-/// The export dialog's answer: the ladder writes there, `.jpg` forced, on a worker.
+/// The ladder writes there, `.jpg` forced, on a worker.
 pub fn answer_export(window: &adw::ApplicationWindow, path: &str) {
     produce_press_wiring::answer_path(Some(path));
     produce_press_wiring::export_from_button(window);
     produce_press_wiring::answer_path(None);
 }
 
-/// ⤓ Save video: a save dialog on `<project>.<container>` beside the render, then [`answer_save_video`].
+/// ⤓ Save video: a save dialog on `<project>.<container>` beside the render.
 pub fn open_save_video_dialog(window: &adw::ApplicationWindow) {
     count("save-video");
     produce_press_wiring::answer_path(None);
@@ -152,7 +147,7 @@ pub fn open_save_video_dialog(window: &adw::ApplicationWindow) {
     });
 }
 
-/// The save dialog's answer: the video copied there, on a worker; the path is this press's alone, as for export.
+/// The video copied there, on a worker; the path is this press's alone.
 pub fn answer_save_video(window: &adw::ApplicationWindow, path: &str) {
     produce_press_wiring::answer_path(Some(path));
     produce_press_wiring::save_video_on_worker(window);

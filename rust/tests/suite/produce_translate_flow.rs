@@ -1,25 +1,5 @@
-//! F5.4 S3 (`translate each ticked language, in batches of P.machine.translateBatch`) — the walk in
-//! `naivepost::produce_translate`, plus the wire that makes the Produce page's ▶ use it.
-//!
-//! The logic half drives the walk through an injected [`Ask`] (the same seam
-//! `narrate_tts::speak_line` uses for both of its network legs), so every rule §F5.4 S3 states is
-//! checked without a model standing: the batch count, the one re-ask naming its numbers as they were
-//! originally given, the original-text fallback with its warning, the cache gate, the session's own
-//! language riding along untranslated, and the placement tag travelling stripped and coming back
-//! attached.
-//!
-//! The widget half fires the real `play-button` and reads the sidecar file off disk. It follows
-//! `tests/suite/produce_stamp_widgets.rs` exactly: one `adw::Application`, one `run_with_args` inside a
-//! `static ONCE`, cwd pinned to a temp root before the run, and every check wrapped in
-//! `catch_unwind` through [`record`] — an assertion unwinding straight into GTK's `extern "C"`
-//! trampoline aborts the binary with `panic_cannot_unwind`, which reads as a crash instead of a failed
-//! check. The checks are therefore recorded inside `connect_activate` and asserted after the run.
-//!
-//! What the press has to get past, and why the fixture is laid out as it is: the page answers the
-//! up-to-date question first (no video and no stamp in this root, so it encodes), then S5 needs a tool
-//! this container does not have (`command -v ffmpeg` is empty), so a scripted spawner writes each
-//! command's own output file; and the cue sheet must be NON-empty or S9 writes no sidecars at all,
-//! which is why the session word list is written with words inside the first segment.
+//! F5.4 S3 — translate each ticked language in batches of P.machine.translateBatch: the walk in
+//! `produce_translate` through an injected [`Ask`], and the Produce page's ▶ that uses it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -39,13 +19,9 @@ use naivepost::produce_translate as trans;
 use naivepost::shell::Page;
 use naivepost::ui;
 
-// ---- logic helpers -------------------------------------------------------------------------------
-
-/// A log sink for checks that do not care what the translation walk said: the wording itself is pinned by
-/// `tests/suite/produce_rules.rs`, these tests are about the track it returns.
 fn ignore_log(_: &str) {}
 
-/// A track of `n` cues, each text distinct, all at the bottom (`pos` empty means the player's default).
+/// `n` distinct cues, all at the bottom (`pos` empty means the player's default).
 fn cues(n: usize) -> Vec<subs::Cue> {
     (0..n)
         .map(|i| subs::Cue {
@@ -58,20 +34,16 @@ fn cues(n: usize) -> Vec<subs::Cue> {
 }
 
 type Shared<T> = std::sync::Arc<std::sync::Mutex<T>>;
-/// The scripted translator: the message and the line numbers in, the answer out.
 type Translator = std::rc::Rc<dyn Fn(&str, &[usize]) -> Translated>;
 
-/// A translation answer: the translated text by line number, or a refusal.
 type Translated = Result<BTreeMap<usize, String>, String>;
 
-/// Every recorded ask: the message it got and the numbers it was given.
 #[derive(Default)]
 struct Asks {
     calls: Shared<Vec<(String, Vec<usize>)>>,
 }
 
 impl Asks {
-    /// Answer every number with a distinct translated string.
     fn answer_all(&self) -> Box<trans::Ask> {
         let calls = self.calls.clone();
         Box::new(move |message: &str, numbers: &[usize]| {
@@ -86,7 +58,6 @@ impl Asks {
         })
     }
 
-    /// Answer everything EXCEPT `skipped`, so the walk's re-ask path is what gets exercised.
     fn answer_skipping(&self, skipped: Vec<usize>) -> Box<trans::Ask> {
         let calls = self.calls.clone();
         Box::new(move |message: &str, numbers: &[usize]| {
@@ -102,8 +73,7 @@ impl Asks {
         })
     }
 
-    /// Each call answers everything it was given EXCEPT the numbers of its own entry in `skipped_by_call`
-    /// (one entry per call), so a test controls round one and round two separately.
+    /// Call k skips the numbers in `skipped_by_call[k]`, so a test sets round one and round two apart.
     fn answer_sequence(&self, skipped_by_call: Vec<Vec<usize>>) -> Box<trans::Ask> {
         let calls = self.calls.clone();
         let skipped = std::sync::Arc::new(std::sync::Mutex::new(skipped_by_call));
@@ -154,10 +124,6 @@ fn ticked(languages: &[&str]) -> Vec<String> {
     languages.iter().map(|l| l.to_string()).collect()
 }
 
-// ---- the logic tests ----------------------------------------------------------------------------
-
-/// §F5.4 S3: a ticked language's cues carry the TRANSLATED text, not the session's, and a full answer
-/// is a cacheable one.
 #[test]
 fn f5_4_s3_a_ticked_language_gets_translated_cues_not_the_original() {
     let original = cues(3);
@@ -167,7 +133,7 @@ fn f5_4_s3_a_ticked_language_gets_translated_cues_not_the_original() {
 
     assert_eq!(tracked.len(), 1, "one ticked language, one track");
     let german = &tracked[0];
-    // The track goes by its CODE, which names its file (`final.de.srt`); the page ticked it by name.
+    // The track goes by its code, which names its file (`final.de.srt`); the page ticked it by name.
     assert_eq!(german.language, "de");
     assert_eq!(tracked.len(), 1, "one ticked language, one track");
     assert_eq!(
@@ -202,12 +168,10 @@ fn f5_4_s3_a_ticked_language_gets_translated_cues_not_the_original() {
     );
 }
 
-/// §F5.4 S3 + P.machine.translateBatch (150): 150 lines ride in ONE request, 151 cost two.
 #[test]
 fn f5_4_s3_150_lines_is_one_request_and_151_is_two() {
     assert_eq!(subs::batches(150).len(), 1, "a 150-line track is one batch");
     assert_eq!(subs::batches(151).len(), 2, "the 151st line opens a second");
-    // The batch boundary is the half-open pair the walk slices by.
     assert_eq!(subs::batches(151), vec![(0, 150), (150, 151)]);
 
     let asks = Asks::default();
@@ -232,7 +196,6 @@ fn f5_4_s3_150_lines_is_one_request_and_151_is_two() {
         ignore_log,
     );
     assert_eq!(asks.count(), 2, "151 lines asked twice, one per batch");
-    // The second batch keeps the TRACK's numbers: line 151 is asked for as 151, never as 1.
     assert_eq!(
         asks.numbers_at(1),
         vec![151],
@@ -241,8 +204,6 @@ fn f5_4_s3_150_lines_is_one_request_and_151_is_two() {
     assert!(tracked[0].missing.is_empty());
 }
 
-/// §F5.4 S3 (`re-asked once with the ORIGINAL numbers`): the repair call names line 2 as 2, and the
-/// answer fills the gap.
 #[test]
 fn f5_4_s3_a_missing_number_is_asked_once_more_with_its_original_number() {
     let original = cues(3);
@@ -265,8 +226,7 @@ fn f5_4_s3_a_missing_number_is_asked_once_more_with_its_original_number() {
         vec![2],
         "the re-ask named line 2 by the number it was given"
     );
-    // The re-ask is `ask_again_text`, not the plain sentence: it says outright that the numbers do not
-    // start at 1, which is what stops the model renumbering them.
+    // The re-ask says outright the numbers do not start at 1, which stops the model renumbering them.
     let second = asks.message_at(1);
     assert!(
         second.contains("2") && second.contains('\t'),
@@ -281,15 +241,12 @@ fn f5_4_s3_a_missing_number_is_asked_once_more_with_its_original_number() {
     assert_eq!(tracked[0].cached, subs::cached(true));
 }
 
-/// §F5.4 S3 (`still missing → the original text, with a warning`, `cached only when complete`).
 #[test]
 fn f5_4_s3_still_missing_ships_the_original_with_a_warning_and_caches_nothing() {
     let original = cues(3);
-    // A closure that never answers line 2, in either round.
     let asks = Asks::default();
     let ask = asks.answer_skipping(vec![2, 2]);
     let tracked = trans::track(&original, "English", &ticked(&["German"]), &ask, ignore_log);
-    // The second round only re-asked 2 and skipped it again.
     assert_eq!(asks.numbers_at(1), vec![2]);
 
     let german = &tracked[0];
@@ -307,16 +264,12 @@ fn f5_4_s3_still_missing_ships_the_original_with_a_warning_and_caches_nothing() 
     );
     assert!(!german.cached, "a partial answer is never cached");
     assert_eq!(german.missing, vec![2]);
-    // The other two lines still arrived translated: one bad line costs one line, not the track.
     assert_eq!(german.cues[0].text, "translated line 1");
     assert_eq!(german.cues[2].text, "translated line 3");
 }
 
-/// §F5.4 S3 (`the session's own language = track 0, never translated`): it is the bare-stem track that
-/// is already there, so the walk is not even asked.
 #[test]
 fn f5_4_s3_the_session_language_is_track_zero_and_never_asked() {
-    // The rule, straight from `subs`: the session's own language leaves the ticked list.
     assert_eq!(
         subs::track_languages("English", &ticked(&["English", "German"])),
         vec!["de".to_string()],
@@ -345,7 +298,6 @@ fn f5_4_s3_the_session_language_is_track_zero_and_never_asked() {
         asks.message_at(0)
     );
 
-    // Ticked with nothing but its own language: the walk does nothing at all and dials nobody.
     let asks = Asks::default();
     let ask = asks.answer_all();
     let tracked = trans::track(&cues(3), "English", &ticked(&["English"]), &ask, ignore_log);
@@ -360,8 +312,7 @@ fn f5_4_s3_the_session_language_is_track_zero_and_never_asked() {
     );
 }
 
-/// §3.10's two must-fixes on the return path: the tag goes out stripped and comes back attached by the
-/// ORIGINAL cue, and the model's own row breaks survive instead of being re-wrapped.
+/// §3.10: also, the model's own row breaks survive instead of being re-wrapped.
 #[test]
 fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
     let top = subs::Cue {
@@ -370,7 +321,6 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
         text: r"{\an8}the caption that sits at the top".to_string(),
         pos: "top".to_string(),
     };
-    // Out: no tag anywhere near the model.
     assert!(
         !subs::sent_text(&top).contains(r"\an8"),
         "sent_text strips the tag: {:?}",
@@ -390,7 +340,6 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
         "the message carried no tag: {:?}",
         asks.message_at(0)
     );
-    // Back: the ORIGINAL cue puts its placement on whatever came back.
     assert!(
         tracked[0].cues[0].text.starts_with(r"{\an8}"),
         "the placement came back attached: {:?}",
@@ -401,11 +350,9 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
         "and its pos field still says so"
     );
 
-    // A model answer that wraps the line itself is KEPT, not re-wrapped at
-    // P.policy.subtitleRowChars (42): the break was chosen in the other language, on purpose.
+    // The model's own wrap is kept, not re-wrapped at P.policy.subtitleRowChars: it broke the line on purpose.
     let long_line =
         "a translated line long enough that the app would certainly break it at forty-two";
-    // The model answers with its own break in it; the return path must keep it (S3/§3.10 second fix).
     let wanted = long_line.replace("that", "that\n");
     let answers: BTreeMap<usize, String> = BTreeMap::from([(1usize, wanted.clone())]);
     let asks = Asks::default();
@@ -439,15 +386,11 @@ fn f5_4_s3_the_placement_tag_goes_stripped_and_comes_back_attached() {
     );
 }
 
-// ---- the widget wire -----------------------------------------------------------------------------
-
-/// One slot per check, holding that block's failure text if it failed. Written from inside the activate
-/// callback and read after `run_with_args` returns, so a failing assert never unwinds into GTK.
+/// Each check's failure text, read after `run_with_args` returns so a failing assert never unwinds into GTK.
 static SIDECAR_FAIL: Mutex<Option<String>> = Mutex::new(None);
-/// The §S4 press check's own slot, so a failure here is not blamed on the sidecar check above.
 static SHEET_FAIL: Mutex<Option<String>> = Mutex::new(None);
 
-/// Run one check so a panic becomes a recorded message rather than an abort through the C trampoline.
+/// Records a panic as a message rather than aborting through the C trampoline.
 fn record(
     slot: &Mutex<Option<String>>,
     label: &str,
@@ -480,7 +423,7 @@ fn app_in_round() -> adw::Application {
         .expect("run_round published the application")
 }
 
-/// Two segments, so the cut is non-empty and the press reaches the render instead of being refused.
+/// A non-empty cut, so the press reaches the render instead of being refused.
 fn two_segs() -> Vec<Seg> {
     let first = Seg {
         s: 0.0,
@@ -495,7 +438,6 @@ fn two_segs() -> Vec<Seg> {
     vec![first, second]
 }
 
-/// A window sitting on the Produce tab.
 fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     release_last_window();
     let model = naivepost::project::load(&fixture_dir()).expect("fixture loads");
@@ -506,8 +448,7 @@ fn produce_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Seed the page's own row (as `tests/suite/produce_stamp_widgets.rs` does), then tick a language and name
-/// the session's own — the two fields the S3 walk reads out of `ProduceState`.
+/// Seeds the page's row, ticks a language and names the session's own — the two fields S3 reads.
 fn seed_page(_window: &adw::ApplicationWindow) {
     let row = naivepost::produce_screen::defaults();
     let mut page = ui::produce_page::read_state();
@@ -527,8 +468,7 @@ fn seed_page(_window: &adw::ApplicationWindow) {
     ui::produce_page::set_state(page);
 }
 
-/// The scripted spawner: no ffmpeg exists in this container, so each command's own output file is
-/// "written" here, the way `tests/suite/produce_render_exec.rs` fakes it.
+/// Stands in for ffmpeg: writes each command's own output file.
 fn scripted_spawn() -> trans::SpawnSlot {
     std::sync::Arc::new(|command: &naivepost::produce_exec::Command| {
         if let Some(out) = command.argv.last() {
@@ -542,9 +482,7 @@ fn scripted_spawn() -> trans::SpawnSlot {
     })
 }
 
-/// Words for the session's own list, inside the FIRST segment (0.0–9.5) and on a source the fixture's
-/// `narrator` filter cannot mistake for the mic: that is what gives the run a non-empty cue sheet, and
-/// no sheet means no sidecars at all.
+/// Words inside the first segment, on a source `narrator` won't take for the mic: no cues means no sidecars.
 fn write_words(tree: &Tree) {
     let words = vec![
         naivepost::word_list::Word {
@@ -578,18 +516,14 @@ fn write_words(tree: &Tree) {
     naivepost::word_list::save(tree, &words).expect("word list written");
 }
 
-/// Tick a language on the page's OWN widget, so the wire the test exercises is the toggle handler and
-/// not a state poke. The tick exists because `session_language` is not that language
-/// (`screen::translate_options` drops the session's own language from the row).
+/// Ticks on the page's own widget, so the toggle handler runs rather than a state poke.
 fn tick_language(window: &adw::ApplicationWindow, language: &str) {
     let name = format!("translate-tick-{language}");
     let tick = ui::produce_page::widget_in(window, &name)
         .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
         .unwrap_or_else(|| panic!("the page drew no {name}"));
-    // The real signal path, not `set_active` (which is swallowed by the page's repaint guard): the
-    // handler that a click runs is `toggled`, so emit it and report the state afterwards.
+    // `set_active` alone is swallowed by the page's repaint guard; the handler a click runs is `toggled`.
     tick.set_active(true);
-    // GTK declares `toggled` with no return value, so emit it as `()`.
     tick.emit_by_name::<()>("toggled", &[]);
     settle();
     let now = ui::produce_page::read_state().translate.clone();
@@ -599,26 +533,14 @@ fn tick_language(window: &adw::ApplicationWindow, language: &str) {
     );
 }
 
-/// The check: press the real ▶ and read the ticked language's `.srt` back off disk.
-/// A name nothing listens on, in the shape the settings box holds it. The leg dials this and gets a
-/// refused connection, which is §F5.4 S3's unanswered batch: the track ships as the original with the
-/// warning. `just test` runs one binary per process, so reading it here touches no other test's env.
+/// Nothing listens here: the refused connection is §F5.4 S3's unanswered batch.
 fn dead_server_url() -> String {
     "http://127.0.0.1:1".to_string()
 }
 
-/// Rewrite the settings' LLM address — the seam the real leg reads per batch.
-fn point_at(url: &str) {
-    let paths =
-        naivepost::settings::from_environment().expect("settings folder from the pinned env");
-    let mut conf = naivepost::settings::read(&paths).expect("settings read back");
-    conf.server = url.to_string();
-    naivepost::settings::save(&paths, &conf).expect("new address written");
-}
-
 fn check_press_writes_the_translated_sidecar(root: &Path) {
     let tree = session(root);
-    // The page reads `cut/cut.json` as its second answer for "what is the cut".
+    // The page reads `cut/cut.json` for the cut.
     let cut = naivepost::cut::Cut {
         segs: two_segs(),
         aspect: "16:9".to_string(),
@@ -629,11 +551,8 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
     std::fs::write(&file, serde_json::to_string_pretty(&cut).unwrap()).unwrap();
     write_words(&tree);
 
-    // The settings address is the seam (§F5.4 S3, round rule 5): the leg reads `settings::read` per
-    // batch and dials whatever the file names, so pointing it at an unused port is what the program does
-    // when the translation server is simply not there. S3's own rule answers that way — every line ships
-    // as the ORIGINAL with the merge's warning, and the render carries on rather than failing over a model.
-    point_at(&dead_server_url());
+    // The leg dials whatever the settings name, per batch: an unused port is a translation server not there.
+    crate::common::point_llm_at(&dead_server_url());
     trans::set_spawn_for_test(scripted_spawn());
 
     let window = produce_window(&app_in_round());
@@ -648,7 +567,7 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
     let button =
         ui::line_step_button(&window, "play-button").expect("the run bar drew a play-button");
     button.emit_by_name::<()>("clicked", &[]);
-    // The press walks on a worker (§03-shell §1): its answer lands before anything is read.
+    // The press walks on a worker (§03-shell §1): wait for its answer before reading.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -695,8 +614,6 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
         srt.display()
     );
     let text = std::fs::read_to_string(&srt).expect("the sidecar reads back");
-    // S3's unanswered-batch rule, reached through the real leg: no server answers, so this track is the
-    // original text and the run says so out loud rather than dropping the language.
     assert!(
         text.contains("alpha bravo charlie"),
         "with no server the sidecar ships the original text: {text}"
@@ -716,7 +633,6 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
         !text.contains("uebersetzt"),
         "nothing invented can appear in a track the model never answered: {text}"
     );
-    // The originals are still where a player looks first: the bare stem, untranslated.
     let bare = tree.final_srt(None);
     if bare.exists() {
         let bare_text = std::fs::read_to_string(&bare).expect("the bare stem reads back");
@@ -729,15 +645,12 @@ fn check_press_writes_the_translated_sidecar(root: &Path) {
     settle();
 }
 
-/// §S4's sentence, built through the rule so this cannot drift from the wording `produce_exec` prints.
+/// §S4's sentence, built through the rule so it cannot drift from what `produce_exec` prints.
 fn cue_count_sentence(counts: naivepost::produce_subtitles_run::CueCounts, cues: usize) -> String {
     naivepost::produce_subtitles_run::cue_count_log(cues, &counts)
 }
 
-/// The press that letters nothing: voice "captions only" with Subtitles "none in the video", where the words
-/// exist ONLY in the file beside the video and F5.2 S2 says so out loud. The cue sheet is still written —
-/// refusing to burn or to mux a track is not refusing to caption — so this check pins both halves: the
-/// warning line appears, and `clips/final.srt` carries the spoken words.
+/// Captions only, none in the video: F5.2 S2 warns, and `clips/final.srt` still carries the spoken words.
 fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
     let tree = session(root);
     let cut = naivepost::cut::Cut {
@@ -754,9 +667,6 @@ fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
     let window = produce_window(&app_in_round());
     ui::seed_review_cut(&cut);
     seed_page(&window);
-    // Voice "captions only" (§1's dropdown id) plus Subtitles "none in the video": the one combination where
-    // the words are in the sidecar alone, which is exactly what S2 promises to warn about. Both are rows the
-    // page already draws; this writes them through `set_state` and repaints, the same door every flow uses.
     let mut page = ui::produce_page::read_state();
     page.voice = naivepost::narrate_screen::CAPTIONS.to_string();
     page.subtitles = "none in the video".to_string();
@@ -766,7 +676,7 @@ fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
     let button =
         ui::line_step_button(&window, "play-button").expect("the run bar drew a play-button");
     button.emit_by_name::<()>("clicked", &[]);
-    // The press walks on a worker (§03-shell §1): its answer lands before anything is read.
+    // The press walks on a worker (§03-shell §1): wait for its answer before reading.
     assert!(
         naivepost::ui::background::settle_for_test(std::time::Duration::from_secs(120)),
         "the press's worker answered"
@@ -783,8 +693,6 @@ fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
         "the press thought there was no cut: {said:?}"
     );
 
-    // §S4's file, on disk, holding the clip's own speech: the render handed its cue sheet to the encoder's
-    // folder rather than an empty list to nothing.
     let sheet_path = tree
         .clips_dir()
         .join(naivepost::produce_render::final_srt_name());
@@ -818,7 +726,6 @@ fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
             .any(|l| l.starts_with("!!! nothing to put in a subtitle")),
         "there WAS something to caption, so the refusal must not print: {logs:?}"
     );
-    // The sentence's own shape, pinned against the rule it came from: at least one clip spoke for itself.
     let counts = naivepost::produce_subtitles_run::CueCounts {
         from_lines: 0,
         from_speech: 1,
@@ -831,7 +738,6 @@ fn check_press_writes_the_sheet_and_says_what_it_holds(root: &Path) {
     settle();
 }
 
-/// The check, on the one thread the application runs on, recorded rather than aborted.
 fn run_round(app: &adw::Application) {
     CURRENT_APP.with(|held| *held.borrow_mut() = Some(app.clone()));
 
@@ -848,9 +754,7 @@ fn run_round(app: &adw::Application) {
         }),
     );
 
-    // The §S4 check runs in the SAME round: this binary may call `Application::run` exactly once, so a
-    // second window would never be activated. Its own temp folder keeps its files apart from the check
-    // above, and cwd is moved back out afterwards for the same reason.
+    // Same round: this binary may call `Application::run` only once; its own folder keeps its files apart.
     let sheet_root = base.join("sheet");
     std::fs::create_dir_all(&sheet_root).expect("sheet check root created");
     std::env::set_current_dir(&sheet_root).expect("cwd into the sheet check root");
@@ -873,12 +777,7 @@ fn run_round(app: &adw::Application) {
 
 #[test]
 fn f5_4_s4_press_on_the_produce_page_writes_the_cue_sheet() {
-    // The wire, not the rule: a real ▶ click on the run bar reaches `produce_exec`'s §S4 step and the cue
-    // sheet lands on disk. The rules themselves are pinned in `tests/suite/produce_subtitles_flow.rs`; what this
-    // pins is that the button's own handler gets there, through the page's snapshot of the cut, the words
-    // and the settings — and that F5.2 S2's captions-only warning is said by the same press.
-    // Its block runs inside the one application round below (this binary may call `Application::run`
-    // exactly once), so its failure text is read out of `SHEET_FAIL` alongside the sidecar check's.
+    // A real ▶ click reaches `produce_exec`'s §S4 step; the check ran in the one application round (`run_round`).
     let failed = SHEET_FAIL.lock().unwrap().clone();
     assert!(
         failed.is_none(),
@@ -889,8 +788,7 @@ fn f5_4_s4_press_on_the_produce_page_writes_the_cue_sheet() {
 
 #[test]
 fn f5_4_s3_pressing_produce_with_a_language_ticked_writes_the_translated_sidecar() {
-    // Pin cwd BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`.
+    // Pin cwd before anything builds: the press resolves the project from `current_dir()`.
     let root = std::env::temp_dir().join(format!("np-f54s3-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("temp root created");
@@ -903,8 +801,7 @@ fn f5_4_s3_pressing_produce_with_a_language_ticked_writes_the_translated_sidecar
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(run_round);
-        // Our own argv: `run()` would hand the harness's flags to libgio, which treats an option it
-        // does not know as fatal and aborts before the activate callback runs.
+        // Our own argv: libgio treats the harness's flags as fatal and aborts before activate runs.
         app.run_with_args(&["naivepost"]);
     });
 

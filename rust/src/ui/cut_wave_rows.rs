@@ -1,7 +1,5 @@
-//! §05-cut#1-screen "Tracks": "each row's first audio track as a strip below it". The strip is the row's own
-//! sound read off `cache/waves/<base>.wave` (§01 §6) and drawn the way the prototype draws its paired strip
-//! (`go/cut_audio.go` `drawWaveCell`): a dim ground where the recording runs, the meter's zero as a baseline,
-//! one column per pixel standing up from it on the IEC 60268-18 meter curve, and a darker cap on the skyline.
+//! §05-cut#1-screen "Tracks": each row's first audio track as a strip below it, read off
+//! `cache/waves/<base>.wave` (§01 §6) and drawn on the IEC 60268-18 meter curve.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +15,6 @@ const BASELINE: (f64, f64, f64) = (0.35, 0.6, 1.0);
 const COLUMN: (f64, f64, f64) = (0.29, 0.62, 1.0);
 const CAP: (f64, f64, f64) = (0.09, 0.27, 0.52);
 
-/// The strips of every recording on the band, each under its own row's pictures.
 pub fn draw_row_waves(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64) {
     let tree = tree();
     let span = cut_tracks::band_span(scene);
@@ -42,7 +39,7 @@ pub fn draw_row_waves(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64)
         let mut levels: Vec<(f64, f64)> = Vec::new();
         let mut x = x0.floor();
         while x < x1 {
-            // The second the pixel stands on, through the folds the band is laid out by, on the file's clock.
+            // The pixel's second, through the folds, on the file's clock.
             let from = span.t_at(x) - recording.start;
             let to = (span.t_at(x + 1.0) - recording.start).max(from + 1.0 / scene.pps.max(1e-9));
             levels.push((x, meter(peak(peaks, wave.hz, from, to))));
@@ -52,7 +49,7 @@ pub fn draw_row_waves(cr: &cairo::Context, scene: &Scene, rows: Rows, tape: f64)
     }
 }
 
-/// A strip's ground and the meter's zero along its foot: Cut's rows and Narrate's take band draw the one strip.
+/// A strip's ground and the meter's zero along its foot (Cut's rows and Narrate's take band share it).
 pub fn draw_ground(cr: &cairo::Context, x0: f64, x1: f64, top: f64, h: f64) -> f64 {
     cut_tracks::fill(cr, GROUND, x0, top, x1 - x0, h, STRIP_ALPHA);
     let bot = (top + h - 1.0).round() + 0.5;
@@ -64,8 +61,7 @@ pub fn draw_ground(cr: &cairo::Context, x0: f64, x1: f64, top: f64, h: f64) -> f
     bot
 }
 
-/// One `(x, meter level)` column per pixel standing on `bot`, `full` px at full scale, with the darker cap along
-/// their tops.
+/// One `(x, meter level)` column per pixel standing on `bot`, `full` px at full scale, with a darker cap.
 pub fn draw_columns(cr: &cairo::Context, levels: &[(f64, f64)], bot: f64, full: f64) {
     let columns = || {
         levels
@@ -99,8 +95,7 @@ pub fn peak(peaks: &[u8], hz: f64, from: f64, to: f64) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// The IEC 60268-18 meter curve over -70..0 dBFS, stretched so the quietest byte the envelope can hold (1/255)
-/// sits on the strip's floor and full scale reaches its top (`go/cut_audio.go` `iecScale`).
+/// The IEC 60268-18 meter curve over -70..0 dBFS, stretched so 1/255 sits on the floor and full scale on top.
 pub fn meter(amp: f64) -> f64 {
     let floor = iec(1.0 / 255.0);
     ((iec(amp) - floor) / (1.0 - floor)).clamp(0.0, 1.0)

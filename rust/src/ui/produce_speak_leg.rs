@@ -3,12 +3,8 @@
 use crate::layout::Tree;
 use crate::narration::Entry;
 
-/// One line the render asked for, spoken for real: Ok holds the take's file, Err is the refusal's own
-/// sentence, which names the step and the reason (a server that is not there, a voice with no reference,
-/// a reply too small to be audio) rather than a generic string.
-///
-/// `voice` is the run's selected voice, `""` meaning the session's own — the same value
-/// `produce_snapshot::render_half` passes to `wav_of`, so both doors key the take identically.
+/// Ok holds the take's file, Err the refusal's own sentence. `voice` `""` means the session's own, as
+/// `render_half` passes to `wav_of`, so both doors key the take identically.
 pub fn speak_one(
     tree: &Tree,
     line: &crate::produce_exec::ToSpeak,

@@ -1,8 +1,5 @@
-//! F3.13 ⇆ Audio shift by hand — the page half of the flow: the press, the form, the live answers.
-//!
-//! The rules live in [`crate::fx_audio_shift`] (which scene a press takes its camera from, which scenes a shift
-//! reaches, which one wins, the record and its refusals); the stepper is [`crate::ui::ms_stepper`]. What is here
-//! is only the state a press leaves behind and the widgets that show it.
+//! F3.13 ⇆ Audio shift by hand — the page half: the press, the form, the live answers. The rules live in
+//! [`crate::fx_audio_shift`]; this holds only the state a press leaves and the widgets that show it.
 
 use std::cell::RefCell;
 
@@ -16,7 +13,6 @@ use crate::ui::cut_form_live;
 use crate::ui::window::find_widget_by_name;
 
 thread_local! {
-    /// The form waiting on the page, and the window that drew it.
     static FORM: RefCell<Option<(Form, adw::ApplicationWindow)>> = const { RefCell::new(None) };
 }
 
@@ -31,7 +27,6 @@ fn holder(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
         .ok()
 }
 
-/// F3.13 S2/S3: the form open on the page, as its latest answer left it.
 pub fn audio_shift_form_open() -> Option<Form> {
     FORM.with(|cell| cell.borrow().as_ref().map(|(form, _)| form.clone()))
 }
@@ -52,10 +47,8 @@ fn update(change: impl FnOnce(&mut Form)) {
     });
 }
 
-/// F3.13 S1: what pressing ⇆ Audio shift did. The camera is the held scene's, else the one under the marked
-/// stretch's start, else the one under the line; with none of them the press is refused before any form opens.
-/// NOTHING is recorded on the press: until a shift is given there is nothing to place; the first step of the
-/// stepper creates the record.
+/// F3.13 S1: the camera is the held scene's, else the one under the marked stretch's start, else under the line;
+/// with none the press is refused. Nothing is recorded until the stepper's first step.
 pub fn press_audio_shift_item(window: &adw::ApplicationWindow) -> String {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let held = crate::ui::cut_hand::held_clip_or_edge();
@@ -67,8 +60,7 @@ pub fn press_audio_shift_item(window: &adw::ApplicationWindow) -> String {
         close_audio_shift_form(window);
         return shift::NO_SCENE.to_string();
     };
-    // A stretch marked on a camera's own row of pictures names that camera (2026-11-20), whichever camera the cut shows
-    // there: the way to shift the lower camera where the upper one is shown.
+    // A stretch marked on a camera's own picture row names that camera, whichever the cut shows there.
     if let (Some(_), crate::cut_select::Surface::PictureRow(row)) =
         (band, crate::ui::window_selection::selection_surface())
     {
@@ -83,22 +75,20 @@ pub fn press_audio_shift_item(window: &adw::ApplicationWindow) -> String {
     )
 }
 
-/// Hide and empty the form; the refusal path uses it too, so no stale form sits beside a refusal.
+/// The refusal path uses it too, so no stale form sits beside a refusal.
 pub(crate) fn close_audio_shift_form(window: &adw::ApplicationWindow) {
     cut_form_live::end("audioshift");
     FORM.with(|cell| *cell.borrow_mut() = None);
     if let Some(holder) = holder(window) {
         holder.set_visible(false);
     }
-    // The form is gone, so the pinned heading goes with it and the readings come back (as the zoom's does).
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
     );
 }
 
-/// F3.13 S3: the form "Audio shift, camera N": Camera, Applies to, Start, Shift (the stepper), Moves (the picture or
-/// the sound), and the note under them; every answer lands at once (the Start field after its pause). Opened by the press and by a click on a placed shift's bar.
+/// F3.13 S3: "Audio shift, camera N"; every answer lands at once (Start after its pause).
 pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
     let Some(holder) = holder(window) else {
         return;
@@ -110,9 +100,6 @@ pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::F
     let form = Form::of(fx);
     FORM.with(|cell| *cell.borrow_mut() = Some((form.clone(), window.clone())));
 
-    // One grid: the keys in a narrow column on the left, the answers filling the column's width on the right, so
-    // nothing runs past the pane (first build: a heading repeating the pinned one, and four buttons in one row
-    // wider than the column, the last one cut off under a horizontal scrollbar).
     let grid = gtk::Grid::new();
     grid.set_widget_name("audioshift-grid");
     grid.set_row_spacing(6);
@@ -126,9 +113,7 @@ pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::F
         grid.attach(&label, 0, row, 1, 1);
     };
 
-    // The camera by the file it shows, as the row's name plate names it; with two or more cameras, one choice of them
-    // (2026-11-20: the camera was only the one of the scene under the line, so the lower camera could not be shifted
-    // where the upper one is shown).
+    // The camera by the file it shows, as the row's name plate names it; with two or more, a choice of them.
     key("Camera", 0);
     let rows = camera_rows();
     let camera: gtk::Widget = if rows.len() < 2 {
@@ -174,7 +159,6 @@ pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::F
     camera.set_tooltip_text(Some(&shift::form_title(form.cam)));
     grid.attach(&camera, 1, 0, 1, 1);
 
-    // F3.13 S3: the reach, one choice of three, one linked row (2026-11-19: four choices laid two by two before).
     key("Applies to", 1);
     let reach = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     reach.set_widget_name("audioshift-reach");
@@ -234,8 +218,7 @@ pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::F
     stepper.set_halign(gtk::Align::Start);
     grid.attach(&stepper, 1, 3, 1, 1);
 
-    // F3.13 S3 (2026-11-20): what is moved to bring sound and picture together — the picture by default, so the sound
-    // stays in step with the other cameras at every cut; the sound as the other choice (the first build's only way).
+    // F3.13 S3: the picture moves by default, so the sound stays in step with the other cameras at every cut.
     key("Moves", 4);
     let moves = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     moves.set_widget_name("audioshift-moves");
@@ -263,20 +246,18 @@ pub(crate) fn show_audio_shift_form(window: &adw::ApplicationWindow, fx: &cut::F
     }
     grid.attach(&moves, 1, 4, 1, 1);
 
-    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given, and ↶ Undo is the way back.
+    // No Apply and no Cancel (F3.8 S5): every answer lands as given, and ↶ Undo is the way back.
     let footer = super::cut_form_buttons::form_note("audioshift");
 
     holder.append(&grid);
     holder.append(&footer);
     holder.set_visible(true);
     cut_form_live::begin(window, "audioshift");
-    // The Start entry lands on a pause like every other form's field.
     super::cut_form_buttons::wire_live_fields(window, "audioshift", |win| {
         let _ = land_audio_shift_form(win);
     });
 }
 
-/// The file a camera row shows, as its name plate says it; "camera N" when no recording sits on that row.
 fn camera_file(cam: i32) -> String {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let recordings = super::cut_cameras::session_recordings(&cut_);
@@ -289,7 +270,6 @@ fn camera_file(cam: i32) -> String {
     }
 }
 
-/// The camera rows of the cut, each by the file it shows: what the form's Camera choice offers.
 fn camera_rows() -> Vec<(i32, String)> {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let recordings = super::cut_cameras::session_recordings(&cut_);
@@ -299,12 +279,11 @@ fn camera_rows() -> Vec<(i32, String)> {
         .collect()
 }
 
-/// A reach's widget name: the record's spelling, read through [`shift::reach_of`] (so an older `""` is `scene`).
+/// Read through [`shift::reach_of`], so an older `""` is `scene`.
 pub fn reach_id(spelled: &str) -> &'static str {
     shift::reach_of(spelled)
 }
 
-/// The start as typed, or the form's when it does not read as a time.
 fn typed_start(window: &adw::ApplicationWindow, keep: f64) -> f64 {
     find_widget_by_name(window.upcast_ref(), "audioshift-field-start")
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
@@ -312,7 +291,6 @@ fn typed_start(window: &adw::ApplicationWindow, keep: f64) -> f64 {
         .unwrap_or(keep)
 }
 
-/// The shift as the stepper's field reads right now — a value typed but not yet past its pause counts.
 fn typed_shift(window: &adw::ApplicationWindow, keep: i64) -> i64 {
     find_widget_by_name(window.upcast_ref(), "audioshift-shift-entry")
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
@@ -321,9 +299,8 @@ fn typed_shift(window: &adw::ApplicationWindow, keep: i64) -> i64 {
         .unwrap_or(keep)
 }
 
-/// F3.13 S4: one answer. Reads the form back, hands it to [`shift::apply`] and lands the record through
-/// [`cut_form_live::land`] — in place on the shift the form was opened on, or as the new one the first valid answer
-/// creates. A refusal (a shift of nought, no scene of the camera at the start) writes nothing and shows in the form.
+/// F3.13 S4: lands in place on the shift the form was opened on, or as the new one the first valid answer creates.
+/// A refusal (a shift of nought, no scene of the camera at the start) writes nothing and shows in the form.
 pub fn land_audio_shift_form(window: &adw::ApplicationWindow) -> String {
     if !owns(window) {
         return "no audio shift form on this page \u{2014} press \u{21c6} Audio shift first"
@@ -343,9 +320,7 @@ pub fn land_audio_shift_form(window: &adw::ApplicationWindow) -> String {
         Ok(effect) => {
             let said = shift::placed_status(&effect);
             cut_form_live::land(window, "audioshift", effect, &said);
-            // Heard and seen at once: the player's offsets are re-read from the cut now, playing or paused, without
-            // waiting for the next tick or cue (the 2026-11-19 report: a shift set to 5 s changed nothing that could
-            // be heard). A shift that moves the picture cues the picture again at its new second.
+            // Offsets are re-read from the cut now, playing or paused; a picture shift cues it at its new second.
             if crate::ui::cut_picture::video_shown() {
                 let at = crate::ui::cut_record_play::playing_second()
                     .unwrap_or_else(|| crate::ui::line_position().t);
@@ -360,7 +335,7 @@ pub fn land_audio_shift_form(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-/// Esc closes an open form, and claims no other key; the shift stays as last written.
+/// Claims no other key; the shift stays as last written.
 pub fn press_audio_shift_esc(window: &adw::ApplicationWindow) -> Option<String> {
     if audio_shift_form_open().is_none() || !owns(window) {
         return None;
@@ -370,7 +345,6 @@ pub fn press_audio_shift_esc(window: &adw::ApplicationWindow) -> Option<String> 
     Some(said)
 }
 
-/// Esc releases an open form, wired after `set_content` like every other control.
 pub(crate) fn wire_audio_shift_esc(window: &adw::ApplicationWindow) {
     crate::ui::cut_form_buttons::wire_esc(window, press_audio_shift_esc);
 }

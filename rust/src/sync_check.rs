@@ -1,77 +1,61 @@
-//! 05 F2.16 Sync check (new, 2026-11-20) — after ▶ cuts, each camera whose own sound is off (its sound is another
-//! recording's, 04 F1.15) is asked whether its PICTURE is in step with that sound, and an audio shift (06 F3.13) is
-//! placed only where it is not.
-//!
-//! No model can time lips here: the audio.cpp models installed answer speech (who speaks when, `session.tsv`), and
-//! the vision model sees single frames. So the check is measured: a person moves while they speak, so the camera
-//! showing them moves most a moment after their words start. Each camera's movement (the mean change between
-//! successive 64×36 grey frames, 30 a second, read once with ffmpeg and cached) is correlated with the speech of the
-//! person on it, over every lag within ±3 s; where the correlation peaks is how late the picture runs. On the
-//! 10-interview that was +1.1 s for the guest's camera and about 0 for the host's (measured by hand first).
-//!
-//! The answer is trusted only when it peaks clearly and the recording's three thirds agree on it; a camera with
-//! shifts placed by hand that differ along the video is reported and left alone.
+//! 05 F2.16 Sync check: is each camera whose own sound is off in step with that sound? An audio shift (F3.13)
+//! is placed only where not. Measured: the camera's movement is correlated with its speaker's speech over ±3 s,
+//! trusted only when the peak is clear and the recording's thirds agree.
 
 use crate::cut::{Cut, Fx};
 use crate::textfmt::SessionLine;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Movement samples a second, on the camera file's own clock.
 pub const RATE: f64 = 30.0;
-/// The grey frame the movement is read from.
 pub const FRAME_W: usize = 64;
 pub const FRAME_H: usize = 36;
-/// How far either way a lag is looked for.
 pub const MAX_LAG_SECONDS: f64 = 3.0;
-/// A picture this far or further from its sound (beyond the shift in force) is off, and corrected.
+/// Beyond the shift in force, a picture this far from its sound is off and corrected.
 pub const OFF_SECONDS: f64 = 0.4;
-/// How close a third's answer must come to the whole recording's to count as agreeing.
+/// How close a third's answer must come to the whole recording's to agree.
 pub const AGREE_SECONDS: f64 = 0.5;
-/// The weakest correlation peak trusted at all.
 pub const MIN_PEAK: f64 = 0.03;
-/// The top of a curve: what stands within this share of its peak, whose middle is the answer.
+/// The top of a curve: what stands within this share of its peak.
 pub const PLATEAU: f64 = 0.8;
 
-/// One camera the check asks about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Camera {
-    /// The recording's name (its row name on the page).
     pub stem: String,
     pub file: PathBuf,
-    /// Where the recording's first second stands on the session clock.
     pub start: f64,
-    /// The camera row its scenes are shown from (`Seg::cam`).
     pub row: i32,
 }
 
-/// What one camera measured.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Measure {
-    /// How late the picture runs behind the sound, seconds (+ late).
+    /// Seconds the picture runs behind the sound (+ late).
     pub lag: f64,
-    /// The correlation where it peaks.
     pub peak: f64,
-    /// The same answer over each third of the recording, `None` where a third has no peak.
+    /// `None` where a third has no peak.
     pub thirds: Vec<Option<f64>>,
-    /// The speaker whose words the movement followed.
     pub speaker: String,
 }
 
-/// What the check does about one camera.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
-    /// In step: the shift in force (0 for none) is within [`OFF_SECONDS`] of what was measured.
-    InStep { lag: f64, kept: f64 },
-    /// Off: a shift of `lag` replaces what was in force.
-    Shift { lag: f64, was: f64 },
-    /// Nothing clear enough to act on.
-    Unsure { lag: Option<f64> },
-    /// Shifts placed by hand differ along the video: left as they are.
-    Mixed { lag: f64 },
+    /// The shift in force (0 for none) is within [`OFF_SECONDS`] of the measure.
+    InStep {
+        lag: f64,
+        kept: f64,
+    },
+    Shift {
+        lag: f64,
+        was: f64,
+    },
+    Unsure {
+        lag: Option<f64>,
+    },
+    /// Hand-placed shifts differ along the video: left as they are.
+    Mixed {
+        lag: f64,
+    },
 }
-
-// --- the measurement --------------------------------------------------------------------------------------
 
 fn change(before: &[u8], after: &[u8]) -> f32 {
     before
@@ -96,14 +80,13 @@ fn smooth(x: &[f32], half: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Slow changes (light, a person settling) taken out: a 10 s running mean subtracted.
+/// Slow changes (light, a person settling) out: a 10 s running mean subtracted.
 fn high_pass(x: &[f32]) -> Vec<f32> {
     let slow = smooth(x, (5.0 * RATE) as usize);
     x.iter().zip(slow).map(|(v, s)| v - s).collect()
 }
 
-/// When `speaker` speaks, on the camera file's clock (`start` is the file's first second on the session clock):
-/// 1 inside each of their lines, 0 elsewhere, `n` samples long.
+/// 1 inside each of `speaker`'s lines, 0 elsewhere, on the camera file's clock (`start` is its first second).
 pub fn activity(said: &[SessionLine], speaker: &str, start: f64, n: usize) -> Vec<f32> {
     let mut out = vec![0f32; n];
     for line in said.iter().filter(|line| line.who == speaker) {
@@ -116,8 +99,7 @@ pub fn activity(said: &[SessionLine], speaker: &str, start: f64, n: usize) -> Ve
     out
 }
 
-/// The correlation of speech at `t` with movement at `t + lag`, for every lag within ±[`MAX_LAG_SECONDS`], over the
-/// samples `from..to`. Both signals are already high-passed.
+/// Speech at `t` against movement at `t + lag` for every lag within ±[`MAX_LAG_SECONDS`]; both high-passed.
 pub fn curve(speech: &[f32], moved: &[f32], from: usize, to: usize) -> Vec<(f64, f64)> {
     let steps = (MAX_LAG_SECONDS * RATE).round() as i64;
     let n = moved.len().min(speech.len()) as i64;
@@ -139,9 +121,8 @@ pub fn curve(speech: &[f32], moved: &[f32], from: usize, to: usize) -> Vec<(f64,
         .collect()
 }
 
-/// Where a curve peaks: the middle of the stretch around its highest point that stands within [`PLATEAU`] of it,
-/// weighted by height. A person's movement leads or trails their words by a varying beat, so the top is a plateau,
-/// and its middle is steadier than its single highest sample. `None` for a curve that never rises above 0.
+/// The height-weighted middle of the plateau within [`PLATEAU`] of the top, steadier than its highest sample;
+/// `None` for a curve that never rises above 0.
 pub fn peak_of(curve: &[(f64, f64)]) -> Option<(f64, f64)> {
     let (top, &(_, peak)) = curve
         .iter()
@@ -167,8 +148,7 @@ pub fn peak_of(curve: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((weighted / weight, peak))
 }
 
-/// Measure one camera's `moved` series against the speech of each of `speakers`: the one whose words its movement
-/// follows best is the person on it. `None` with no speaker or no peak.
+/// The speaker whose words the movement follows best is the person on it; `None` with no speaker or no peak.
 pub fn measure(
     moved: &[f32],
     said: &[SessionLine],
@@ -207,8 +187,7 @@ pub fn measure(
     Some(found)
 }
 
-/// Is a measure clear enough to act on: a real peak, and at least two of the three thirds within
-/// [`AGREE_SECONDS`] of the whole recording's answer.
+/// A real peak, and at least two of the three thirds within [`AGREE_SECONDS`] of the whole answer.
 pub fn sure(found: &Measure) -> bool {
     let agreeing = found
         .thirds
@@ -219,10 +198,7 @@ pub fn sure(found: &Measure) -> bool {
     found.peak >= MIN_PEAK && agreeing >= 2
 }
 
-// --- what is in force, and what to do -----------------------------------------------------------------------
-
-/// What to do about one camera: shift it only when the measure is sure and differs from what is in force by
-/// [`OFF_SECONDS`] or more.
+/// Shift only when the measure is sure and differs from what is in force by [`OFF_SECONDS`] or more.
 pub fn decide(found: Option<&Measure>, in_force: Option<f64>) -> Verdict {
     let Some(found) = found.filter(|found| sure(found)) else {
         return Verdict::Unsure {
@@ -237,8 +213,7 @@ pub fn decide(found: Option<&Measure>, in_force: Option<f64>) -> Verdict {
     }
 }
 
-/// The seconds `camera`'s take answers for on its row: from its start (0 for the row's first take, so a shift
-/// still reaches back to the video's first second) to the next take's start on the same row.
+/// From its start (0 for the row's first take, so a shift reaches the video's first second) to the next take's.
 pub fn take_span(cameras: &[Camera], camera: &Camera) -> (f64, f64) {
     let mut starts: Vec<f64> = cameras
         .iter()
@@ -260,7 +235,6 @@ pub fn take_span(cameras: &[Camera], camera: &Camera) -> (f64, f64) {
     (from, to)
 }
 
-/// [`in_force`] over the scenes of row `row` whose middle falls in `from..to`.
 pub fn in_force_over(cut: &Cut, row: i32, from: f64, to: f64) -> Option<f64> {
     let delays: Vec<f64> = cut
         .segs
@@ -281,9 +255,7 @@ pub fn in_force_over(cut: &Cut, row: i32, from: f64, to: f64) -> Option<f64> {
         .then_some(first)
 }
 
-/// [`corrected`] over `from..to` only: the row's shifts placed in those seconds give way to one at `from`, and a
-/// later take's own shifts stand. A take that does not run to the end hands its seconds back at `to`: the shift in
-/// force there before is placed again, so the take after keeps what it had.
+/// [`corrected`] over `from..to` only; a take that ends early places the earlier shift again at `to`.
 pub fn corrected_over(cut: &Cut, row: i32, lag: f64, from: f64, to: f64) -> Cut {
     let after = to
         .is_finite()
@@ -319,7 +291,6 @@ fn seconds(value: f64) -> String {
     format!("{value:+.1}s")
 }
 
-/// The log line for one camera.
 pub fn line_for(name: &str, verdict: &Verdict) -> String {
     match verdict {
         Verdict::InStep { lag, kept } if kept.abs() < 0.0005 => format!(
@@ -353,7 +324,6 @@ pub fn line_for(name: &str, verdict: &Verdict) -> String {
     }
 }
 
-/// The status line after the check: how many cameras were asked and how many were shifted.
 pub fn summary(cameras: usize, shifted: usize) -> String {
     match shifted {
         0 => format!(
@@ -365,9 +335,6 @@ pub fn summary(cameras: usize, shifted: usize) -> String {
     }
 }
 
-// --- the camera's movement, read once ------------------------------------------------------------------------
-
-/// Where a camera's movement series is kept.
 pub fn motion_file(tree: &crate::layout::Tree, stem: &str) -> PathBuf {
     tree.dir().join("cache/motion").join(format!("{stem}.f32"))
 }
@@ -383,8 +350,7 @@ fn stamp_of(file: &Path) -> Option<String> {
     Some(format!("{} {secs}\n", meta.len()))
 }
 
-/// A camera's movement series: from the cache when the file is the one it was read from (size and time), else read
-/// with ffmpeg (every frame at [`RATE`], [`FRAME_W`]×[`FRAME_H`] grey) and kept.
+/// From the cache when the file matches (size and time), else read with ffmpeg and kept.
 pub fn motion_of_file(
     tree: &crate::layout::Tree,
     ffmpeg: &str,
@@ -446,8 +412,7 @@ pub fn motion_of_file(
     Ok(series)
 }
 
-/// Whose words a camera's movement is measured against: the person `prepare/who.json` puts on it (its camera named
-/// as the recording, or the recording a copy of it, `cam1` for `cam1.deblurred`), else every speaker.
+/// The person `prepare/who.json` puts on the camera (or on the recording it copies), else every speaker.
 pub fn speakers_for(
     stem: &str,
     people: &[crate::who::Person],
@@ -469,8 +434,6 @@ pub fn speakers_for(
     out
 }
 
-/// The whole check over `cut`: each camera measured, decided and, where off, corrected. Answers the cut as it ends
-/// up and one log line per camera.
 #[allow(clippy::too_many_arguments)] // the session's pieces, each read once by the caller
 pub fn check(
     tree: &crate::layout::Tree,
@@ -499,9 +462,7 @@ pub fn check(
         };
         let speakers = speakers_for(&camera.stem, people, said);
         let found = measure(&moved, said, camera.start, &speakers);
-        // A row may hold several takes one after another: each answers for its own seconds, from its start to the
-        // next take's on that row (first rewrite: each file's verdict replaced the whole row's shifts, so the last
-        // take measured won for all of them).
+        // A row may hold several takes; each answers for its own seconds only.
         let (from, to) = take_span(cameras, camera);
         let verdict = decide(found.as_ref(), in_force_over(&out, camera.row, from, to));
         if let Verdict::Shift { lag, .. } = verdict {

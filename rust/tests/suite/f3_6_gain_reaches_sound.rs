@@ -1,14 +1,5 @@
-// F3.6 S5 (`applied in the preview even while paused`, `overlapping gains multiply`) — the gain reaches SOUND.
-//
-// `tests/suite/volume_form_widgets.rs` proves the form: its five fields, the refusal, the landed answer's status line and one ↶
-// taking the record back. `tests/suite/cut_volume_hand.rs` proves `fx_volume`'s arithmetic. Neither proves the clause
-// this file is about, because until now nothing consumed the answer at all: `ui::paused_preview_gain` had no
-// caller, so a parked red line inside a raised passage computed 2.0 and told nobody. What closes that gap is
-// `ui::cut_volume_hear::apply_paused_gain` handing the number to the footage leg, and the only honest proof of
-// a hand is the receiving player: here the built-in player (`play_built_in`, a real `playbin` over a real clip),
-// whose volume PROPERTY this test reads back. (Until 2026-11-19 the receiver was a named player program's
-// `--volume` argv; the footage plays only through the built-in player now.)
-//
+// F3.6 S5 (`applied in the preview even while paused`, `overlapping gains multiply`): the gain reaches sound, read
+// back as the volume property of the built-in player (a real `playbin` over a real clip).
 // One `#[test]`, ordered blocks: the player's pipeline belongs to the thread the window runs on.
 
 use std::process::Command;
@@ -38,7 +29,6 @@ static RAN_SCENE_MUTE: AtomicBool = AtomicBool::new(false);
 /// A second inside every passage this file builds, comfortably past any fade and before any fade-out.
 const AT: f64 = 10.0;
 
-/// Bounded wait for what the player holds: no bare sleep, and the loop exits the moment the value is there.
 fn wait_until(what: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(4);
     while Instant::now() < deadline {
@@ -74,8 +64,7 @@ fn write_tape(tape: &std::path::Path) {
     assert!(made.success(), "the test clip was written");
 }
 
-/// Hand the built-in player the tape, paused at `at`: a gain is asked of the player that holds a file, which ▶
-/// establishes in the app before its tick hands one.
+/// Hand the built-in player the tape, paused at `at`: a gain is asked only of a player that holds a file.
 fn cue_footage(tape: &str, at: f64) {
     assert!(
         naivepost::play_built_in::available(),
@@ -89,7 +78,6 @@ fn asked_volume() -> Option<String> {
     naivepost::play_built_in::volume_for_test().map(spoken)
 }
 
-/// Wait for the loudness this second deserves, and fail with what the player DOES hold if it never arrives.
 fn wait_for_volume(want: &str) {
     let ok = wait_until(|| asked_volume().as_deref() == Some(want));
     assert!(
@@ -99,19 +87,15 @@ fn wait_for_volume(want: &str) {
     );
 }
 
-/// The gain the slider holds by default: full, i.e. `cut_hear::VOLUME_DEFAULT`, so a passage untouched by any
-/// volume record is asked for at exactly that number.
+/// Full (`cut_hear::VOLUME_DEFAULT`): a passage no volume record touches is asked for at exactly that.
 fn slider_gain() -> f64 {
     ui::preview_volume()
 }
 
-/// How the player must be asked for a gain: three decimals, the app's own rounding.
 fn spoken(gain: f64) -> String {
     format!("{:.3}", gain)
 }
 
-/// A volume record over `AT`, built the way `fx_volume::apply` builds one (so the numbers are the record's, not
-/// a fixture's), from a percent rather than a factor.
 fn volume(percent: f64, dur: f64) -> Fx {
     fx_volume::apply(&fx_volume::Form {
         t: AT - 1.0,
@@ -133,9 +117,7 @@ fn round(app: &adw::Application) {
     let tape = root.join("tape.mkv");
     write_tape(&tape);
 
-    // --- S5: a PAUSED line inside a raised passage is heard at that loudness --------------------------
-    // The window is on the Cut page with a plain cut; the footage leg is started through the program's own cue
-    // door, and the transport is left NOT playing, which is the state §S5 names.
+    // S5: a paused line inside a raised passage is heard at that loudness.
     let window = cut_page(app, &Cut::default());
     assert!(
         !ui::preview_player().transport.playing,
@@ -146,8 +128,7 @@ fn round(app: &adw::Application) {
     // A loudness nobody asks for, so the baseline below is the line's own ask and not the player's default.
     play_back::set_volume(0.123);
     let flat = spoken(slider_gain());
-    // Baseline: with nothing over the second the ask is the slider's own level, and moving the line asks it
-    // even there.
+    // Baseline: with nothing over the second the ask is the slider's own level.
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
     wait_for_volume(&flat);
@@ -155,15 +136,12 @@ fn round(app: &adw::Application) {
     let mut cut_ = ui::window_preview::newest_review_cut();
     cut_.fx.push(volume(200.0, 4.0));
     ui::seed_review_cut(&cut_);
-    // The line moves INSIDE the raised passage while paused: this is the press §S5 is about.
     ui::set_line_position(&window, LinePos { t: AT });
     settle();
     wait_for_volume(&spoken(fx_volume::DEFAULT_GAIN));
     RAN_PAUSED.store(true, Ordering::SeqCst);
 
-    // --- S5: overlapping gains MULTIPLY ---------------------------------------------------------------
-    // A second record over the same seconds, deliberately starting earlier so the line's move alone cannot be
-    // what changes the answer: 200 % × 150 % is 3.0, not 2.5 and not whichever was placed last.
+    // S5: overlapping gains multiply; the second record starts earlier, so 200 % × 150 % must be 3.0.
     let mut both = ui::window_preview::newest_review_cut();
     both.fx.push({
         let mut second = volume(150.0, 8.0);
@@ -177,8 +155,7 @@ fn round(app: &adw::Application) {
     wait_for_volume(&spoken(product));
     RAN_MULTIPLY.store(true, Ordering::SeqCst);
 
-    // --- S5: the ceiling is playbin's, not the multiplication's --------------------------------------
-    // Two big lifts would multiply past what the volume property takes; the ask stops at `cut_hear::MAX_GAIN`.
+    // S5: the ask stops at `cut_hear::MAX_GAIN`, the most the volume property takes.
     let mut huge = ui::window_preview::newest_review_cut();
     huge.fx.push(volume(1000.0, 6.0));
     ui::seed_review_cut(&huge);
@@ -187,9 +164,7 @@ fn round(app: &adw::Application) {
     wait_for_volume(&spoken(cut_hear::MAX_GAIN));
     RAN_CEILING.store(true, Ordering::SeqCst);
 
-    // --- S5: silence is an ask too ---------------------------------------------------------------------
-    // A passage recorded too loudly is turned down to nothing; §A.6 counts 0 % as silence, and silence that
-    // never reaches the player is just a quieter bug.
+    // S5: 0 % is silence (§A.6), and an ask too.
     let mut quiet = ui::window_preview::newest_review_cut();
     quiet.fx = vec![volume(0.0, 6.0)];
     ui::seed_review_cut(&quiet);
@@ -198,9 +173,7 @@ fn round(app: &adw::Application) {
     wait_for_volume("0.000");
     RAN_SILENT.store(true, Ordering::SeqCst);
 
-    // --- S5: ↶ puts the recorded loudness back ---------------------------------------------------------
-    // Undo took the record away, so the second is the slider's own again. Asked through the same move-the-line
-    // door, because that is the only way a person finds out.
+    // S5: ↶ takes the record away, so the second is the slider's own again.
     let mut plain = ui::window_preview::newest_review_cut();
     plain.fx.clear();
     ui::seed_review_cut(&plain);
@@ -209,11 +182,7 @@ fn round(app: &adw::Application) {
     wait_for_volume(&flat);
     RAN_UNDO.store(true, Ordering::SeqCst);
 
-    // --- the wire: the typed percent is the number the player gets ----------------------------------------
-    // Mark a band, open the form the way the dropdown row does, type a percent into the field and let it land
-    // after the form's pause (F3.8 S5: no Apply) — and read the result off the player rather than off a slot. This is the half no widget test can see:
-    // `volume_form_widgets.rs` already pins the status line and the record, so nothing is repeated here except
-    // the sentence that says WHY the gain is safe to try, checked once to tie the two halves together.
+    // The wire: a percent typed into the form lands after its pause (F3.8 S5) and is the number the player gets.
     {
         let wired = cut_page(app, &Cut::default());
         let band = ui::draw_selection(
@@ -242,8 +211,7 @@ fn round(app: &adw::Application) {
             "the landed answer's own sentence ties the record to this file's claim: {}",
             status_text(&wired)
         );
-        // The record exists (the form's job) and the line lands inside it (this file's job): the percent typed into
-        // the field is the number the player is asked for, multiplied by the slider it was applied under.
+        // The typed percent times the slider it was applied under is what the player is asked.
         let placed_cut = ui::window_preview::newest_review_cut();
         let placed = placed_cut
             .fx
@@ -263,11 +231,8 @@ fn round(app: &adw::Application) {
         wired.close();
     }
 
-    // --- F2.5: a scene its badge silences is heard at 0, by ▶ and by ▶✂ alike -------------------------
-    // A heard scene up to AT and a silenced one after it; each preview plays across the seam on its own tick,
-    // and the player must go to 0 there, as the render leaves that scene's sound out. (2026-11-23: ▶'s tick had
-    // asked the player nothing since the cut's lanes went, and ▶✂ never asked the scene's mute at all.)
-    // Its own window: a preview's ticks belong to the newest one, and the wire block's has just closed.
+    // F2.5: a scene its badge silences is heard at 0 across the seam, by ▶ and ▶✂ alike, as the render leaves it out.
+    // Its own window: a preview's ticks belong to the newest one.
     let seamed = cut_page(
         app,
         &Cut {
@@ -324,8 +289,7 @@ fn round(app: &adw::Application) {
 
 #[test]
 fn f3_6_s5_the_gain_reaches_sound() {
-    // Pin cwd to our own temp root BEFORE anything builds: the press resolves the project through
-    // `startup::session_dir(current_dir())`, and leaving it at `rust/` writes a stray session folder into the repo.
+    // Pin cwd to a temp root before anything builds, or the press writes a session folder into `rust/`.
     let root = naivepost::startup::session_dir(
         &std::env::temp_dir().join(format!("np-f36-sound-{}", std::process::id())),
     );

@@ -1,7 +1,5 @@
-//! §04-prepare through the pointer: the sources list's row controls (🎥 footage, 🎤 voice, 🗣 split, the track menu
-//! and its ticks, 🗑) and the run bar's ▶ pressed with REAL input (`common::real_input`: xdotool on the test's X
-//! display, GTK's own event route), each effect asserted on the session. §03-shell §4 specifies the row; the list
-//! lives on this page. The servers are pointed at a port nothing listens on, so ▶ ends on its own refusal.
+//! §04-prepare through the pointer: the source row controls and ▶ pressed with real input (xdotool), each effect
+//! asserted on the session. The servers point at a dead port, so ▶ ends on its own refusal.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,10 +14,8 @@ use crate::common::real_input::{drain, real_click_centre};
 
 static RAN: AtomicBool = AtomicBool::new(false);
 
-/// No server answers here.
 const NOBODY: &str = "http://127.0.0.1:1";
 
-/// A 2 s video with `voices` audio streams.
 fn video(at: &Path, voices: usize) {
     let mut command = std::process::Command::new("ffmpeg");
     command.args([
@@ -103,15 +99,13 @@ fn sec_04_prepare_every_surface_answers_real_input() {
         common::settle_workers();
         common::settle();
 
-        // Each row's stream count is probed on a worker and the list is redrawn when it lands: pressed before
-        // that, a click can land on a row the redraw is about to replace.
+        // Track counts are probed on a worker and the list redrawn: a click before that hits a row being replaced.
         common::wait_until("the two-stream row grows its track menu", || {
             common::find_named(&window, "track-0").is_some()
         });
         common::settle_workers();
         common::settle();
 
-        // 🎥: a click takes the recording off footage, a second puts it back.
         let footage = named(&window, "footage-0");
         real_click_centre(&footage);
         assert!(
@@ -122,7 +116,6 @@ fn sec_04_prepare_every_surface_answers_real_input() {
         real_click_centre(&footage);
         assert!(source(0).footage, "a second click put it back");
 
-        // 🎤: a click moves the row to the next voice and the face shows its number.
         real_click_centre(&named(&window, "narrator-0"));
         let voice = source(0).narrator;
         let face = named(&window, "narrator-face-0")
@@ -134,7 +127,6 @@ fn sec_04_prepare_every_surface_answers_real_input() {
             face.text()
         );
 
-        // 🗣: a click asks for the voice to be split off on ▶, a second takes the wish back.
         let split = named(&window, "separate-0");
         real_click_centre(&split);
         assert!(
@@ -145,7 +137,6 @@ fn sec_04_prepare_every_surface_answers_real_input() {
         real_click_centre(&split);
         assert!(!source(0).sepvoice, "a second click took it back");
 
-        // The track menu of the two-stream file: a click opens it, a click on the second tick hears both.
         let menu = named(&window, "track-0");
         real_click_centre(&menu);
         drain(Duration::from_millis(50), Duration::from_millis(400));
@@ -182,7 +173,6 @@ fn sec_04_prepare_every_surface_answers_real_input() {
             assert!(!popover.is_visible(), "Escape closed the track menu");
         }
 
-        // 🗑: a click takes the second recording out of the session.
         real_click_centre(&named(&window, "remove-1"));
         assert_eq!(
             ui::session_handle().borrow().sources.len(),
@@ -191,7 +181,6 @@ fn sec_04_prepare_every_surface_answers_real_input() {
             status(&window)
         );
 
-        // F1.1 and §03-shell §2: ▶ reaches the Prepare run, which ends on its own refusal with nobody serving.
         let before = status(&window);
         real_click_centre(&ui::play_button(&window).expect("the run bar's \u{25b6}"));
         assert!(

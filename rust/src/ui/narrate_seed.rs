@@ -4,24 +4,18 @@ use crate::layout::Tree;
 use crate::narrate_data;
 use crate::ui::narrate_page::NarrateState;
 
-/// The page's own pitch door, whichever control moved it: the slider's debounced wire and the keyboard step
-/// both call THIS, so one writer touches `narrate/pitch.txt`, beside S4's invalidation of the shifted copy
-/// (the base stays and re-shifts). `None` = no folder open, or it worked.
+/// The one writer of `narrate/pitch.txt`, with S4's invalidation of the shifted copy. `None` = no folder, or done.
 pub fn note_pitch_for_session(semitones: f64) -> Option<String> {
     let tree = crate::ui::window::narrate_session_tree()?;
     crate::voice_ref::invalidate_for_change(&tree, crate::voice_ref::Changed::Pitch);
-    // §07-narrate#3-data: `narrate/pitch.txt` is what makes the shift survive the window. A reason reaches
-    // the log rather than the status line: the sentence the press prints is about the VOICE, and losing the
-    // shift silently is worse than a second line saying it did not persist.
+    // A reason reaches the log rather than the status line, which is about the voice.
     narrate_data::write_pitch(&tree, semitones).err()
 }
 
-/// `narrate/takes.json` after either take door moved the list, with S4's invalidation beside it (§07's takes
-/// row): each press cuts the reference from different seconds. `None` = nothing to write, or it worked.
+/// `narrate/takes.json` after either take door, with S4's invalidation. `None` = nothing to write, or done.
 pub fn note_takes_for_session(takes: &[(f64, f64)]) -> Option<String> {
     let tree = crate::ui::window::narrate_session_tree()?;
     let voice = crate::ui::narrate_page::read_state().voice;
-    // With its recording gone the picks have nowhere to go, and the reference is all that is left of the voice.
     let project = crate::project::load(tree.dir()).ok()?;
     if crate::narrate_band_face::tape(&tree, &project, &voice).is_empty()
         && tree.voice_ref_base_wav().exists()
@@ -32,8 +26,7 @@ pub fn note_takes_for_session(takes: &[(f64, f64)]) -> Option<String> {
     note_takes(&tree, &voice, takes)
 }
 
-/// `narrate/voice.txt` after a voice pick, plus S4's invalidation of the reference cut from the old one
-/// (§07-narrate#3-data). `Err` says the id could not be stored.
+/// `narrate/voice.txt` after a pick, with S4's invalidation of the old reference.
 pub fn note_voice_for_session(id: &str) -> Result<(), String> {
     let Some(tree) = crate::ui::window::narrate_session_tree() else {
         return Ok(());
@@ -84,8 +77,7 @@ pub fn load_page(tree: &Tree, line: f64) -> NarrateState {
         voice_files: crate::voices::list_wavs(&crate::ui::narrate_voices::voices_folder()),
         voice: project_voice(tree),
         covered_spans: crate::timeline::filmed_runs(&crate::ui::cut_folds::page_recordings()),
-        // Whether a line's clip is filmed is asked per line of `covered_spans` (`narrate_page::line_covered`);
-        // this flag only turns that answer off.
+        // Whether a line's clip is filmed is asked per line of `covered_spans`; this only turns that answer off.
         recording_covers_clip: true,
         ..NarrateState::default()
     };
@@ -94,9 +86,7 @@ pub fn load_page(tree: &Tree, line: f64) -> NarrateState {
     state
 }
 
-/// The project's voice as both pages open on it: `voice.txt`; with none, the project's own narrator when
-/// Prepare tagged one (the prototype's `voiceID`), else no voice at all: a default nobody stored is not a choice
-/// to refuse, and Produce's stamp weighs the same answer Narrate shows.
+/// `voice.txt`; with none, the narrator Prepare tagged, else no voice: a default nobody stored is not a choice.
 pub fn project_voice(tree: &Tree) -> String {
     if tree.voice_txt().is_file() || take_recording_key(tree).is_some() {
         narrate_data::read_voice(tree)
@@ -105,9 +95,7 @@ pub fn project_voice(tree: &Tree) -> String {
     }
 }
 
-/// What the page shows when it opens, seeded from the project's own files (§07-narrate#3-data): the voice
-/// row, the slider's shift and the take list come off disk rather than from defaults. Only a file that EXISTS
-/// is copied over, so a project that never touched the slider keeps what the flow published.
+/// The voice, the slider's shift and the take list come off disk; only a file that exists is copied over.
 pub fn seed_from_disk(tree: &Tree, mut state: NarrateState) -> NarrateState {
     if tree.voice_txt().is_file() {
         state.voice = narrate_data::read_voice(tree);
@@ -121,9 +109,7 @@ pub fn seed_from_disk(tree: &Tree, mut state: NarrateState) -> NarrateState {
     state
 }
 
-/// What the page shows when it opens: the takes this project left in `narrate/takes.json`, each under the
-/// recording it was cut from, as the band shows them, in seconds of the voice's tape
-/// ([`crate::narrate_tape::Tape::takes_on`]). Empty for a voice with no recording, or when nothing was picked.
+/// In seconds of the voice's tape ([`crate::narrate_tape::Tape::takes_on`]); empty with no recording or picks.
 pub fn stored_takes(tree: &Tree, voice: &str) -> Vec<(f64, f64)> {
     let Ok(project) = crate::project::load(tree.dir()) else {
         return Vec::new();
@@ -132,9 +118,7 @@ pub fn stored_takes(tree: &Tree, voice: &str) -> Vec<(f64, f64)> {
     tape.takes_on(&narrate_data::load_takes(tree).unwrap_or_default())
 }
 
-/// The recording the takes belong to: the project's narrator 1, keyed by its own stem (§07's takes row —
-/// keyed by RECORDING, so re-tagging a slot never hands one person's takes to another). Same lookup the
-/// speaking leg uses; `None` when the project tagged no narrator.
+/// Narrator 1's own stem: keyed by recording, so re-tagging a slot never hands one person's takes to another.
 pub fn take_recording_key(tree: &Tree) -> Option<String> {
     let project = crate::project::load(tree.dir()).ok()?;
     let source = project.sources.iter().find(|source| source.narrator == 1)?;
@@ -145,7 +129,6 @@ pub fn take_recording_key(tree: &Tree) -> Option<String> {
 pub fn note_takes(tree: &Tree, voice: &str, takes: &[(f64, f64)]) -> Option<String> {
     let project = crate::project::load(tree.dir()).ok()?;
     let tape = crate::narrate_band_face::tape(tree, &project, voice);
-    // No recording behind the voice: there is nothing to file the picks under, so nothing is written.
     if tape.is_empty() {
         return None;
     }
@@ -153,7 +136,7 @@ pub fn note_takes(tree: &Tree, voice: &str, takes: &[(f64, f64)]) -> Option<Stri
         Ok(stored) => stored,
         Err(why) => return Some(why),
     };
-    // The last take off the band: "no takes left" has to be true of the seconds outside the cut as well.
+    // "No takes left" has to be true of the seconds outside the cut as well.
     if takes.is_empty() {
         for recording in stored.keys().filter(|base| tape.bases().contains(base)) {
             if let Err(why) = narrate_data::save_takes(tree, recording, &[]) {

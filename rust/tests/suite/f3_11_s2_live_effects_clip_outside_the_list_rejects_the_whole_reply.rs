@@ -1,9 +1,5 @@
-//! F3.11 S2 over a socket: a reply naming a clip outside the list costs the WHOLE reply, is said back, and
-//! owes exactly one retry — never a third ask. One scenario per binary (`XDG_CONFIG_HOME`/cwd are
-//! process-wide) — see `captions_wire_harness.rs`.
-//!
-//! The page's own door drives it (`ui::run_effects_pass`), so the rejection travels the route a ✨ Decorations
-//! press takes: telephone → [`naivepost::cut_effects_pass::place`] → the status row and the log.
+//! F3.11 S2 over a socket, through `ui::run_effects_pass`: a reply naming a clip outside the list costs the whole
+//! reply, is said back, and owes exactly one retry, never a third ask. One scenario per binary.
 
 use crate::suite::captions_wire_harness as harness;
 
@@ -12,7 +8,6 @@ use naivepost::effects_ask;
 use naivepost::tools::clips::Clips;
 use serde_json::json;
 
-/// The User Context every ask here uses.
 const CTX: &str = "Punch in on the score, hold the ending.";
 
 /// Three clips of 20 s each at their session seconds — the batch the page would build from three kept segments.
@@ -29,8 +24,7 @@ fn fx(clip: u32, kind: &str, start: f64, end: f64) -> serde_json::Value {
     json!({"clip": clip, "kind": kind, "start": start, "end": end})
 }
 
-/// How many asks this fake has ANSWERED on the wire, counted by timed rows: §09 §10 writes one per
-/// REQUEST, and marks a cache hit's line `cache`, so that line is not a dial.
+/// Asks answered on the wire, counted by timed rows: a cache hit's row is marked `cache` and is not a dial.
 fn asked(fixture: &Fixture) -> usize {
     read(&fixture.tree.requests_tsv())
         .lines()
@@ -44,9 +38,7 @@ fn asked(fixture: &Fixture) -> usize {
 #[test]
 fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_reply_and_retries() {
     let fixture = fixture("f311-s2-outside");
-    // Round one names clip 9 of a three-clip batch beside a decoration that would have been fine; round two
-    // answers about a clip that exists. Both replies are scripted, so the second one can only arrive if the
-    // pass really dialled again.
+    // Round one names clip 9 of three; round two answers about a clip that exists and can only arrive by a new dial.
     let llm = FakeLlm::start(vec![
         effects_json(&[fx(2, "zoom", 1.0, 4.0), fx(9, "stop", 2.0, 4.0)]),
         effects_json(&[fx(2, "zoom", 1.0, 4.0)]),
@@ -62,8 +54,7 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
     );
     assert_eq!(asked(&fixture), 1, "one request for one round");
 
-    // S2 (`a clip outside the list rejects the whole reply`). Nothing is placed, and the sentence is the spec's
-    // own, spelled by `cut_captions::clip_outside` so all three passes phrase it alike.
+    // S2: nothing is placed, and the sentence is `cut_captions::clip_outside`'s, alike in all three passes.
     let rejected = naivepost::cut_effects_pass::place(&batch, &first.calls);
     assert!(
         !rejected.fault.is_none(),
@@ -84,8 +75,7 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
         "the reason is said back before the call is put again"
     );
 
-    // S4's retry budget: one more round, and a third never happens. Each round asks afresh, so the second ask
-    // keys elsewhere in the cache rather than reading back what was just rejected.
+    // S4's retry budget: one more round, keyed afresh, and never a third.
     let second = effects_ask::ask_noted(&fixture.tree, CTX, &batch, &[], &[], &[], 2, &|| false);
     assert_eq!(second.calls.len(), 1, "the retry got its own answer");
     assert_eq!(asked(&fixture), 2, "two rounds, two requests: {CTX}");
@@ -98,9 +88,7 @@ fn f3_11_s2_live_effects_reply_naming_a_clip_outside_the_list_loses_the_whole_re
     );
     assert_eq!(placed.effects[0].kind, "zoom");
 
-    // The give-up line exists for a reply that stays unusable after both rounds — see
-    // `f3_11_s5_live_effects_two_rounds_then_the_give_up_line`; here the second round answered, so the pass
-    // would report what landed rather than the failure.
+    // The second round answered, so the pass reports what landed, not the give-up line.
     assert_eq!(
         naivepost::cut_effects_pass::placed(1),
         ">>> effects: 1 decoration(s)"
