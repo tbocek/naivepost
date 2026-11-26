@@ -560,6 +560,11 @@ pub fn cut() -> Vec<Param> {
             "cut_review::REVIEW_PAD_SECONDS",
         ),
         param(
+            "P.policy.reviewAfterSeconds",
+            num(cut_review::REVIEW_AFTER_SECONDS),
+            "cut_review::REVIEW_AFTER_SECONDS",
+        ),
+        param(
             "P.policy.targetLengthSeconds",
             format!("{} (none)", num(naivepost::project::Policy::default().target_length_seconds.value)),
             "project::Policy::target_length_seconds",

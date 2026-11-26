@@ -7,8 +7,11 @@ use crate::{
     tools,
 };
 
-/// `P.policy.reviewPadSeconds`: the finished video heard each side of a join.
+/// `P.policy.reviewPadSeconds`: the finished video heard before a join.
 pub const REVIEW_PAD_SECONDS: f64 = 10.0;
+
+/// `P.policy.reviewAfterSeconds`: the finished video heard after a join, half the run-up (2026-11-26).
+pub const REVIEW_AFTER_SECONDS: f64 = 5.0;
 
 /// S1's refusal; [`cut_screen::can_review`] owns the greyed rule.
 pub fn refused(cut: &Cut) -> Option<&'static str> {
@@ -30,7 +33,7 @@ pub fn window(segs: &[Seg], join: usize) -> Window {
     let (before, after) = (&segs[join], &segs[join + 1]);
     Window {
         from: before.s.max(before.e - REVIEW_PAD_SECONDS),
-        to: after.e.min(after.s + REVIEW_PAD_SECONDS),
+        to: after.e.min(after.s + REVIEW_AFTER_SECONDS),
     }
 }
 
@@ -61,10 +64,11 @@ pub fn start_from_line(cut: &Cut, line: f64) -> (usize, Start) {
 
 pub fn reviewing_status(cut: &Cut, join: usize) -> String {
     format!(
-        "reviewing cut {} of {} \u{2014} {:.0} s before and after the join at {}",
+        "reviewing cut {} of {} \u{2014} {:.0} s before and {:.0} s after the join at {}",
         join + 1,
         joins(cut),
         REVIEW_PAD_SECONDS,
+        REVIEW_AFTER_SECONDS,
         tools::mm_ss(cut.segs[join].e)
     )
 }

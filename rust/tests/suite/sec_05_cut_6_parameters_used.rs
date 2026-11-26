@@ -112,7 +112,7 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         .into_iter()
         .map(|p| p.id.to_string())
         .collect();
-    let number_rows: [(&str, f64); 19] = [
+    let number_rows: [(&str, f64); 20] = [
         ("P.policy.minSceneSeconds", 1.0),
         ("P.eng.minPieceSeconds", 0.04),
         ("P.policy.snapToleranceSeconds", 5.0),
@@ -121,6 +121,7 @@ fn sec_05_cut_6_parameters_used_s7_every_id_6_names_has_a_row_with_6s_number() {
         ("P.policy.deadAirKeepSeconds", 0.5),
         ("P.eng.seamMaxSeconds", 1.5),
         ("P.policy.reviewPadSeconds", 10.0),
+        ("P.policy.reviewAfterSeconds", 5.0),
         ("P.policy.maxSpeedRate", 4.0),
         ("P.policy.insertDefaultSeconds", 4.0),
         ("preview.playTickMs", 100.0),

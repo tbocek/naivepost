@@ -95,7 +95,7 @@ flowchart TD
   W -- "in a join's window" --> PLAY["play on"]
   W -- "between windows" --> SEEK["seek to the next join's run-up"]
   W -- "past the last join" --> FIRST["back to the first join"]
-  PLAY --> S["“reviewing cut N of M — 10 s before and after the join at m:ss”"]
+  PLAY --> S["“reviewing cut N of M — 10 s before and 5 s after the join at m:ss”"]
   SEEK --> S
   FIRST --> S
   S --> N{"after the last join?"}
@@ -107,7 +107,7 @@ flowchart TD
   classDef ask fill:#e8eefc,stroke:#3a63c8,color:#1a1a1a
 ```
 
-S1 Greyed with fewer than two clips ("nothing to review — a cut needs two clips to have a join between them"). S2 Start from the red line: inside a join's window (P.policy.reviewPadSeconds = 10 s either side of the join, clamped to the clips) → play on; between windows → seek to the next join's run-up; past the last → first join. S3 Play as the cut; once the seconds after a join have played, seek to the next run-up, or play on into it if already behind the line. S4 Status "reviewing cut N of M — 10 s before and after the join at m:ss"; after the last: pause, "reviewed all N cuts". S5 ▶✂✂ while running pauses and ends the review ("pause the cut review"); ▶ or ▶✂ switch over without stopping; the line moved back before the join under review, once it was seen inside that join's window, ends it ("the line was moved — the cut review is over; ▶✂✂ starts it again"); a line moved forward carries the review on to the join it lands at or before.
+S1 Greyed with fewer than two clips ("nothing to review — a cut needs two clips to have a join between them"). S2 Start from the red line: inside a join's window (P.policy.reviewPadSeconds = 10 s before the join and P.policy.reviewAfterSeconds = 5 s after it, clamped to the clips; 2026-11-26, the person: the part after halved, it was 10 s too) → play on; between windows → seek to the next join's run-up; past the last → first join. S3 Play as the cut; once the seconds after a join have played, seek to the next run-up, or play on into it if already behind the line. S4 Status "reviewing cut N of M — 10 s before and 5 s after the join at m:ss"; after the last: pause, "reviewed all N cuts". S5 ▶✂✂ while running pauses and ends the review ("pause the cut review"); ▶ or ▶✂ switch over without stopping; the line moved back before the join under review, once it was seen inside that join's window, ends it ("the line was moved — the cut review is over; ▶✂✂ starts it again"); a line moved forward carries the review on to the join it lands at or before.
 
 **One rule for the three buttons**: each wears ⏸ only while its own thing runs; pressing it pauses; pressing another switches the preview without stopping; exactly one is lit (▶ recording, ▶✂ cut, ▶✂✂ review). What a face says, the media does (new): a pause pauses the player (and the cut's spare), not only the page; every press, frame step, ⏹ and tick that changes the preview paints all three faces and the run bar, so ⏹ is live while any preview plays; ⏹ stops the media and, like a frame step's pause, ends a review (a paused review is an ended one, S5). First rewrite: ▶✂✂'s second press ended the review on the page and left the video playing behind a ▶ face; ▶✂ ending a review left ▶✂✂ wearing ⏸; ⏹ stayed grey under a playing preview and, pressed, only flipped the page's flag.
 
@@ -427,7 +427,7 @@ Built 2026-11-20 (`sync_check`). It runs after every suggestion lands, the words
 
 ## 6. Parameters used
 
-Parameters ([10](10-parameters.md)): minSceneSeconds (1.0), minPieceSeconds (0.04), snapToleranceSeconds (5.0), talkPadSeconds (0.2), deadAirMaxSeconds (8), deadAirKeepSeconds (0.5), seamMaxSeconds (1.5), reviewPadSeconds (10), targetLengthSeconds (0 = none), suggestMinSegments/maxSegments formulas, footageWindow factors, maxSpeedRate (4), insertDefaultSeconds (4), captionBatch (5). P.preview: playTick 100 ms, preloadLead 3 s, thumb batch 6, card fps 8 (a speed change is handed to the player at once, at every change: the first rewrite listed a 250 ms rateSeekGap the removed player program needed, which held back-to-back speed effects at the wrong speed for up to a quarter second). Engineering: pixel reaches (6, 8, 10, 12 px), band heights, colours, zoom limits, undo depth, waveform cache format.
+Parameters ([10](10-parameters.md)): minSceneSeconds (1.0), minPieceSeconds (0.04), snapToleranceSeconds (5.0), talkPadSeconds (0.2), deadAirMaxSeconds (8), deadAirKeepSeconds (0.5), seamMaxSeconds (1.5), reviewPadSeconds (10), reviewAfterSeconds (5), targetLengthSeconds (0 = none), suggestMinSegments/maxSegments formulas, footageWindow factors, maxSpeedRate (4), insertDefaultSeconds (4), captionBatch (5). P.preview: playTick 100 ms, preloadLead 3 s, thumb batch 6, card fps 8 (a speed change is handed to the player at once, at every change: the first rewrite listed a 250 ms rateSeekGap the removed player program needed, which held back-to-back speed effects at the wrong speed for up to a quarter second). Engineering: pixel reaches (6, 8, 10, 12 px), band heights, colours, zoom limits, undo depth, waveform cache format.
 
 ## 7. Rules
 

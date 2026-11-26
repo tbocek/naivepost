@@ -8,7 +8,7 @@ use naivepost::preview::Player;
 use crate::common;
 use common::seg;
 
-/// The joins are at 60 and 160, their windows [50,110] and [150,210].
+/// The joins are at 60 and 160, their windows [50,105] and [150,205].
 fn three_clips() -> Cut {
     Cut {
         segs: vec![seg(0.0, 60.0), seg(100.0, 160.0), seg(200.0, 260.0)],
@@ -43,9 +43,10 @@ fn f2_3_s1_a_cut_with_one_clip_has_nothing_to_review() {
 }
 
 #[test]
-fn f2_3_s2_a_join_is_heard_ten_seconds_either_side_clamped_to_the_clips() {
-    // P.policy.reviewPadSeconds
+fn f2_3_s2_a_join_is_heard_ten_seconds_before_and_five_after_clamped_to_the_clips() {
+    // P.policy.reviewPadSeconds, P.policy.reviewAfterSeconds
     assert_eq!(cut_review::REVIEW_PAD_SECONDS, 10.0);
+    assert_eq!(cut_review::REVIEW_AFTER_SECONDS, 5.0);
 
     let two = Cut {
         segs: vec![seg(0.0, 60.0), seg(100.0, 200.0)],
@@ -55,7 +56,7 @@ fn f2_3_s2_a_join_is_heard_ten_seconds_either_side_clamped_to_the_clips() {
         cut_review::window(&two.segs, 0),
         Window {
             from: 50.0,
-            to: 110.0
+            to: 105.0
         }
     );
 
@@ -78,14 +79,14 @@ fn f2_3_s2_a_join_is_heard_ten_seconds_either_side_clamped_to_the_clips() {
         cut_review::window(&three.segs, 0),
         Window {
             from: 50.0,
-            to: 110.0
+            to: 105.0
         }
     );
     assert_eq!(
         cut_review::window(&three.segs, 1),
         Window {
             from: 150.0,
-            to: 210.0
+            to: 205.0
         }
     );
 }
@@ -112,7 +113,7 @@ fn f2_3_s3_the_review_starts_where_the_red_line_stands() {
     // Half-open: a window's own end is the next join's business, its own start is already being heard.
     assert_eq!(cut_review::start_from_line(&cut, 50.0), (0, Start::PlayOn));
     assert_eq!(
-        cut_review::start_from_line(&cut, 110.0),
+        cut_review::start_from_line(&cut, 105.0),
         (1, Start::SeekTo(150.0))
     );
 }
@@ -122,11 +123,11 @@ fn f2_3_s4_the_status_names_the_join_out_of_the_cut() {
     let cut = three_clips();
     assert_eq!(
         cut_review::reviewing_status(&cut, 0),
-        "reviewing cut 1 of 2 \u{2014} 10 s before and after the join at 01:00"
+        "reviewing cut 1 of 2 \u{2014} 10 s before and 5 s after the join at 01:00"
     );
     assert_eq!(
         cut_review::reviewing_status(&cut, 1),
-        "reviewing cut 2 of 2 \u{2014} 10 s before and after the join at 02:40"
+        "reviewing cut 2 of 2 \u{2014} 10 s before and 5 s after the join at 02:40"
     );
 }
 
@@ -222,11 +223,11 @@ fn f2_3_s6_a_join_behind_the_line_is_played_into_not_rewound() {
     assert_eq!(cut_review::start_from_line(&cut, 160.0), (1, Start::PlayOn));
     let mut review = cut_review::start(&cut, 160.0);
     assert_eq!(
-        cut_review::tick(&cut, &mut review, 205.0),
+        cut_review::tick(&cut, &mut review, 200.0),
         cut_review::Move::Stay
     );
 
-    // Windows [20,50] and [60,90]: a line at 65 is already inside the second one.
+    // Windows [20,45] and [60,85]: a line at 65 is already inside the second one.
     let tight = Cut {
         segs: vec![seg(0.0, 30.0), seg(40.0, 70.0), seg(80.0, 120.0)],
         ..Default::default()
@@ -375,8 +376,8 @@ fn f2_3_s3_the_review_seeks_to_the_next_join_s_run_up() {
         "a line inside the window means play-on, so the review knows it has been there"
     );
 
-    // Nudged up to the window's end (110) rather than ticking a thousand times.
-    let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 109.95);
+    // Nudged up to the window's end (105) rather than ticking a thousand times.
+    let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 104.95);
     let Window { from, .. } = cut_review::window(&cut_.segs, 1);
     match outcome {
         naivepost::ui::cut_review_play::Outcome::SeekTo { to, status } => {
@@ -399,8 +400,8 @@ fn f2_3_s3_the_review_seeks_to_the_next_join_s_run_up() {
 fn f2_3_s4_after_the_last_join_the_review_pauses_and_says_reviewed_all() {
     let cut_ = three_clips();
     let mut review = cut_review::start(&cut_, 70.0);
-    // Past the last window (join 1 spans 150..210).
-    let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 209.95);
+    // Past the last window (join 1 spans 150..205).
+    let outcome = naivepost::ui::cut_review_play::step(&cut_, &mut review, 204.95);
     match outcome {
         naivepost::ui::cut_review_play::Outcome::Finished { status } => {
             assert_eq!(
@@ -457,18 +458,18 @@ fn f2_3_s5_a_hand_on_the_line_after_the_review_was_inside_the_window_ends_it() {
 fn f2_3_s3_the_next_run_up_is_prerolled_before_the_window_closes() {
     let cut = three_clips();
     let lead = naivepost::preview::PRELOAD_LEAD_SECONDS;
-    // Join 0's window is [50, 110]; join 1's run-up is 150.
+    // Join 0's window is [50, 105]; join 1's run-up is 150.
     let review = cut_review::Review {
         join: 0,
         armed: true,
     };
     assert_eq!(
-        cut_review::seek_ahead(&cut, &review, 110.0 - lead),
+        cut_review::seek_ahead(&cut, &review, 105.0 - lead),
         Some(150.0)
     );
-    assert_eq!(cut_review::seek_ahead(&cut, &review, 109.0), Some(150.0));
+    assert_eq!(cut_review::seek_ahead(&cut, &review, 104.0), Some(150.0));
     assert_eq!(
-        cut_review::seek_ahead(&cut, &review, 110.0 - lead - 0.1),
+        cut_review::seek_ahead(&cut, &review, 105.0 - lead - 0.1),
         None,
         "farther than the lead from the window's end: not yet"
     );
@@ -481,7 +482,7 @@ fn f2_3_s3_the_next_run_up_is_prerolled_before_the_window_closes() {
         join: 1,
         armed: true,
     };
-    assert_eq!(cut_review::seek_ahead(&cut, &last, 209.0), None);
+    assert_eq!(cut_review::seek_ahead(&cut, &last, 204.0), None);
     let close = Cut {
         segs: vec![seg(0.0, 60.0), seg(70.0, 75.0), seg(100.0, 160.0)],
         ..Default::default()

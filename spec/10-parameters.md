@@ -87,7 +87,8 @@ What the finished video is like: lengths, silences, budgets, what runs. One row 
 | P.policy.effectDefaultSeconds | zoom/text/svg 3; stop/speed/volume/label 2 | length of an effect placed by hand |  |
 | P.policy.effectDefaultFades | zoom 1; text/svg 0.3; volume 0.25; stop 0.5 | fade of an effect placed by hand |  |
 | P.policy.suggestedZoomHeight | 0.6 | a proposed zoom's height fraction, centred | fxFrom |
-| P.policy.reviewPadSeconds | 10 | ▶✂✂ plays this much before and after each join | reviewPad |
+| P.policy.reviewPadSeconds | 10 | ▶✂✂ plays this much before each join | reviewPad |
+| P.policy.reviewAfterSeconds | 5 | ▶✂✂ plays this much after each join (new 2026-11-26, the person: half of the 10 s it played before) | (none) |
 | P.policy.insertDefaultSeconds | 4 | length of a still/card with no length of its own | insDefault |
 | P.policy.narrationMinWords | 8 | per-clip word floor | narrBudget |
 | P.policy.narrationRewrite | off | ▶ on Narrate rewrites the lines that exist too; off: only clips without one get a line (new; prototype: always every line) |  |
