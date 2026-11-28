@@ -193,6 +193,14 @@ pub fn build_window_at(
 
     let stack = adw::ViewStack::new();
     super::window_log::per_tab_stack(&stack);
+    // Plan (prototype): a tab before Prepare that is no `Page`, so the switching below passes over it.
+    let (plan_child, plan_shown) = super::plan_proto_window::page(&session);
+    stack.add_titled_with_icon(
+        &plan_child,
+        Some(super::plan_proto_window::TAB),
+        super::plan_proto_window::TAB,
+        super::plan_proto_window::TAB_ICON,
+    );
     let mut prepare_add: Option<gtk::Button> = None;
     for page in Page::all() {
         let name = page.label();
@@ -202,15 +210,23 @@ pub fn build_window_at(
             prepare_add = Some(add_);
         }
     }
-    if !page.is_empty() {
-        stack.set_visible_child_name(page);
-    }
+    // Named, since the first tab is Plan now: a project opens on Prepare, as ever.
+    stack.set_visible_child_name(if page.is_empty() {
+        Page::START.label()
+    } else {
+        page
+    });
 
     let switcher = adw::ViewSwitcher::builder()
         .stack(&stack)
         .policy(adw::ViewSwitcherPolicy::Wide)
         .build();
     paint_tabs(&switcher, &shell.borrow(), project);
+    for button in super::window_bench::tab_buttons(switcher.upcast_ref()) {
+        if super::window_bench::has_label(&button, super::plan_proto_window::TAB) {
+            button.set_tooltip_text(Some(super::plan_proto_window::TIP));
+        }
+    }
 
     let bar = Rc::new(RefCell::new(run::RunBar::default()));
     WINDOW_PAGE.with(|WindowPage { run_bars: bars, .. }| bars.borrow_mut().push(Rc::clone(&bar)));
@@ -476,6 +492,16 @@ the Produce settings",
         log.upcast_ref(),
     );
     super::window_run_fit::fit_into_row(&run_row, &controls, readout_row.upcast_ref());
+    super::plan_proto_window::wire_tab(
+        &stack,
+        &shell,
+        plan_shown,
+        vec![
+            run_row.clone().upcast(),
+            readout_row.clone().upcast(),
+            log.clone().upcast(),
+        ],
+    );
 
     super::margins::install_once();
     window.set_content(Some(&box_));

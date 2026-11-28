@@ -22,6 +22,7 @@ pub mod narrate_pitch;
 pub mod narrate_row;
 pub mod new_apply;
 pub mod open_apply;
+pub mod plan_proto_window;
 pub mod produce_choosers;
 pub mod produce_confirm;
 pub mod produce_languages;

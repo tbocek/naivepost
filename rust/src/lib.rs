@@ -125,6 +125,7 @@ pub mod narrate_tts;
 pub mod narration;
 pub mod new_project;
 pub mod open_project;
+pub mod plan_proto;
 pub mod play_back;
 /// F2.1's built-in player: the recording played inside the preview, a playbin into the GTK4 sink.
 pub mod play_built_in;

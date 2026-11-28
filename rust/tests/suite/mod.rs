@@ -383,6 +383,7 @@ mod open_verification;
 mod p_machine_briefmaxchars;
 mod p_machine_describe_frame_width;
 mod p_machine_promptmaxchars;
+mod plan_proto;
 mod play_silence_mode_widgets;
 mod play_silencer;
 mod policy_derive;
