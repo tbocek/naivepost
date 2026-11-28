@@ -447,6 +447,11 @@ where
 
     for try_number in 1..=BLOCK_TRIES {
         let ask_with = match refusals.last() {
+            // Before the lines, not after: a note after them was read past and the lines copied back again, on 3
+            // of 16 such blocks; before them, 0 of 32 asks (2026-11-28, halogen-qwen3.8-flash-next).
+            Some(err) if err == LEFT_RAW => {
+                format!("The previous answer was refused: {err}\n\n{message}")
+            }
             Some(err) => format!("{message}\nThe previous answer was refused: {err}"),
             None => message.clone(),
         };
@@ -528,7 +533,11 @@ where
 /// Fewest words for an unchanged answer to mean anything: "und noch äh" has nothing to clean.
 const RAW_MIN_WORDS: usize = 6;
 
-const LEFT_RAW: &str = "the lines came back exactly as asked, with no capitals or punctuation -- write them as clean text";
+pub const LEFT_RAW: &str = "it gave every line back unchanged -- all lowercase, no punctuation, the \
+    recognition slips left in. Cleaning them is the whole job. Answer line for line, the same number of lines in \
+    the same order, each starting with its own start, end and speaker as given; in each text, sentence case, \
+    commas and full stops, German nouns capitalised, and a misheard word corrected where the context shows what \
+    was said. A line that ends mid sentence stays one line.";
 
 /// Came back as it went out, still the recogniser's bare words: passes every other check and cleans nothing.
 fn left_raw(lines: &[Line], answered: &[Line]) -> bool {
