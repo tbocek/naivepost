@@ -72,11 +72,12 @@ fn press(ask: Ask, queue: Queue, note: &dyn Fn(Note)) -> Answer {
                 say(BEFORE_AUDIO);
                 let asked_at = std::time::Instant::now();
                 let refused = crate::ui::prepare_guard::why_not(&asked);
-                log(&answered_audio_line(asked_at.elapsed()));
+                // Said only when audio.cpp answered: a refused probe is its own line, never "answered".
                 if let Some(why) = refused {
                     log(&format!("!!! {why}"));
                     return Answer::Refused(why);
                 }
+                log(&answered_audio_line(asked_at.elapsed()));
                 say(BEFORE_PLAN);
                 say_describe_plan(&tree, &asked);
                 // §4's bill counts the frames on disk, so it is said here and not by the press.

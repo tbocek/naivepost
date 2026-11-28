@@ -167,6 +167,7 @@ mod f1_13_word_list_run;
 mod f1_1_endings;
 mod f1_1_phases;
 mod f1_1_preflight;
+mod f1_1_s5_a_dead_audio_cpp_is_not_said_to_answer;
 mod f1_1_s5_gate_widgets;
 mod f1_1_s7_ending_widgets;
 mod f1_1_where_it_runs_the_window_shows_the_run;

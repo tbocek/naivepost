@@ -154,7 +154,7 @@ fn f1_8_a_block_handed_back_raw_is_asked_again() {
     .expect("the block runs");
     assert_eq!(asks.len(), 2, "asked again");
     assert!(
-        asks[1].contains("came back exactly as asked"),
+        asks[1].contains("gave every line back unchanged"),
         "and told why"
     );
     assert!(outcome.valid);
@@ -169,4 +169,47 @@ fn f1_8_a_block_handed_back_raw_is_asked_again() {
     .expect("the block runs");
     assert_eq!(asked, 1);
     assert!(outcome.valid);
+}
+
+/// F1.8: an answer that gives the lines back as the recogniser heard them is refused, and the second ask puts what
+/// was wrong BEFORE the lines, where it is read: after them, the model copied the lines back again (11-cloud,
+/// 2026-11-28).
+#[test]
+fn p_machine_fixtries_s4_lines_given_back_raw_are_asked_again_with_the_note_first() {
+    let raw: Vec<Line> = (0..2)
+        .map(|index| Line {
+            start: index as f64 * 10.0,
+            end: index as f64 * 10.0 + 9.0,
+            speaker: "SPEAKER_00".into(),
+            text: format!("und das prinzip dahinter lässt sich einhalten teil {index}"),
+        })
+        .collect();
+    let seen = std::cell::RefCell::new(Vec::<String>::new());
+    let outcome = fix::fix_block(&raw, "", |ask| {
+        seen.borrow_mut().push(ask.to_string());
+        Ok(raw
+            .iter()
+            .enumerate()
+            .map(|(at, line)| fix::Reply::Fix {
+                n: at as u32 + 1,
+                text: if seen.borrow().len() == 1 {
+                    line.text.clone()
+                } else {
+                    format!("Und das Prinzip, Teil {at}.")
+                },
+            })
+            .collect())
+    })
+    .unwrap();
+    let asks = seen.borrow();
+    assert_eq!(asks.len(), 2);
+    assert!(outcome.valid, "the second answer is clean text");
+    let note = format!("The previous answer was refused: {}", fix::LEFT_RAW);
+    assert!(
+        asks[1].starts_with(&note),
+        "the note opens the second ask: {}",
+        asks[1]
+    );
+    assert!(asks[1].ends_with(&asks[0]), "then the ask as it was");
+    assert!(fix::LEFT_RAW.contains("Answer line for line"));
 }
