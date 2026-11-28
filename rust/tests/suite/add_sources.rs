@@ -560,32 +560,38 @@ fn s2b_a_repair_that_fails_leaves_the_plain_copy_and_says_so() {
         .is_some_and(|said| said.starts_with("!!! cam.mkv: no length in its header")));
 }
 
-/// 04 F1.15 S1: videos go "auto" once a sound recording is listed, earlier ones too; a setting a person made stays.
+/// 04 F1.15 S1: adding a sound recording sets nothing on the videos; what they hear follows from the groups.
 #[test]
-fn s3_a_video_beside_a_sound_recording_starts_on_auto() {
+fn s3_a_video_beside_a_sound_recording_hears_it_by_the_groups() {
     let (root, dir, card) = workspace("add_sources_sound_auto");
     let cam1 = file(&card, "cam1.mkv", 10);
     let mic = file(&card, "final.flac", 11);
-    let cam2 = file(&card, "cam2.mkv", 12);
     let mut project = session(vec![]);
-    let added = |project: &mut Project, file: &PathBuf| {
-        add_sources::add_rows_grouped(project, &root, &dir, std::slice::from_ref(file), true, "");
+    let added = |project: &mut Project, file: &PathBuf, group: &str| {
+        add_sources::add_rows_grouped(
+            project,
+            &root,
+            &dir,
+            std::slice::from_ref(file),
+            true,
+            group,
+        );
     };
 
-    added(&mut project, &cam1);
-    assert!(!project.sources[0].sound_off, "alone, a video hears itself");
-    added(&mut project, &mic);
+    added(&mut project, &cam1, "");
     assert!(
-        project.sources[0].sound_off,
-        "the first recording puts it on auto"
+        naivepost::sources::heard_by(&project, 0).is_empty(),
+        "alone, a video hears itself"
     );
-    assert!(!project.sources[1].sound_off, "a recording has no button");
-    project.sources[0].sound_off = false;
-    added(&mut project, &cam2);
+    added(&mut project, &mic, "");
+    assert_eq!(
+        naivepost::sources::heard_by(&project, 0),
+        [1],
+        "the recording in no group"
+    );
+    added(&mut project, &mic, "desk");
     assert!(
-        project.sources[2].sound_off,
-        "a video added beside a recording starts on auto"
+        naivepost::sources::heard_by(&project, 0).is_empty(),
+        "in a group the camera is not in, the recording is not the camera's"
     );
-    assert!(!project.sources[0].sound_off, "a choice made is kept");
-    assert!(project.sources[0].sound_from.is_empty() && project.sources[2].sound_from.is_empty());
 }

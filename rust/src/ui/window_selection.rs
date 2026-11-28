@@ -704,9 +704,9 @@ pub fn preview_volume() -> f64 {
 pub fn apply_mix(segs: &[cut::Seg], fx: &[cut::Fx], t: f64) -> cut_hear::Mix {
     let mut mix = cut_hear::mix_at(segs, fx, t, preview_volume());
     // F2.5 S6a: a quiet recording is played louder, on top of the slider and the cut's gain, under the ceiling.
-    let sources = crate::ui::window::session_handle().borrow().sources.clone();
+    let project = crate::ui::window::session_handle().borrow().clone();
     mix.gain = crate::preview_level::levelled(
-        &sources,
+        &project,
         &crate::ui::window::newest_review_cut().placed,
         mix.gain,
         t,

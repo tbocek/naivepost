@@ -208,7 +208,8 @@ pub fn already_split(project: &Project, tree: &Tree, index: usize) -> Option<Out
     })
 }
 
-/// S7: the rest keeps 🎥 footage, both keep the row's voice, and both lose the wish so ▶ does not split a voice again.
+/// S7: the rest keeps 🎥 footage, both keep the row's voice and groups, and both lose the wish so ▶ does not split a
+/// voice again.
 pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) {
     let held = project.sources.remove(index);
     let rest_row = Source {
@@ -217,9 +218,7 @@ pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) 
         narrator: held.narrator,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: held.groups.clone(),
         clip: false,
     };
     let voice_row = Source {
@@ -228,9 +227,7 @@ pub fn split_rows(project: &mut Project, index: usize, rest: &str, voice: &str) 
         narrator: held.narrator,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: held.groups,
         clip: false,
     };
     project.sources.insert(index, voice_row);

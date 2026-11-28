@@ -70,22 +70,27 @@ fn status_of(window: &adw::ApplicationWindow) -> String {
     ui::state(window).status
 }
 
-/// §4: the 🎥 toggle, clicked as a person clicks it.
+/// §4: "Use as" in the row's ⋯, rolled on as a person presses it: B-roll, sound only, a recording again.
 fn check_footage(window: &adw::ApplicationWindow) {
-    let footage: gtk::ToggleButton = named(window, "footage-0");
-    assert!(footage.is_active(), "the first row starts as footage");
-    footage.emit_clicked();
-    assert!(!footage.is_active());
+    let face = || {
+        named::<gtk::Label>(window, "kind-0-face")
+            .text()
+            .to_string()
+    };
+    assert_eq!(face(), "Recording", "the first row starts as a recording");
+    named::<gtk::Button>(window, "kind-0").emit_clicked();
+    named::<gtk::Button>(window, "kind-0").emit_clicked();
+    assert_eq!(face(), "Sound only");
     assert!(
         !ui::session_handle().borrow().sources[0].footage,
         "the session follows the click"
     );
     assert!(
-        status_of(window).ends_with("not footage"),
+        status_of(window).ends_with("only its sound is used"),
         "{}",
         status_of(window)
     );
-    footage.emit_clicked();
+    named::<gtk::Button>(window, "kind-0").emit_clicked();
     assert!(ui::session_handle().borrow().sources[0].footage);
 }
 

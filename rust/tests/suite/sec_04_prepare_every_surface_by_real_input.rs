@@ -106,15 +106,27 @@ fn sec_04_prepare_every_surface_answers_real_input() {
         common::settle_workers();
         common::settle();
 
-        let footage = named(&window, "footage-0");
-        real_click_centre(&footage);
+        // The row's settings are in its ⋯, opened as a person opens it.
+        let more = named(&window, "more-0");
+        real_click_centre(&more);
+        drain(Duration::from_millis(50), Duration::from_millis(400));
+        // "Use as" rolls on under the pointer, the menu staying open: B-roll, sound only, a recording again.
+        let kind = named(&window, "kind-0");
+        assert!(kind.is_mapped(), "a real click on ⋯ opened it");
+        real_click_centre(&kind);
         assert!(
-            !source(0).footage && status(&window).ends_with("not footage"),
-            "a real click on 🎥 took footage off: \"{}\"",
+            source(0).clip && status(&window).ends_with("placed by hand on the Cut page"),
+            "a real click made it B-roll: \"{}\"",
             status(&window)
         );
-        real_click_centre(&footage);
-        assert!(source(0).footage, "a second click put it back");
+        real_click_centre(&kind);
+        assert!(
+            !source(0).footage && !source(0).clip,
+            "a second click, on the same button, made it sound only: \"{}\"",
+            status(&window)
+        );
+        real_click_centre(&kind);
+        assert!(source(0).footage, "a third click put it back");
 
         real_click_centre(&named(&window, "narrator-0"));
         let voice = source(0).narrator;
@@ -136,6 +148,25 @@ fn sec_04_prepare_every_surface_answers_real_input() {
         );
         real_click_centre(&split);
         assert!(!source(0).sepvoice, "a second click took it back");
+        // The list is drawn again when the menu closes, not under it: until then the line is as it was.
+        assert!(
+            common::find_named(&window, "voice-mark-0").is_none(),
+            "the menu is still open"
+        );
+        if let Some(popover) = more
+            .downcast_ref::<gtk4::MenuButton>()
+            .and_then(|m| m.popover())
+        {
+            popover.popdown();
+        }
+        drain(Duration::from_millis(50), Duration::from_millis(400));
+        // Closed, the line shows what was set: the voice, which is no longer the first.
+        let mark = named(&window, "voice-mark-0");
+        assert!(mark.is_mapped(), "the line carries the voice's mark");
+        assert_eq!(
+            mark.tooltip_text().as_deref(),
+            Some(format!("Voice {voice}").as_str())
+        );
 
         let menu = named(&window, "track-0");
         real_click_centre(&menu);

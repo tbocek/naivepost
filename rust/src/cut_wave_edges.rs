@@ -23,10 +23,10 @@ pub struct Envelope {
 /// under a full-scale threshold); `placed` is `Cut::placed` (05 F2.10 S5).
 pub fn read_lanes(
     tree: &Tree,
-    sources: &[crate::project::Source],
+    project: &crate::project::Project,
     placed: &std::collections::BTreeMap<String, f64>,
 ) -> Vec<Envelope> {
-    read_lanes_as_stored(tree, sources, placed)
+    read_lanes_as_stored(tree, project, placed)
         .into_iter()
         .map(|env| Envelope {
             peaks: crate::wave_build::levelled_peaks(&env.peaks),
@@ -38,9 +38,10 @@ pub fn read_lanes(
 /// As the cache holds them: how loud each recording really is.
 pub fn read_lanes_as_stored(
     tree: &Tree,
-    sources: &[crate::project::Source],
+    project: &crate::project::Project,
     placed: &std::collections::BTreeMap<String, f64>,
 ) -> Vec<Envelope> {
+    let sources = &project.sources;
     let named: Vec<(&str, &str)> = sources
         .iter()
         .map(|source| {
@@ -51,22 +52,17 @@ pub fn read_lanes_as_stored(
         })
         .collect();
     // A clip from elsewhere has no clock name: it sits at the session's start, or where the cut places it.
-    let offsets: Vec<f64> = crate::fix_transcripts::placement(
-        &sources
-            .iter()
-            .map(|source| source.clock_name())
-            .collect::<Vec<_>>(),
-    )
-    .into_iter()
-    .zip(sources)
-    .map(|(at, source)| {
-        let moved = source
-            .clip
-            .then(|| placed.get(lane_key(&source.path)).copied())
-            .flatten();
-        at + moved.unwrap_or(0.0)
-    })
-    .collect();
+    let offsets: Vec<f64> = crate::group_time::placement(project)
+        .into_iter()
+        .zip(sources)
+        .map(|(at, source)| {
+            let moved = source
+                .clip
+                .then(|| placed.get(lane_key(&source.path)).copied())
+                .flatten();
+            at + moved.unwrap_or(0.0)
+        })
+        .collect();
     named
         .iter()
         .zip(offsets)

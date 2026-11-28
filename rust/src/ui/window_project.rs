@@ -224,8 +224,28 @@ pub(crate) fn wire_add(
             status.set_text(reason);
             return;
         }
-        ask_add_sources(&window, &status, &session);
+        ask_add_sources(&window, &status, &session, String::new());
     });
+}
+
+/// §4: a group header's "Add files…" in its ⋯: Add's refusal, then the same chooser, its pick into `group`.
+pub fn ask_add_into_group(window: &adw::ApplicationWindow, group: &str) {
+    let (Some(bar), Some(status), Some(session)) = (
+        WINDOW_PAGE.with(
+            |WindowPage {
+                 window_bar: slots, ..
+             }| slots.borrow().last().cloned(),
+        ),
+        find_status(window.upcast_ref()),
+        WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned()),
+    ) else {
+        return;
+    };
+    if let Err(reason) = add_sources::press(bar.borrow().running.is_some()) {
+        status.set_text(reason);
+        return;
+    }
+    ask_add_sources(window, &status, &session, group.to_string());
 }
 
 /// "Add folder…": Add's refusal, then a folder chooser; each folder's files go through [`add_files`].
@@ -308,6 +328,7 @@ fn ask_add_sources(
     window: &adw::ApplicationWindow,
     status: &gtk::Label,
     session: &Rc<RefCell<Project>>,
+    group: String,
 ) {
     let chooser = gtk::FileChooserNative::builder()
         .title(add_sources::CHOOSER_TITLE)
@@ -342,7 +363,7 @@ fn ask_add_sources(
             .flatten()
             .filter_map(|file| file.path())
             .collect();
-        add_files(&window, &files);
+        add_files_into(&window, &files, &group);
     });
     // Built is not shown: without this the chooser's response never comes.
     WINDOW_PAGE.with(
@@ -383,6 +404,15 @@ pub fn open_from(window: &adw::ApplicationWindow, picked: &Path) -> bool {
 /// F0.12: the body the "Add source files…" response calls. One track, each file a task, the bar moving with the
 /// bytes; the copy runs on a worker and ⏹ ends it between files. Returns false while another run is on (S0).
 pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) -> bool {
+    add_files_into(window, files, "")
+}
+
+/// [`add_files`], every file of the pick into `group` (a header's "Add files…" in its ⋯; empty = none).
+pub fn add_files_into(
+    window: &adw::ApplicationWindow,
+    files: &[std::path::PathBuf],
+    group: &str,
+) -> bool {
     let (Some(bar), Some(status), Some(session), Some(queue), Some(progress)) = (
         WINDOW_PAGE.with(
             |WindowPage {
@@ -402,11 +432,7 @@ pub fn add_files(window: &adw::ApplicationWindow, files: &[std::path::PathBuf]) 
         panic!("the window has no run bar, status line, session, queue or progress bar");
     };
     let copy = true;
-    // §4: the group the box holds at the press; what is typed during the copy is for the next add.
-    let group = find_widget_by_name(window.upcast_ref(), "add-sources-group")
-        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
-        .map(|entry| crate::sources::group_name(&entry.text()))
-        .unwrap_or_default();
+    let group = crate::sources::group_name(group);
     let root = std::env::current_dir().unwrap_or_default();
     let dir = startup::open_dir();
     // S0 again at the seam; nothing here clears a ▶ run's flag (⏹ owns that).
@@ -589,7 +615,7 @@ fn draw_new_rows(
         .borrow()
         .sources
         .iter()
-        .any(|source| !source.group.is_empty());
+        .any(|source| !source.groups.is_empty());
     let new_sound = session
         .borrow()
         .sources

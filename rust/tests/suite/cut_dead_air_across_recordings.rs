@@ -60,8 +60,10 @@ fn f2_14_dead_air_is_silence_in_every_recording_running_then() {
                 footage: true,
                 ..Default::default()
             },
+            // In a group no video is in, so nobody hears it and the camera plays its own sound (04 F1.15).
             Source {
                 path: "project:sources/2026-11-05 10-00-05.wav".into(),
+                groups: vec!["recorder".into()],
                 ..Default::default()
             },
         ],
@@ -73,11 +75,12 @@ fn f2_14_dead_air_is_silence_in_every_recording_running_then() {
     assert!(near(dead[0].0, 10.0) && near(dead[0].1, 12.0), "{dead:?}");
     assert!(near(dead[1].0, 15.0) && near(dead[1].1, 20.0), "{dead:?}");
 
-    // The recorder's sound switched off: nobody hears it, so only the camera's own silence counts.
-    let mut muted = project.clone();
-    muted.sources[1].sound_off = true;
-    let dead = naivepost::cut_suggest_words_run::silences_of(&tree, &muted);
-    assert_eq!(dead.len(), 1, "{dead:?}");
-    assert!(near(dead[0].0, 10.0) && near(dead[0].1, 20.0), "{dead:?}");
+    // Both in no group: the camera hears the recorder, so its own sound is not the talk; only the recorder's counts.
+    let mut heard = project.clone();
+    heard.sources[1].groups.clear();
+    let dead = naivepost::cut_suggest_words_run::silences_of(&tree, &heard);
+    assert_eq!(dead.len(), 2, "{dead:?}");
+    assert!(near(dead[0].0, 5.0) && near(dead[0].1, 12.0), "{dead:?}");
+    assert!(near(dead[1].0, 15.0) && near(dead[1].1, 25.0), "{dead:?}");
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -181,11 +181,14 @@ pub fn silences_of(tree: &Tree, project: &crate::project::Project) -> Vec<(f64, 
     let unheard: std::collections::HashSet<String> = project
         .sources
         .iter()
-        .filter(|source| source.sound_off || source.clip)
-        .map(|source| crate::audio_task::source_lane(&source.path))
+        .enumerate()
+        .filter(|(index, source)| {
+            source.clip || !crate::sources::heard_by(project, *index).is_empty()
+        })
+        .map(|(_, source)| crate::audio_task::source_lane(&source.path))
         .collect();
     let lanes: Vec<crate::cut_wave_edges::Envelope> =
-        crate::cut_wave_edges::read_lanes(tree, &project.sources, &Default::default())
+        crate::cut_wave_edges::read_lanes(tree, project, &Default::default())
             .into_iter()
             .filter(|env| !unheard.contains(&env.lane))
             .collect();

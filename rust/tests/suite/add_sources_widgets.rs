@@ -203,14 +203,18 @@ fn check_a_pick_lands_rows(app: &adw::Application) {
         ui::find_source_widget(&window, "source-row-3").is_none(),
         "no row beyond what was added"
     );
-    // S3: `sources::row_controls` offers `Control::Footage` only for a video, so the audio row has no `footage-2`.
-    assert!(
-        ui::find_source_widget(&window, "footage-1").is_some(),
-        "a new video row defaults to footage"
+    // S3: `sources::more_items` offers `Control::Kind` only for a video, so the audio row has no `kind-2`.
+    assert_eq!(
+        ui::find_source_widget(&window, "kind-1-face")
+            .and_then(|face| face.downcast::<gtk4::Label>().ok())
+            .map(|face| face.text().to_string())
+            .as_deref(),
+        Some("Recording"),
+        "a new video row is a recording: picture and sound"
     );
     assert!(
-        ui::find_source_widget(&window, "footage-2").is_none(),
-        "an audio row has no footage control"
+        ui::find_source_widget(&window, "kind-2").is_none(),
+        "an audio row has nothing to be used as but sound"
     );
     assert!(
         ui::progress_bar(&window).expect("run-progress").fraction() > 0.0,

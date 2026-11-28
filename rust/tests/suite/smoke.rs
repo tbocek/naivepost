@@ -17,9 +17,7 @@ fn project_round_trip() {
             narrator: 2,
             sepvoice: true,
             tracks: vec![0, 1],
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
+            groups: Vec::new(),
             clip: false,
         }],
         policy: naivepost::project::Policy {

@@ -488,9 +488,10 @@ struct Heard {
     name: String,
     path: PathBuf,
     footage: bool,
-    /// §4's sound button off: this video hears the separate recording (F1.15).
-    sound_off: bool,
-    sound_from: Vec<String>,
+    /// F1.15: the recordings this video hears in place of its own sound ([`crate::sources::heard_by`]), by row name.
+    hears: Vec<String>,
+    /// F1.15: the recordings its copy already carries in place of its own sound, by row name.
+    carries: Vec<String>,
     placed: f64,
     samples: Vec<f32>,
 }
@@ -515,12 +516,7 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let clocked: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let clock = crate::clock::clock(&clocked);
+    let clock = crate::group_time::clock(project);
 
     // S1 before S3: whether a recording shares seconds is read off its name and probed length before any decode;
     // an unreadable length counts as sharing.
@@ -552,8 +548,11 @@ pub fn pass(
         }
         let path = layout::resolve(tree.dir(), tree.dir(), &source.path);
         // A camera hearing another recording (F1.15) is read whatever it shares.
-        let lends = source.sound_off || !source.sound_from.is_empty();
-        if source.clip || !path.exists() || !(shares(index) || lends) {
+        let hears: Vec<String> = crate::sources::heard_by(project, index)
+            .into_iter()
+            .map(|other| names[other].clone())
+            .collect();
+        if source.clip || !path.exists() || !(shares(index) || !hears.is_empty()) {
             continue;
         }
         // No sound, or unreadable: it stays where its name puts it and the run goes on.
@@ -571,12 +570,20 @@ pub fn pass(
                 continue;
             }
         };
+        // What an earlier ▶ already put into the copy: its own sound is gone, so it is lined up through those.
+        let carries = if hears.is_empty() {
+            Vec::new()
+        } else {
+            carried_tag(&path, tools, log)
+                .map(|tag| tag.split('+').map(str::to_string).collect())
+                .unwrap_or_default()
+        };
         heard.push(Heard {
             name: names[index].clone(),
             path,
             footage: source.footage,
-            sound_off: source.sound_off && crate::add_sources::is_video(Path::new(&source.path)),
-            sound_from: source.sound_from.clone(),
+            hears,
+            carries,
             placed: clock.offset(index),
             samples,
         });
@@ -589,17 +596,39 @@ pub fn pass(
     let sources_dir = tree.dir().join("sources");
     let mut placed_ok = vec![false; heard.len()];
     placed_ok[reference] = true;
+    // A camera that carries recordings was lined up when it was given them, and its own sound to measure is gone;
+    // two groups' cameras carry two different microphones, which agree only as far as each hears the other.
+    for (index, camera) in heard.iter().enumerate() {
+        if !camera.carries.is_empty() {
+            placed_ok[index] = true;
+        }
+    }
     for index in 0..heard.len() {
-        if index == reference {
+        if index == reference || !heard[index].carries.is_empty() {
             continue;
         }
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
-        let Some(against) = std::iter::once(reference)
+        // A recording a camera carries is measured against that camera, whose sound it is.
+        let carrier = (0..heard.len()).find(|&other| {
+            heard[other].carries.contains(&heard[index].name)
+                && heard[index].shares_with(&heard[other])
+        });
+        let Some(against) = carrier
+            .into_iter()
+            .chain(std::iter::once(reference))
             .chain(0..heard.len())
             .find(|&other| {
                 other != index && placed_ok[other] && heard[index].shares_with(&heard[other])
+            })
+            // Nothing placed runs over it: a camera that hears it is whose sound it is, wherever that camera stands
+            // (a later take with a recording of its own).
+            .or_else(|| {
+                (0..heard.len()).find(|&other| {
+                    heard[other].hears.contains(&heard[index].name)
+                        && heard[index].shares_with(&heard[other])
+                })
             })
         else {
             continue;
@@ -694,38 +723,13 @@ pub fn same_as(tree: &Tree, base: &str) -> Option<String> {
     })
 }
 
-/// Read off `same_sound.tsv` (what ▶ Prepare did), never the chooser: a link ▶ has not acted on names nothing.
-pub fn carried_names(
-    same_sound: &str,
-    sources: &[crate::project::Source],
-) -> std::collections::BTreeMap<String, String> {
-    let listed: Vec<(&str, &str)> = same_sound
+/// Read off `carried.tsv` (what ▶ Prepare did), never the groups: a grouping ▶ has not acted on names nothing.
+pub fn carried_names(carried: &str) -> std::collections::BTreeMap<String, String> {
+    carried
         .lines()
         .filter_map(|line| line.split_once('\t'))
-        .collect();
-    let is_video = |name: &str| {
-        sources.iter().any(|source| {
-            crate::audio_task::source_lane(&source.path) == name
-                && crate::add_sources::is_video(Path::new(&source.path))
-        })
-    };
-    let mut out = std::collections::BTreeMap::new();
-    for source in sources.iter().filter(|source| source.sound_off) {
-        let name = crate::audio_task::source_lane(&source.path);
-        let carrier = listed
-            .iter()
-            .find(|(row, _)| *row == name)
-            .map_or(name.as_str(), |(_, carrier)| carrier);
-        let recordings: Vec<&str> = listed
-            .iter()
-            .filter(|(row, to)| *to == carrier && !is_video(row))
-            .map(|(row, _)| *row)
-            .collect();
-        if !recordings.is_empty() {
-            out.insert(name, recordings.join(" + "));
-        }
-    }
-    out
+        .map(|(camera, recordings)| (camera.to_string(), recordings.replace('+', " + ")))
+        .collect()
 }
 
 fn carried_codec(camera: &Path) -> &'static [&'static str] {
@@ -811,6 +815,7 @@ pub fn forget_transcript(tree: &Tree, base: &str) {
         tree.subtitles_srt(base),
         tree.voice16k_wav(base),
         tree.input_dir(base).join("voice16k.clock"),
+        words_mark(tree, base),
         tree.words_json(base),
         tree.asrchunks_json(base),
         tree.words_aligned_json(base),
@@ -823,7 +828,60 @@ pub fn forget_transcript(tree: &Tree, base: &str) {
     }
 }
 
-/// F1.15: each sound-off video gets the sound of the recording sharing the most seconds (`same_sound.tsv`).
+/// What each camera plays, `‹camera›⇥‹recordings›` (`a+b`): its group's recordings, which a camera transcribed as
+/// another's ([`same_as`]) no longer says by itself.
+pub fn carried_path(tree: &Tree) -> PathBuf {
+    tree.prepare_dir().join("carried.tsv")
+}
+
+/// The recordings whose mix a camera's words were heard from, when they are more than it plays (F1.15 S3).
+fn words_mark(tree: &Tree, base: &str) -> PathBuf {
+    tree.input_dir(base).join("voice16k.mix")
+}
+
+/// F1.15 S3: the conversation's recordings mixed onto the camera's clock, as the decode writes `voice16k.wav`.
+pub fn words_mix_args(recordings: &[(&Path, f64)], to: &Path, camera_seconds: f64) -> Vec<String> {
+    let mut args: Vec<String> = ["-v", "error", "-y"].map(String::from).to_vec();
+    let mut graph = String::new();
+    for (index, (recording, lead)) in recordings.iter().enumerate() {
+        args.push("-i".into());
+        args.push(recording.display().to_string());
+        let placed = if *lead >= 0.0 {
+            format!("atrim=start={lead:.6},asetpts=PTS-STARTPTS")
+        } else {
+            format!("adelay={:.3}:all=1", -lead * 1000.0)
+        };
+        graph.push_str(&format!("[{index}:a:0]{placed}[r{index}];"));
+    }
+    for index in 0..recordings.len() {
+        graph.push_str(&format!("[r{index}]"));
+    }
+    graph.push_str(&format!(
+        "amix=inputs={}:normalize=0:duration=longest,atrim=end={camera_seconds:.6}[mix]",
+        recordings.len()
+    ));
+    args.extend(["-filter_complex".to_string(), graph]);
+    // The decode's shape (`decode_audio::decode_plan`); the graph already put every recording on the camera's clock.
+    let rate = crate::transcribe::SAMPLE_RATE.to_string();
+    args.extend(
+        [
+            "-map",
+            "[mix]",
+            "-ar",
+            &rate,
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+        ]
+        .map(String::from),
+    );
+    args.push(to.display().to_string());
+    args
+}
+
+/// F1.15: each video plays the mix of the recordings it hears that run over it and were lined up; the cameras of one
+/// conversation are transcribed once, from all their recordings (`same_sound.tsv`).
 fn lend(
     tree: &Tree,
     heard: &[Heard],
@@ -832,9 +890,10 @@ fn lend(
     log: &mut impl FnMut(&str),
 ) -> Result<(), String> {
     let before = std::fs::read_to_string(same_sound_path(tree)).unwrap_or_default();
-    let mut same: Vec<(String, String)> = Vec::new();
-    let mut carriers: Vec<(String, String)> = Vec::new();
-    for camera in heard.iter().filter(|source| source.sound_off) {
+    let mut own: Vec<&str> = Vec::new();
+    // Each camera given sound, with the recordings it plays, in the list's order.
+    let mut lent: Vec<(&Heard, Vec<&Heard>)> = Vec::new();
+    for camera in heard.iter().filter(|source| !source.hears.is_empty()) {
         if crate::cancel_leg::cancelled() {
             return Ok(());
         }
@@ -847,44 +906,20 @@ fn lend(
                 && placed_ok.get(index).copied().unwrap_or(false)
                 && shared(other) > 0.0
         };
-        // The recordings linked on the row (each said when unusable); with none, the one sharing the most seconds.
-        let mut lenders: Vec<&Heard> = Vec::new();
-        for wanted in &camera.sound_from {
-            match heard.iter().enumerate().find(|(_, other)| &other.name == wanted) {
-                Some((index, other)) if lendable(index, other) => lenders.push(other),
-                Some(_) => log(&format!(
-                    "!!! [{}] linked to {wanted}'s sound, but {wanted} does not run over it or could not be lined up by its sound -- left out",
-                    camera.name
-                )),
-                None => log(&format!(
-                    "!!! [{}] linked to {wanted}'s sound, but no sound recording of that name is in the list -- left out",
-                    camera.name
-                )),
-            }
-        }
-        if camera.sound_from.is_empty() {
-            lenders.extend(
-                heard
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, other)| lendable(*index, other))
-                    .max_by(|a, b| shared(a.1).total_cmp(&shared(b.1)))
-                    .map(|(_, other)| other),
-            );
-        }
+        // Every recording it hears that runs over it: a take of its group's microphone, or the room's in no group.
+        let lenders: Vec<&Heard> = heard
+            .iter()
+            .enumerate()
+            .filter(|(index, other)| camera.hears.contains(&other.name) && lendable(*index, other))
+            .map(|(_, other)| other)
+            .collect();
         if lenders.is_empty() {
-            log(&format!(
-                ">>> [{}] its own sound is off and no separate recording runs over it -- its own sound is used",
-                camera.name
-            ));
+            own.push(&camera.name);
             continue;
         }
-        let carried = lenders
-            .iter()
-            .map(|lender| lender.name.as_str())
-            .collect::<Vec<_>>()
-            .join("+");
-        if carried_tag(&camera.path, tools, log).as_deref() != Some(carried.as_str()) {
+        let carried = joined(&lenders);
+        // Read before the lining up, which leaves a camera that carries recordings where it is.
+        if camera.carries.join("+") != carried {
             let mut flight = camera.path.as_os_str().to_os_string();
             flight.push(format!(".part.{}", extension(&camera.path)));
             let flight = PathBuf::from(flight);
@@ -924,18 +959,59 @@ fn lend(
                 )
             });
         }
-        match carriers.iter().find(|(sound, _)| *sound == carried) {
-            Some((_, carrier)) => same.push((camera.name.clone(), carrier.clone())),
-            None => {
-                carriers.push((carried.clone(), camera.name.clone()));
-                for lender in &lenders {
-                    if !same.iter().any(|(row, _)| row == &lender.name) {
-                        same.push((lender.name.clone(), camera.name.clone()));
-                    }
+        lent.push((camera, lenders));
+    }
+    // One line for all of them: a lecture of twenty takes and one narration says it once, not twenty times.
+    if !own.is_empty() {
+        log(&if let [one] = own.as_slice() {
+            format!(
+                ">>> sound: {one} keeps its own sound -- no recording it hears runs over it and was lined up by its sound"
+            )
+        } else {
+            format!(
+                ">>> sound: {} keep their own sound -- no recording they hear runs over them and was lined up by its sound",
+                own.join(", ")
+            )
+        });
+    }
+
+    // S3: cameras that run at the same time are one conversation, its words heard once, by the first of them, from
+    // every recording any of them plays; each microphone hears the other people too, so a transcript per camera
+    // would hold every sentence twice. Takes one after another are conversations of their own.
+    let mut talks: Vec<Vec<usize>> = Vec::new();
+    for (at, (camera, _)) in lent.iter().enumerate() {
+        let talk = talks
+            .iter_mut()
+            .find(|talk| talk.iter().any(|&other| lent[other].0.shares_with(camera)));
+        match talk {
+            Some(talk) => talk.push(at),
+            None => talks.push(vec![at]),
+        }
+    }
+    let mut same: Vec<(String, String)> = Vec::new();
+    let mut words_from: Vec<(&Heard, Vec<&Heard>)> = Vec::new();
+    for talk in &talks {
+        let carrier = lent[talk[0]].0;
+        let mut all: Vec<&Heard> = Vec::new();
+        for &at in talk {
+            let (camera, lenders) = &lent[at];
+            if camera.name != carrier.name {
+                same.push((camera.name.clone(), carrier.name.clone()));
+            }
+            for lender in lenders {
+                if !all.iter().any(|held| held.name == lender.name) {
+                    all.push(lender);
                 }
             }
         }
+        for lender in &all {
+            if !same.iter().any(|(row, _)| row == &lender.name) {
+                same.push((lender.name.clone(), carrier.name.clone()));
+            }
+        }
+        words_from.push((carrier, all));
     }
+
     let now: String = same
         .iter()
         .map(|(row, carrier)| format!("{row}\t{carrier}\n"))
@@ -955,13 +1031,62 @@ fn lend(
         {
             forget_transcript(tree, base);
         }
-        if now.is_empty() {
-            let _ = std::fs::remove_file(same_sound_path(tree));
-        } else {
-            std::fs::create_dir_all(tree.prepare_dir())
-                .and_then(|()| std::fs::write(same_sound_path(tree), &now))
-                .map_err(|err| format!("{}: {err}", same_sound_path(tree).display()))?;
+    }
+    write_or_remove(&same_sound_path(tree), &now)?;
+    let carried: String = lent
+        .iter()
+        .map(|(camera, lenders)| format!("{}\t{}\n", camera.name, joined(lenders)))
+        .collect();
+    write_or_remove(&carried_path(tree), &carried)?;
+
+    // After every forget above, so a decode written here is not thrown away again.
+    for (carrier, all) in &words_from {
+        let plays = lent
+            .iter()
+            .find(|(camera, _)| camera.name == carrier.name)
+            .map(|(_, lenders)| joined(lenders))
+            .unwrap_or_default();
+        let wanted = joined(all);
+        let mark = words_mark(tree, &carrier.name);
+        let held = std::fs::read_to_string(&mark).ok();
+        if wanted == plays {
+            if held.is_some() {
+                forget_transcript(tree, &carrier.name);
+            }
+            continue;
         }
+        if held.as_deref() == Some(wanted.as_str()) {
+            continue;
+        }
+        forget_transcript(tree, &carrier.name);
+        let out = tree.voice16k_wav(&carrier.name);
+        std::fs::create_dir_all(tree.input_dir(&carrier.name))
+            .map_err(|err| format!("{}: {err}", tree.input_dir(&carrier.name).display()))?;
+        let recordings: Vec<(&Path, f64)> = all
+            .iter()
+            .map(|lender| (lender.path.as_path(), carrier.placed - lender.placed))
+            .collect();
+        let args = words_mix_args(&recordings, &out, carrier.seconds());
+        let flags: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Err(err) = crate::subprocess::run_listed(&tools.ffmpeg, &flags, |line| log(line)) {
+            let _ = std::fs::remove_file(&out);
+            return Err(format!(
+                "{}: could not mix {wanted} to hear its words -- {err}",
+                carrier.name
+            ));
+        }
+        std::fs::write(
+            crate::decode_audio::clock_mark(tree, &carrier.name),
+            "the recording's own clock\n",
+        )
+        .and_then(|()| std::fs::write(&mark, &wanted))
+        .map_err(|err| format!("{}: {err}", mark.display()))?;
+        // The envelope is drawn from the decode, so it is made again from this one.
+        let _ = std::fs::remove_file(tree.wave(&carrier.name));
+        log(&format!(
+            ">>> sound: {}'s words are heard from the mix of {wanted} -- it plays {plays}, but every microphone of the conversation is listened to once",
+            carrier.name
+        ));
     }
     for (row, carrier) in &same {
         log(&format!(
@@ -969,6 +1094,28 @@ fn lend(
         ));
     }
     Ok(())
+}
+
+fn joined(recordings: &[&Heard]) -> String {
+    recordings
+        .iter()
+        .map(|recording| recording.name.as_str())
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+fn write_or_remove(path: &Path, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
+    if std::fs::read_to_string(path).ok().as_deref() == Some(text) {
+        return Ok(());
+    }
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(path, text))
+        .map_err(|err| format!("{}: {err}", path.display()))
 }
 
 fn carried_tag(path: &Path, tools: &Tools, log: &mut impl FnMut(&str)) -> Option<String> {

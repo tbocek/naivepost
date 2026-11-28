@@ -29,9 +29,7 @@ fn camera_rows() -> Vec<Source> {
         narrator,
         sepvoice: false,
         tracks: vec![0],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     })
     .collect()
@@ -89,9 +87,7 @@ pub fn staged() -> Project {
             sepvoice: false,
             // Both streams ticked: one of two would hear half its own audio.
             tracks: vec![0, 1],
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
+            groups: Vec::new(),
             clip: false,
         });
     }
@@ -101,9 +97,7 @@ pub fn staged() -> Project {
         narrator: 1,
         sepvoice: true,
         tracks: vec![0],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     });
     Project {

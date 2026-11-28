@@ -317,12 +317,7 @@ pub fn recordings_for(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let offsets = crate::fix_transcripts::placement(&names);
+    let offsets = crate::group_time::placement(project);
     let edges: Vec<f64> = spans.iter().flat_map(|(s, e)| [*s, *e]).collect();
     bases
         .iter()

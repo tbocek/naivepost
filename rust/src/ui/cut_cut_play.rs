@@ -133,9 +133,9 @@ pub fn hand_gain(gain: f64, at_secs: f64) {
     };
     // F2.5 S6a: every gain the cut preview hands its player comes through here, so the recording's own level holds
     // from the first second on.
-    let sources = crate::ui::window::session_handle().borrow().sources.clone();
+    let project = crate::ui::window::session_handle().borrow().clone();
     let gain = crate::preview_level::levelled(
-        &sources,
+        &project,
         &crate::ui::window::newest_review_cut().placed,
         gain,
         at_secs,

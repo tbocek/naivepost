@@ -96,6 +96,12 @@ pub fn stage_pass(
                 ">>> [{lane}] {renamed} frame(s) renamed from session seconds to the recording's own date and time"
             ));
         }
+        let moved = follow_start(tree, lane, start)?;
+        if moved > 0 {
+            log(&format!(
+                ">>> [{lane}] {moved} frame(s) renamed to where the recording starts now"
+            ));
+        }
         return Ok(frames::Outcome {
             skipped: true,
             ..Default::default()
@@ -168,13 +174,8 @@ fn clock_start(tree: &Tree, index: usize) -> f64 {
     let Ok(project) = crate::project::load(tree.dir()) else {
         return 0.0;
     };
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let clock = crate::clock::clock(&names);
-    if index >= names.len() {
+    let clock = crate::group_time::clock(&project);
+    if index >= project.sources.len() {
         return clock.zero;
     }
     clock.zero + clock.offset(index)
@@ -185,12 +186,7 @@ pub fn session_zero(tree: &Tree) -> f64 {
     let Ok(project) = crate::project::load(tree.dir()) else {
         return 0.0;
     };
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    crate::clock::clock(&names).zero
+    crate::group_time::clock(&project).zero
 }
 
 /// Renames an old extraction's 1970-dated frames (and scaled copies) to real instants; answers how many.
@@ -225,6 +221,47 @@ fn rename_session_named(tree: &Tree, lane: &str, zero: f64) -> Result<usize, Str
             let to = dir.join(format!("{}.jpg", crate::clock::frame_name(at + shift)));
             std::fs::rename(entry.path(), &to)
                 .map_err(|why| format!("{}: {why}", entry.path().display()))?;
+            renamed += 1;
+        }
+    }
+    Ok(renamed)
+}
+
+/// A recording that moved on the session clock (its group was given a time, 03 §4 "Starts at") takes its pictures
+/// along: frames are named by their instant, the first by the recording's start, so the stored frames and their
+/// scaled copies are named again by how far that first one stands from `start`. Answers how many.
+pub fn follow_start(tree: &Tree, lane: &str, start: f64) -> Result<usize, String> {
+    let stamped = |dir: &Path| -> Vec<(f64, std::path::PathBuf)> {
+        let mut out: Vec<(f64, std::path::PathBuf)> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let at = crate::clock::read_frame(name.strip_suffix(".jpg")?)?;
+                Some((at, entry.path()))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    };
+    let Some(first) = stamped(&tree.frames_dir(lane)).first().map(|(at, _)| *at) else {
+        return Ok(0);
+    };
+    let moved = start - first;
+    if moved.abs() < 0.0005 {
+        return Ok(0);
+    }
+    let mut renamed = 0usize;
+    for dir in [tree.frames_dir(lane), tree.llm_frames_dir(lane)] {
+        let mut files = stamped(&dir);
+        // Moving later, the last name goes first, so no file is renamed onto one still waiting its turn.
+        if moved > 0.0 {
+            files.reverse();
+        }
+        for (at, path) in files {
+            let to = dir.join(format!("{}.jpg", crate::clock::frame_name(at + moved)));
+            std::fs::rename(&path, &to).map_err(|why| format!("{}: {why}", path.display()))?;
             renamed += 1;
         }
     }

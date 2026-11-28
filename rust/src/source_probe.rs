@@ -1,4 +1,4 @@
-//! Asking a file how many audio streams it really holds (§03-shell.md §4's track menu).
+//! Asking a file how many audio streams it really holds (§03-shell.md §4's track menu), and how long it runs.
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ fn args(path: &Path) -> Vec<String> {
         "-select_streams".to_string(),
         "a".to_string(),
         "-show_entries".to_string(),
-        "stream=index:stream_tags=title,channels".to_string(),
+        "stream=index:stream_tags=title,channels:format=duration".to_string(),
         "-of".to_string(),
         "json".to_string(),
         path.display().to_string(),
@@ -27,11 +27,35 @@ pub fn run_ffprobe(ffprobe: &str, args: &[&str]) -> Result<String, String> {
     subprocess::run(ffprobe, args, |_| {})
 }
 
-pub fn audio_streams(ffprobe: &str, path: &Path, run: &Tool) -> Result<Vec<TrackInfo>, String> {
+/// What a row draws from one ffprobe: its audio tracks (none when unreadable) and its length.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Probed {
+    pub tracks: Vec<TrackInfo>,
+    pub seconds: Option<f64>,
+}
+
+pub fn probe(ffprobe: &str, path: &Path, run: &Tool) -> Probed {
     let asked = args(path);
     let flags: Vec<&str> = asked.iter().map(String::as_str).collect();
-    let answer = run(ffprobe, &flags).map_err(|err| format!("{}: {err}", path.display()))?;
-    streams_of(&answer, path)
+    let Ok(answer) = run(ffprobe, &flags) else {
+        return Probed::default();
+    };
+    Probed {
+        tracks: streams_of(&answer, path).unwrap_or_default(),
+        seconds: seconds_of(&answer),
+    }
+}
+
+/// The container's length; a recorder killed mid-write leaves none (`N/A`, or no field).
+pub fn seconds_of(answer: &str) -> Option<f64> {
+    let value: serde_json::Value = serde_json::from_str(answer).ok()?;
+    value
+        .get("format")?
+        .get("duration")?
+        .as_str()?
+        .parse::<f64>()
+        .ok()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
 }
 
 pub fn streams_of(answer: &str, path: &Path) -> Result<Vec<TrackInfo>, String> {

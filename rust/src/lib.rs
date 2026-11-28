@@ -79,6 +79,7 @@ pub mod fx_svg;
 pub mod fx_text;
 pub mod fx_volume;
 pub mod fx_zoom;
+pub mod group_time;
 pub mod hand_edit;
 pub mod holds;
 pub mod icons;

@@ -179,8 +179,7 @@ pub(crate) fn session_lanes(tree: &Tree, sources: &[String]) -> Vec<edges::Lane>
         .iter()
         .map(|stored| (stored.rsplit('/').next().unwrap_or(stored), stored.as_str()))
         .collect();
-    let names: Vec<&str> = named.iter().map(|(name, _)| *name).collect();
-    let offsets = crate::fix_transcripts::placement(&names);
+    let offsets = crate::group_time::placement_of(tree, sources);
     named
         .iter()
         .zip(offsets)
@@ -230,11 +229,7 @@ pub fn session_words(tree: &Tree, sources: &[String]) -> (Vec<String>, Vec<(f64,
         }
     }
     let hz = crate::transcribe::SAMPLE_RATE as f64;
-    let names: Vec<&str> = sources
-        .iter()
-        .map(|source| source.rsplit('/').next().unwrap_or(source))
-        .collect();
-    let starts = crate::fix_transcripts::placement(&names);
+    let starts = crate::group_time::placement_of(tree, sources);
     let mut placed: Vec<(f64, f64, String)> = Vec::new();
     for (index, source) in sources.iter().enumerate() {
         let key = source_key(source);

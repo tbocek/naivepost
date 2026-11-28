@@ -98,17 +98,13 @@ pub(crate) fn page_box(
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.set_widget_name("add-sources-row");
         row.append(&menu);
-        // §4's group box: read at the press of Add, never while it is typed in.
-        let group = gtk::Entry::new();
-        group.set_widget_name("add-sources-group");
-        group.set_placeholder_text(Some(sources::GROUP_PLACEHOLDER));
-        group.set_tooltip_text(Some(sources::GROUP_TIP));
-        group.set_hexpand(true);
-        row.append(&group);
-        left.append(&row);
-
         // §1 gives the list its own scroller, or a long list pushes the row under it out of the column.
-        let list = sources_list(session, status);
+        let (list, bar, keys) = sources_list(session, status);
+        // §4's selection bar: on Add's line, which it leaves empty otherwise, so a selection moves nothing.
+        row.append(&bar);
+        left.append(&row);
+        // Its keys reach the list and the bar alike.
+        left.add_controller(keys);
         let frame = gtk::Frame::new(None);
         frame.set_child(Some(&list));
         let scroll = gtk::ScrolledWindow::new();
@@ -451,18 +447,31 @@ pub(crate) fn cut_effect_menu(window: &adw::ApplicationWindow) -> gtk::Popover {
     popover
 }
 
-pub(crate) fn sources_list(session: &Rc<RefCell<Project>>, status: &gtk::Label) -> gtk::Widget {
+pub(crate) fn sources_list(
+    session: &Rc<RefCell<Project>>,
+    status: &gtk::Label,
+) -> (gtk::Widget, gtk::Box, gtk::EventControllerKey) {
     let list = gtk::ListBox::new();
     list.set_widget_name("sources-list");
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.set_tooltip_text(Some(sources::LIST_TIP));
     list.add_css_class("boxed-list");
-    source_rows::append_all(&source_rows::Rows {
+    // Said while the list is empty, not as a tooltip, which every row under the pointer showed.
+    let empty = gtk::Label::new(Some(sources::LIST_TIP));
+    empty.set_widget_name("sources-empty");
+    empty.add_css_class("dim-label");
+    empty.set_wrap(true);
+    empty.set_margin_top(24);
+    empty.set_margin_bottom(24);
+    empty.set_margin_start(24);
+    empty.set_margin_end(24);
+    list.set_placeholder(Some(&empty));
+    let rows = source_rows::Rows {
         session: Rc::clone(session),
         status: status.clone(),
         list: list.clone(),
-    });
-    list.upcast()
+    };
+    source_rows::append_all(&rows);
+    let (bar, keys) = source_rows::wire_selection(&rows);
+    (list.upcast(), bar, keys)
 }
 
 fn editor_scroller(scroller: &gtk::ScrolledWindow) -> gtk::Widget {

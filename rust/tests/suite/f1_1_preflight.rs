@@ -52,9 +52,7 @@ fn project() -> Project {
             narrator: 1,
             sepvoice: false,
             tracks: vec![],
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
+            groups: Vec::new(),
             clip: false,
         }],
         ..Project::default()

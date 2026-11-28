@@ -92,7 +92,8 @@ pub struct Added {
     pub status: String,
 }
 
-/// [`add_rows`], new rows tagged with the box's group at the press (§4; empty = none); a row already in keeps its own.
+/// [`add_rows`], new rows in `group` (a header's "Add files…" in its ⋯; empty = none); a row already in goes
+/// into it as the selection bar's Group puts it ([`crate::sources::put_into_group`]).
 pub fn add_rows_grouped(
     project: &mut Project,
     root: &Path,
@@ -104,6 +105,7 @@ pub fn add_rows_grouped(
     let sources = dir.join("sources");
 
     let mut paths = Vec::new();
+    let mut joined = 0usize;
     let mut already = 0usize;
     for file in files {
         if !is_media(file) {
@@ -116,23 +118,29 @@ pub fn add_rows_grouped(
             file.clone()
         };
         let written = layout::write_path(root, dir, &stored);
-        if project.sources.iter().any(|row| row.path == written) {
-            already += 1;
+        if let Some(index) = project.sources.iter().position(|row| row.path == written) {
+            if crate::sources::put_into_group(project, index, group) {
+                joined += 1;
+            } else {
+                already += 1;
+            }
             continue;
         }
         project.sources.push(Source {
             path: written.clone(),
             footage: is_video(file),
             narrator: 1,
-            group: group.to_string(),
+            groups: if group.is_empty() {
+                Vec::new()
+            } else {
+                vec![group.to_string()]
+            },
             ..Default::default()
         });
         paths.push(written);
     }
 
-    hear_the_separate_recording(project, &paths);
-
-    let added = paths.len();
+    let added = paths.len() + joined;
     let asked = files.len();
     let status = status(added, already);
 
@@ -141,27 +149,6 @@ pub fn add_rows_grouped(
         asked,
         paths,
         status,
-    }
-}
-
-/// 04 F1.15 S1: once the list holds a sound recording, added videos start on "auto"; the list's first recording also
-/// moves the videos already in, whose 🔈 was no choice until then.
-fn hear_the_separate_recording(project: &mut Project, added: &[String]) {
-    let is_sound = |path: &str| !is_video(Path::new(path));
-    let sounds_added = added.iter().filter(|path| is_sound(path)).count();
-    let sounds = project
-        .sources
-        .iter()
-        .filter(|row| is_sound(&row.path))
-        .count();
-    if sounds == 0 {
-        return;
-    }
-    let first_sound = sounds == sounds_added;
-    for row in &mut project.sources {
-        if !is_sound(&row.path) && (first_sound || added.contains(&row.path)) {
-            row.sound_off = true;
-        }
     }
 }
 

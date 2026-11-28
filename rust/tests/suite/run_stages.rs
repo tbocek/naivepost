@@ -182,9 +182,7 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         narrator: 1,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     });
     project.sources.push(naivepost::project::Source {
@@ -193,9 +191,7 @@ fn f0_5_s2_the_plan_comes_from_the_project_through_the_real_argv_builders() {
         narrator: 2,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     });
     let stages = run_stages::plan(run::Step::Prepare, &project);
@@ -291,9 +287,7 @@ fn f0_5_s3_drive_worker_reads_the_run_flags_at_each_checkpoint() {
         narrator: 1,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     });
     let mut bar = RunBar::default();

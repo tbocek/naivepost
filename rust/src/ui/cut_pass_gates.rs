@@ -53,8 +53,11 @@ fn sync_cameras() -> Vec<crate::sync_check::Camera> {
     project
         .sources
         .iter()
-        .filter(|source| source.footage && source.sound_off)
-        .filter_map(|source| {
+        .enumerate()
+        .filter(|(index, source)| {
+            source.footage && !crate::sources::heard_by(&project, *index).is_empty()
+        })
+        .filter_map(|(_, source)| {
             let stem = crate::audio_task::source_lane(&source.path);
             let (recording, row) = recordings
                 .iter()

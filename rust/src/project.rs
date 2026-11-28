@@ -1,5 +1,6 @@
 //! The project on disk: `naivepost.json` (spec/01-project-and-files.md §2).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -25,6 +26,13 @@ pub struct Project {
     pub profile: Option<ProfileUse>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folded_groups: Vec<String>,
+    /// 03 §4 "Starts at": the time a group's files with none in their names start at, as its header's ⋯ took it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub group_starts: BTreeMap<String, String>,
+    /// Whole seconds after its group's start where a video with no time in its name begins, by stored path
+    /// (`group_time::place`): given once and kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub group_after: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -47,28 +55,43 @@ pub struct Source {
     pub narrator: u32,
     pub sepvoice: bool,
     pub tracks: Vec<u32>,
-    /// §4's sound off: ▶ Prepare gives the copy the sound of the recording that ran at the same time (04 F1.15).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub sound_off: bool,
-    /// §4's sound chooser, by row name; empty = the recording that ran at the same time (04 F1.15).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub sound_from: Vec<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub group: String,
+    /// §4's groups: a video is in one, a sound recording in as many as hear it (04 F1.15). Written as `group`, one
+    /// name as a string and several as a list, so a project of one group a file reads as it always did.
+    #[serde(
+        rename = "group",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "one_or_many"
+    )]
+    pub groups: Vec<String>,
     /// §4's 🎞: a clip from elsewhere, not a recording of the session: Prepare only takes its frames, and it is
     /// placed at the session's start and moved on its row on the Cut page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clip: bool,
 }
 
-impl Source {
-    /// A clip has no time in the session, so it never moves zero (a phone's `VID_20260101_…` would shift everything).
-    pub fn clock_name(&self) -> &str {
-        if self.clip {
-            ""
-        } else {
-            self.path.rsplit('/').next().unwrap_or(&self.path)
+mod one_or_many {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(names: &[String], out: S) -> Result<S::Ok, S::Error> {
+        match names {
+            [one] => one.serialize(out),
+            many => many.serialize(out),
         }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<String>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Held {
+            One(String),
+            Many(Vec<String>),
+        }
+        Ok(match Held::deserialize(input)? {
+            Held::One(one) if one.is_empty() => Vec::new(),
+            Held::One(one) => vec![one],
+            Held::Many(many) => many,
+        })
     }
 }
 
@@ -91,9 +114,7 @@ impl Default for Source {
             narrator: 1,
             sepvoice: false,
             tracks: Vec::new(),
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
+            groups: Vec::new(),
             clip: false,
         }
     }
@@ -504,6 +525,8 @@ struct Raw {
     publish: Option<RawPublish>,
     profile: Option<ProfileUse>,
     folded_groups: Vec<String>,
+    group_starts: BTreeMap<String, String>,
+    group_after: BTreeMap<String, u32>,
 
     // Legacy, read and migrated once, never written again.
     videos: Option<Vec<String>>,
@@ -532,6 +555,8 @@ impl Default for Raw {
             publish: None,
             profile: None,
             folded_groups: Vec::new(),
+            group_starts: BTreeMap::new(),
+            group_after: BTreeMap::new(),
             videos: None,
             audios: None,
             out_dir: None,
@@ -624,6 +649,8 @@ fn migrate(
         publish: publish_raw.map(migrate_publish),
         profile: raw.profile.take(),
         folded_groups: std::mem::take(&mut raw.folded_groups),
+        group_starts: std::mem::take(&mut raw.group_starts),
+        group_after: std::mem::take(&mut raw.group_after),
     };
     migrate_language(&mut project, &raw, &mut report);
     migrate_sources(&mut project, &raw, &mut report);
