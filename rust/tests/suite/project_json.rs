@@ -62,9 +62,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             narrator: 1,
             sepvoice: true,
             tracks: vec![0, 1],
-            sound_off: false,
-            sound_from: Vec::new(),
-            group: String::new(),
+            groups: Vec::new(),
             clip: false,
         }],
         reference_sources: true,
@@ -134,6 +132,13 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
             ..Default::default()
         }),
         folded_groups: Vec::new(),
+        // 03 §4 "Starts at": a group's time, and where its second take with no time in its name begins.
+        group_starts: [("cam A".to_string(), "2026-11-27 14:10:00".to_string())]
+            .into_iter()
+            .collect(),
+        group_after: [("project:sources/take2.mkv".to_string(), 81)]
+            .into_iter()
+            .collect(),
     };
 
     project::save(&p, t.dir()).unwrap();

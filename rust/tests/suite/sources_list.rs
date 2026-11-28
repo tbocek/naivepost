@@ -27,7 +27,8 @@ fn session() -> Project {
     }
 }
 
-/// §4: 🎥 only for a file with frames, the track menu only with ≥ 2 audio streams, always a narrator slot.
+/// §4: the line is the name, the track menu only with ≥ 2 audio streams, ⚠ without a stamp, ⋯ and 🗑; ⋯ holds
+/// the voice for every file and footage and B-roll only for one with frames.
 #[test]
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_rows_show_footage_and_tracks_by_file_kind(
 ) {
@@ -36,27 +37,32 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     assert_eq!(
         sources::row_controls(cam, 3),
         vec![
-            Control::Footage,
-            Control::Sound,
-            Control::Clip,
-            Control::Narrator,
             Control::Name,
             Control::Tracks,
-            Control::Separate,
+            Control::More,
             Control::Remove,
         ],
-        "{ITEM}: a multi-stream video gets §4's whole row"
+        "{ITEM}: a multi-stream video's line"
+    );
+    assert_eq!(
+        sources::more_items(cam),
+        vec![Control::Narrator, Control::Kind, Control::Separate],
+        "{ITEM}: a video's ⋯"
     );
     assert_eq!(
         sources::row_controls(&session().sources[1], 1),
         vec![
-            Control::Narrator,
             Control::Name,
             Control::Warning,
-            Control::Separate,
+            Control::More,
             Control::Remove
         ],
-        "{ITEM}: an audio file has no frames, so no footage control at all"
+        "{ITEM}: an audio file's line"
+    );
+    assert_eq!(
+        sources::more_items(&session().sources[1]),
+        vec![Control::Narrator, Control::Separate],
+        "{ITEM}: an audio file has no frames, so no footage and no B-roll in its ⋯"
     );
     // A name with a stamp says where it starts; the mic has no stamp and carries §4's ⚠.
     let stamped = row("cam_2026-08-08_19-55-15.mkv", true, 1);
@@ -115,20 +121,64 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
 fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell_snapshots_it_footage_is_a_videos_to_give(
 ) {
     common::pin_private_cwd();
+    use sources::Kind;
     let mut project = session();
-    assert!(sources::toggle_footage(&mut project, 2, true));
+    assert!(sources::set_kind(&mut project, 2, Kind::Recording));
     assert!(project.sources[2].footage);
     // The rule is about the file's kind, not about whether anything moved.
-    assert!(sources::toggle_footage(&mut project, 2, true));
+    assert!(sources::set_kind(&mut project, 2, Kind::Recording));
     assert!(
-        !sources::toggle_footage(&mut project, 1, true),
+        !sources::set_kind(&mut project, 1, Kind::Recording),
         "{ITEM}: the mic has no frames"
     );
     assert!(!project.sources[1].footage);
     assert!(
-        !sources::toggle_footage(&mut project, 9, true),
+        !sources::set_kind(&mut project, 9, Kind::Recording),
         "{ITEM}: no such row"
     );
+    // One of three, rolled through by a click: a recording, B-roll, sound only, and round again. The two checks
+    // this was allowed a fourth, B-roll with no picture, which meant nothing.
+    assert_eq!(sources::kind_of(&project.sources[2]), Kind::Recording);
+    assert_eq!(sources::kind_mark(&project.sources[2]), None);
+    assert_eq!(sources::cycle_kind(&mut project, 2), Some(Kind::Broll));
+    assert!(project.sources[2].clip && project.sources[2].footage);
+    assert_eq!(sources::kind_mark(&project.sources[2]), Some(Kind::Broll));
+    assert_eq!(sources::cycle_kind(&mut project, 2), Some(Kind::SoundOnly));
+    assert!(!project.sources[2].clip && !project.sources[2].footage);
+    assert_eq!(
+        sources::kind_mark(&project.sources[2]),
+        Some(Kind::SoundOnly)
+    );
+    assert_eq!(sources::cycle_kind(&mut project, 2), Some(Kind::Recording));
+    assert_eq!(sources::cycle_kind(&mut project, 1), None, "a sound file");
+    assert_eq!(
+        sources::kind_mark(&project.sources[1]),
+        None,
+        "a sound file is sound, with nothing to mark"
+    );
+    assert_eq!(
+        [Kind::Recording, Kind::Broll, Kind::SoundOnly].map(Kind::label),
+        ["Recording", "B-roll", "Sound only"]
+    );
+    assert_eq!(
+        Kind::Broll.tip(),
+        "B-roll: picture only, placed by hand on the Cut page"
+    );
+    assert_eq!(
+        Kind::Recording.button_tip(),
+        "Recording: picture and sound, placed by its time \u{2014} click for B-roll"
+    );
+    assert_eq!(
+        sources::kind_said("cam.mkv", Kind::SoundOnly),
+        "cam.mkv: Sound only \u{2014} only its sound is used"
+    );
+    // The other two marks of a line: a voice past the first, and a split asked for and not yet made.
+    assert_eq!(sources::voice_mark(&project.sources[2]), None, "voice 1");
+    project.sources[2].narrator = 3;
+    assert_eq!(sources::voice_mark(&project.sources[2]), Some(3));
+    assert!(!sources::split_mark(&project.sources[2]));
+    project.sources[2].sepvoice = true;
+    assert!(sources::split_mark(&project.sources[2]));
 }
 
 /// Voices are shared, so a press never skips a number another row has and never moves that row.
@@ -340,8 +390,12 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     common::pin_private_cwd();
     assert_eq!(
         sources::LIST_TIP,
-        "Every file here is transcribed, and placed on the session clock by the timestamp in its name"
+        "Add recordings and footage with Add sources\u{2026} \u{2014} every file here is transcribed, and \
+         placed on the session clock by the timestamp in its name"
     );
+    assert_eq!(sources::length_face(82.4), "1:22");
+    assert_eq!(sources::length_face(3723.0), "1:02:03");
+    assert_eq!(sources::length_face(0.4), "0:00");
     assert_eq!(
         sources::ADD_TIP,
         "Add recordings or footage \u{2014} several at once; each is copied into the project's \
@@ -352,17 +406,54 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         sources::REMOVE_TIP,
         "Remove from this session \u{2014} the file itself is left alone"
     );
-    // The symbol controls end their tooltip with §4's key; ⚠, which explains one file, does not.
+    // No legend of symbols: the row's settings are labelled checks in ⋯, and ⋯ says what it holds.
+    assert_eq!(sources::MORE_TIP, "Voice, use, split voice");
+    // The ⋯ menus say what each item is in a word or two; the tooltips say the rest (the person, 2026-11-27:
+    // "why so much text? be brief").
     assert_eq!(
-        sources::ROW_KEY,
-        "\n\nThe symbols on every row, in order:\n\
-         \u{1f3a5} footage \u{2014} frames come out of it, and the cut is made of it\n\
-         \u{1f508} sound \u{2014} a video's own sound is used; off, it hears the separate recording\n\
-         \u{1f3a4} narrator \u{2014} which of the voices this is; 1 speaks the narration\n\
-         \u{2702} split the voice off \u{2014} \u{25b6} separates it into the voice and the rest\n\
-         \u{1f5d1} remove \u{2014} off this list; the file itself is left alone"
+        [
+            sources::ADD_TO_GROUP_LABEL,
+            sources::VOICE_LABEL,
+            sources::KIND_LABEL,
+            sources::SEPARATE_LABEL,
+        ],
+        ["Add files\u{2026}", "Voice", "Use as", "Split voice"]
     );
-    assert!(!sources::WARN_TIP.contains("The symbols on every row"));
+    // Whose sound is played is said by a speaker, each with a line of its own.
+    assert_eq!(
+        sources::HEARS_TIP,
+        "The sound of this group \u{2014} its videos play it in place of their own"
+    );
+    assert_eq!(
+        sources::HEARD_TIP,
+        "Videos play this in place of their own sound"
+    );
+    assert_eq!(sources::RENAME_LABEL, "Rename\u{2026}");
+    // "Starts at": the group's time, for its files with none in their names.
+    assert_eq!(naivepost::group_time::LABEL, "Starts at");
+    assert_eq!(naivepost::group_time::UNSET, "session start");
+    assert_eq!(
+        naivepost::group_time::PREPARE_AGAIN,
+        "-- \u{25b6} Prepare puts its pictures and words there"
+    );
+    assert_eq!(
+        naivepost::group_time::TIP,
+        "When the group's first file without a time in its name started \u{2014} the others follow it"
+    );
+    assert_eq!(
+        naivepost::group_time::NAMED_TIP,
+        "Every file of this group has a time in its name"
+    );
+    assert_eq!(
+        sources::WARN_TIP.replace('\n', " "),
+        "No time in the file name, so it starts where the session does. Set when its group starts (the group's \
+         \u{22ef}), name the file by its start, like clip_2026-08-08_19-55-15.mkv, or drag it into place with the \
+         right mouse button on the Cut page."
+    );
+    assert_eq!(
+        sources::GROUP_MORE_TIP,
+        "Add files, rename, start time, voice, use, split voice"
+    );
 
     let slot = |n| sources::slot_tip(n);
     assert!(
@@ -390,8 +481,8 @@ fn window_round() {
         RAN_FREQ.store(true, Ordering::SeqCst);
         staged_shot_draws_every_row(app);
         RAN_SHOT.store(true, Ordering::SeqCst);
-        check_the_sound_chooser(app);
-        RAN_CHOOSER.store(true, Ordering::SeqCst);
+        check_the_hears_line(app);
+        RAN_HEARS.store(true, Ordering::SeqCst);
         check_the_clip_switch(app);
         RAN_CLIP.store(true, Ordering::SeqCst);
     });
@@ -399,38 +490,110 @@ fn window_round() {
 
 static RAN_CLIP: AtomicBool = AtomicBool::new(false);
 
-/// §4 🎞: a video row marked a clip from elsewhere, in the session and on the status line.
+/// §4 "Use as": a click rolls a video from a recording to B-roll to sound only, in the session, on the status line
+/// and as a mark on the file's line, where a plain recording shows none.
 fn check_the_clip_switch(app: &adw::Application) {
+    use sources::Kind;
     let window = ui::build_window(app, &fixture(), "Prepare");
     window.present();
     naivepost::snapshot_sources::stage(&window);
     let drawn = naivepost::ui::source_rows_refresh::drawn_rows(&window);
     let video = (0..drawn)
-        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("clip-{i}")).is_some())
-        .expect("a video row with a clip switch");
-    let clip: gtk::ToggleButton = widget(&window, &format!("clip-{video}")).unwrap();
-    assert!(
-        !clip.is_active(),
-        "{ITEM}: a recording of the session to begin with"
+        .find(|i| widget::<gtk::Button>(&window, &format!("kind-{i}")).is_some())
+        .expect("a video row with what it is used as");
+    let button = || widget::<gtk::Button>(&window, &format!("kind-{video}")).unwrap();
+    let face = || {
+        widget::<gtk::Label>(&window, &format!("kind-{video}-face"))
+            .unwrap()
+            .text()
+            .to_string()
+    };
+    let mark = || {
+        widget::<gtk::Image>(&window, &format!("kind-mark-{video}"))
+            .map(|icon| (icon.icon_name(), icon.tooltip_text()))
+    };
+    let status = || {
+        naivepost::ui::window::find_status(window.upcast_ref())
+            .map(|label| label.text().to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(face(), "Recording", "{ITEM}: a recording to begin with");
+    assert_eq!(
+        mark(),
+        None,
+        "{ITEM}: a plain recording's line shows no mark"
     );
-    clip.emit_clicked();
+    assert_eq!(
+        widget::<gtk::Image>(&window, &format!("sound-{video}"))
+            .and_then(|icon| icon.icon_name())
+            .as_deref(),
+        Some(sources::MUTED_ICON),
+        "{ITEM}: a recording of the session plays the staged microphone"
+    );
+
+    button().emit_clicked();
     let session = naivepost::ui::window::session_handle();
     assert!(
-        session.borrow().sources[video].clip,
-        "{ITEM}: the row is a clip from elsewhere now"
+        session.borrow().sources[video].clip && session.borrow().sources[video].footage,
+        "{ITEM}: B-roll, and its frames are taken"
     );
+    assert_eq!(
+        status(),
+        format!(
+            "{}: B-roll \u{2014} picture only, placed by hand on the Cut page",
+            sources::row_name(&session.borrow().sources[video].path)
+        )
+    );
+    assert_eq!(face(), "B-roll");
+    assert_eq!(
+        button().tooltip_text().as_deref(),
+        Some(Kind::Broll.button_tip().as_str())
+    );
+    // On the line, flat or under a header: the film strip, which says what it is.
+    let (icon, tip) = mark().expect("a B-roll file's line says so");
+    assert_eq!(icon.as_deref(), Some(Kind::Broll.icon()));
+    assert_eq!(tip.as_deref(), Some(Kind::Broll.tip().as_str()));
     assert!(
-        session.borrow().sources[video].footage,
-        "{ITEM}: and footage, its frames are taken"
+        ui::find_source_widget(&window, &format!("sound-{video}")).is_none(),
+        "{ITEM}: B-roll plays no recording"
     );
-    let status = naivepost::ui::window::find_status(window.upcast_ref())
-        .map(|label| label.text().to_string())
-        .unwrap_or_default();
-    assert!(status.contains("a clip from elsewhere"), "{ITEM}: {status}");
+
+    button().emit_clicked();
+    assert!(!session.borrow().sources[video].clip && !session.borrow().sources[video].footage);
+    assert_eq!(face(), "Sound only");
+    assert_eq!(
+        mark().and_then(|(icon, _)| icon).as_deref(),
+        Some(Kind::SoundOnly.icon())
+    );
+    button().emit_clicked();
+    assert_eq!(face(), "Recording");
+    assert_eq!(mark(), None, "{ITEM}: round again, and the line is plain");
+
+    // The other marks: a voice past the first, and a split asked for.
+    assert!(ui::find_source_widget(&window, &format!("voice-mark-{video}")).is_none());
+    widget::<gtk::Button>(&window, &format!("narrator-{video}"))
+        .unwrap()
+        .emit_clicked();
+    assert_eq!(
+        ui::find_source_widget(&window, &format!("voice-mark-{video}"))
+            .and_then(|mark| mark.tooltip_text())
+            .as_deref(),
+        Some("Voice 2")
+    );
+    assert!(ui::find_source_widget(&window, &format!("split-mark-{video}")).is_none());
+    widget::<gtk::CheckButton>(&window, &format!("separate-{video}"))
+        .unwrap()
+        .set_active(true);
+    assert_eq!(
+        widget::<gtk::Image>(&window, &format!("split-mark-{video}"))
+            .and_then(|icon| icon.tooltip_text())
+            .as_deref(),
+        Some(sources::SPLIT_MARK_TIP)
+    );
     window.close();
 }
 
-/// §4 🎞: marking a clip marks it footage, a header sets the group, and a clip's name owes no time stamp.
+/// §4 B-roll: marking a clip marks it footage, a header sets the group, and a clip's name owes no time stamp.
 #[test]
 fn sec_03_shell_4_a_video_can_be_marked_a_clip_from_elsewhere() {
     common::pin_private_cwd();
@@ -438,29 +601,33 @@ fn sec_03_shell_4_a_video_can_be_marked_a_clip_from_elsewhere() {
         sources: vec![row("demo.mp4", false, 1), row("card/mic.wav", false, 0)],
         ..Default::default()
     };
-    project.sources[0].group = "extras".into();
-    project.sources[1].group = "extras".into();
+    project.sources[0].groups = vec!["extras".into()];
+    project.sources[1].groups = vec!["extras".into()];
     assert!(
         sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
         "no stamp in the name"
     );
-    assert!(sources::set_clip(&mut project, 0, true));
+    assert!(sources::set_kind(&mut project, 0, sources::Kind::Broll));
     assert!(project.sources[0].clip && project.sources[0].footage);
     assert!(
         !sources::row_controls(&project.sources[0], 1).contains(&Control::Warning),
         "a clip owes no time"
     );
     assert!(
-        !sources::set_clip(&mut project, 1, true),
+        !sources::set_kind(&mut project, 1, sources::Kind::Broll),
         "a sound recording is no clip"
     );
-    assert!(!sources::row_controls(&project.sources[1], 1).contains(&Control::Clip));
+    assert!(!sources::more_items(&project.sources[1]).contains(&Control::Kind));
+    // The header rolls the group's one video on, to sound only, and says how many took it.
     assert_eq!(
-        sources::group_set_clip(&mut project, "extras", false),
-        1,
-        "the header sets the group's one video"
+        sources::group_kind(&project, "extras"),
+        Some(sources::Kind::Broll)
     );
-    assert!(!project.sources[0].clip);
+    assert_eq!(
+        sources::group_cycle_kind(&mut project, "extras"),
+        Some((sources::Kind::SoundOnly, 1))
+    );
+    assert!(!project.sources[0].clip && !project.sources[0].footage);
 }
 
 static RAN_ROW: AtomicBool = AtomicBool::new(false);
@@ -469,69 +636,37 @@ static RAN_PLACEMENT: AtomicBool = AtomicBool::new(false);
 static RAN_TIPS: AtomicBool = AtomicBool::new(false);
 static RAN_FREQ: AtomicBool = AtomicBool::new(false);
 static RAN_SHOT: AtomicBool = AtomicBool::new(false);
-static RAN_CHOOSER: AtomicBool = AtomicBool::new(false);
+static RAN_HEARS: AtomicBool = AtomicBool::new(false);
 
-/// §4 the sound chooser: a tick per sound recording once the video's sound is off; the face names the link.
-fn check_the_sound_chooser(app: &adw::Application) {
+/// §4: a video that plays a recording in place of its own sound has the muted speaker, naming the recording; the
+/// recording has the loud one; a video that plays its own has neither, and no row has a sound button.
+fn check_the_hears_line(app: &adw::Application) {
     let window = ui::build_window(app, &fixture(), "Prepare");
     window.present();
+    // Before the staged day: one video and no recording, so it plays its own sound and says nothing.
+    assert!(ui::find_source_widget(&window, "sound-0").is_none());
     naivepost::snapshot_sources::stage(&window);
     let drawn = naivepost::ui::source_rows_refresh::drawn_rows(&window);
-    let video = (0..drawn)
-        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("sound-{i}")).is_some())
-        .expect("a video row with a sound button");
-    let chooser: gtk::MenuButton =
-        widget(&window, &format!("sound-from-{video}")).expect("the chooser is on the video's row");
-    assert!(
-        !chooser.is_visible(),
-        "{ITEM}: hidden while the video's own sound is used"
-    );
-    let sound: gtk::ToggleButton = widget(&window, &format!("sound-{video}")).unwrap();
-    sound.emit_clicked();
-    assert!(
-        chooser.is_visible(),
-        "{ITEM}: shown once the video's own sound is off"
-    );
-    assert_eq!(
-        chooser.label().as_deref(),
-        Some("auto"),
-        "nothing ticked yet"
-    );
-
     let session = naivepost::ui::window::session_handle();
-    let recording = sources::sound_recordings(&session.borrow())
-        .first()
-        .cloned()
+    let mic = (0..drawn)
+        .find(|&i| !sources::is_video_row(&session.borrow().sources[i]))
         .expect("the staged day has a sound recording");
-    let popover = chooser.popover().expect("the chooser opens a list");
-    let list = popover
-        .child()
-        .and_downcast::<gtk::Box>()
-        .expect("a list of ticks");
-    let mut tick = list.first_child();
-    let mut pressed = false;
-    while let Some(each) = tick {
-        if each.widget_name() == format!("sound-from-{video}-{recording}") {
-            each.downcast_ref::<gtk::CheckButton>()
-                .expect("a tick")
-                .set_active(true);
-            pressed = true;
+    let name = sources::row_name(&session.borrow().sources[mic].path);
+    for i in 0..drawn {
+        // An image, so nothing to press: the group decides whose sound is played.
+        let icon = widget::<gtk::Image>(&window, &format!("sound-{i}"))
+            .unwrap_or_else(|| panic!("{ITEM}: row {i} does not say whose sound is played"));
+        if i == mic {
+            assert_eq!(icon.icon_name().as_deref(), Some(sources::HEARD_ICON));
+            assert_eq!(icon.tooltip_text().as_deref(), Some(sources::HEARD_TIP));
+            continue;
         }
-        tick = each.next_sibling();
+        assert_eq!(icon.icon_name().as_deref(), Some(sources::MUTED_ICON));
+        assert_eq!(
+            icon.tooltip_text().as_deref(),
+            Some(format!("Own sound muted \u{2014} plays {name}").as_str())
+        );
     }
-    assert!(pressed, "{ITEM}: a tick named after {recording}");
-    assert_eq!(
-        session.borrow().sources[video].sound_from,
-        vec![recording.clone()]
-    );
-    assert_eq!(chooser.label().as_deref(), Some(recording.as_str()));
-    let status = naivepost::ui::window::find_status(window.upcast_ref())
-        .map(|label| label.text().to_string())
-        .unwrap_or_default();
-    assert!(
-        status.ends_with(&format!(": it hears {recording}")),
-        "{ITEM}: the status says what the video hears now: {status}"
-    );
     window.close();
 }
 
@@ -550,13 +685,13 @@ fn staged_shot_draws_every_row(app: &adw::Application) {
             "{ITEM}: row {index} of {drawn} has no row widget"
         );
     }
-    // Badge 3 🎥 belongs to no audio row: `mic-lav.wav` is staged, so some index has no footage toggle.
+    // What a file is used as belongs to no audio row: `mic-lav.wav` is staged, so some index has no such button.
     assert!(
-        widget::<gtk::ToggleButton>(&window, "footage-0").is_some(),
-        "{ITEM}: the first staged row is a video and owes its footage toggle"
+        widget::<gtk::Button>(&window, "kind-0").is_some(),
+        "{ITEM}: the first staged row is a video and owes its use"
     );
-    let audio_row = (0..drawn)
-        .find(|i| widget::<gtk::ToggleButton>(&window, &format!("footage-{i}")).is_none());
+    let audio_row =
+        (0..drawn).find(|i| widget::<gtk::Button>(&window, &format!("kind-{i}")).is_none());
     assert!(
         audio_row.is_some(),
         "{ITEM}: every staged row claims to have frames"
@@ -653,12 +788,12 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
 }
 
 #[test]
-fn sec_03_shell_4_the_sound_chooser_is_on_the_row() {
+fn sec_03_shell_4_a_flat_video_says_what_it_hears() {
     common::pin_private_cwd();
     window_round();
     assert!(
-        RAN_CHOOSER.load(Ordering::SeqCst),
-        "{ITEM}: the sound chooser check never ran"
+        RAN_HEARS.load(Ordering::SeqCst),
+        "{ITEM}: the hears check never ran"
     );
     assert!(
         RAN_CLIP.load(Ordering::SeqCst),
@@ -733,18 +868,37 @@ fn check_the_tooltips_are_on_the_widgets(app: &adw::Application) {
         "{ITEM}: badge 1 names where the copy goes"
     );
 
+    // Said by the empty list, not as a tooltip every row under the pointer showed.
     assert_eq!(
-        tip_of("sources-list").as_deref(),
-        Some(sources::LIST_TIP),
-        "{ITEM}: the list says what happens to every file in it"
+        tip_of("sources-list"),
+        None,
+        "{ITEM}: no tooltip on the list"
+    );
+    let empty: gtk::Label = widget(&window, "sources-empty").expect("the empty list's words");
+    assert_eq!(empty.label().as_str(), sources::LIST_TIP);
+    // The path is the name's tooltip, not the row's.
+    assert_eq!(
+        tip_of("source-row-0"),
+        None,
+        "{ITEM}: no tooltip on the row"
+    );
+    assert_eq!(
+        tip_of("source-name-0").as_deref(),
+        Some("project:sources/lecture.mkv")
     );
 
-    // The four symbol controls end their tooltip with the row's legend; the track button and ⚠ do not.
-    for name in ["footage-0", "narrator-0", "separate-0", "remove-0"] {
-        let tip = tip_of(name).unwrap_or_else(|| panic!("{ITEM}: {name} has no tooltip"));
-        assert!(
-            tip.ends_with(sources::ROW_KEY),
-            "{ITEM}: {name}'s tooltip must end with the four-symbol legend: {tip}"
+    // Each control's tooltip is its own: no legend of symbols rides along any more.
+    for (name, tip) in [
+        ("kind-0", sources::Kind::Recording.button_tip()),
+        ("separate-0", sources::SEPARATE_TIP.to_string()),
+        ("more-0", sources::MORE_TIP.to_string()),
+        ("remove-0", sources::REMOVE_TIP.to_string()),
+        ("narrator-0", sources::slot_tip(1)),
+    ] {
+        assert_eq!(
+            tip_of(name).as_deref(),
+            Some(tip.as_str()),
+            "{ITEM}: {name}'s tooltip"
         );
     }
     // `lecture.mkv` has no timestamp, so its tooltip explains renaming or dragging into place.
@@ -753,10 +907,6 @@ fn check_the_tooltips_are_on_the_widgets(app: &adw::Application) {
         warn,
         sources::WARN_TIP,
         "{ITEM}: the warning explains itself"
-    );
-    assert!(
-        !warn.contains("The symbols on every row"),
-        "{ITEM}: the warning does not carry the legend: {warn}"
     );
     window.close();
 }
@@ -799,8 +949,8 @@ fn check_the_row(app: &adw::Application) {
         "{ITEM}: the row is named for its file, not its path"
     );
     assert!(
-        widget::<gtk::ToggleButton>(&window, "footage-0").is_some(),
-        "{ITEM}: a video row has its footage toggle"
+        widget::<gtk::Button>(&window, "kind-0").is_some(),
+        "{ITEM}: a video row has what it is used as"
     );
     assert_eq!(
         ui::state(&window).status,
@@ -854,28 +1004,23 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
     assert_eq!(
         sources::row_controls(&cam, 3),
         vec![
-            Control::Footage,
-            Control::Sound,
-            Control::Clip,
-            Control::Narrator,
             Control::Name,
             Control::Tracks,
-            Control::Separate,
+            Control::More,
             Control::Remove
         ],
-        "{ITEM}: 🎥 🔈 🎞 🎤 name tracks 🗣 🗑"
+        "{ITEM}: name tracks ⋯ 🗑"
     );
     let mic = row("mic.wav", false, 1);
     assert_eq!(
         sources::row_controls(&mic, 1),
         vec![
-            Control::Narrator,
             Control::Name,
             Control::Warning,
-            Control::Separate,
+            Control::More,
             Control::Remove
         ],
-        "{ITEM}: 🎤 name ⚠ 🗣 🗑"
+        "{ITEM}: name ⚠ ⋯ 🗑"
     );
 }
 
@@ -893,13 +1038,8 @@ fn check_the_row_is_one_line_right_aligned(app: &adw::Application) {
     let row_w: gtk::ListBoxRow =
         widget(&window, "source-row-0").expect("the fixture's source is one row");
     let name: gtk::Label = widget(&window, "source-name-0").expect("the row shows its name");
-    let narrator: gtk::Button =
-        widget(&window, "narrator-0").expect("every row has its narrator button");
-    let separate: gtk::ToggleButton =
-        widget(&window, "separate-0").expect("every row can split the voice");
+    let more: gtk::MenuButton = widget(&window, "more-0").expect("every row has its ⋯");
     let remove: gtk::Button = widget(&window, "remove-0").expect("every row can leave the list");
-    let footage: gtk::ToggleButton =
-        widget(&window, "footage-0").expect("a video row has its footage toggle");
     let warning = widget::<gtk::Image>(&window, "warning-0").expect("an unstamped name carries ⚠");
 
     let bounds = |w: &gtk::Widget| {
@@ -915,11 +1055,9 @@ fn check_the_row_is_one_line_right_aligned(app: &adw::Application) {
     };
     let row_b = bounds(row_w.upcast_ref());
     let line: Vec<(&str, gtk::Widget)> = vec![
-        ("footage", footage.upcast()),
-        ("narrator", narrator.upcast()),
         ("name", name.clone().upcast()),
         ("warning", warning.upcast()),
-        ("separate", separate.upcast()),
+        ("more", more.upcast()),
         ("remove", remove.upcast()),
     ];
     let mut previous_end = f32::MIN;
@@ -1016,106 +1154,22 @@ fn sec_03_shell_4_sources_list_lives_on_prepare_specified_here_because_the_shell
         empty.contains("cam.mkv"),
         "the reason names the file: {empty}"
     );
+    // The same answer carries the container's length; a header without one gives none.
+    assert_eq!(
+        naivepost::source_probe::seconds_of(r#"{"streams":[],"format":{"duration":"82.400000"}}"#),
+        Some(82.4)
+    );
+    assert_eq!(
+        naivepost::source_probe::seconds_of(r#"{"streams":[],"format":{"duration":"N/A"}}"#),
+        None
+    );
+    assert_eq!(
+        naivepost::source_probe::seconds_of(r#"{"streams":[]}"#),
+        None
+    );
     let broken = match naivepost::source_probe::streams_of("not json", file) {
         Ok(found) => panic!("{ITEM}: unparsable output is refused, not parsed: {found:?}"),
         Err(err) => err,
     };
     assert!(broken.contains("cam.mkv"), "and so does this one: {broken}");
-}
-
-/// §4 the sound chooser: only a video links, only to a sound recording of the list; links leave with the recording.
-#[test]
-fn sec_03_shell_4_the_sound_chooser_links_a_video_to_recordings() {
-    common::pin_private_cwd();
-    let mut project = naivepost::project::Project {
-        sources: vec![
-            row("cam.mkv", true, 1),
-            row("mic1.flac", false, 1),
-            row("mic2.flac", false, 2),
-        ],
-        ..Default::default()
-    };
-    assert_eq!(sources::sound_recordings(&project), ["mic1", "mic2"]);
-    assert_eq!(
-        sources::sound_from_face(&project.sources[0].sound_from),
-        "auto"
-    );
-    assert!(sources::set_sound_link(&mut project, 0, "mic1", true));
-    assert_eq!(
-        sources::sound_from_face(&project.sources[0].sound_from),
-        "mic1"
-    );
-    assert!(sources::set_sound_link(&mut project, 0, "mic2", true));
-    assert!(
-        sources::set_sound_link(&mut project, 0, "mic2", true),
-        "a second tick is no second link"
-    );
-    assert_eq!(project.sources[0].sound_from, ["mic1", "mic2"]);
-    assert_eq!(
-        sources::sound_from_face(&project.sources[0].sound_from),
-        "2 recordings"
-    );
-    assert_eq!(
-        sources::sound_from_status("cam", &project.sources[0].sound_from),
-        "cam: it hears the mix of mic1 and mic2"
-    );
-    assert!(
-        !sources::set_sound_link(&mut project, 0, "cam", true),
-        "not to a video"
-    );
-    assert!(
-        !sources::set_sound_link(&mut project, 0, "nobody", true),
-        "not to a row that is not there"
-    );
-    assert!(
-        !sources::set_sound_link(&mut project, 1, "mic2", true),
-        "a sound recording is linked to nothing"
-    );
-    let written = serde_json::to_string(&project.sources[0]).unwrap();
-    assert!(
-        written.contains("\"sound_from\":[\"mic1\",\"mic2\"]"),
-        "{written}"
-    );
-    assert!(!serde_json::to_string(&project.sources[1])
-        .unwrap()
-        .contains("sound_from"));
-    sources::remove(&mut project, 1);
-    assert_eq!(
-        project.sources[0].sound_from,
-        ["mic2"],
-        "the row that left is in no link"
-    );
-    assert!(sources::set_sound_link(&mut project, 0, "mic2", false));
-    assert!(project.sources[0].sound_from.is_empty());
-}
-
-/// §4 the sound button: pressed in on a row made by hand, and its press reaches the session.
-#[test]
-fn sec_03_shell_4_the_sound_button_is_a_videos_and_stores_its_state() {
-    common::pin_private_cwd();
-    let mut project = naivepost::project::Project {
-        sources: vec![row("cam.mkv", true, 1), row("mic.flac", false, 1)],
-        ..Default::default()
-    };
-    assert!(sources::row_controls(&project.sources[0], 1).contains(&Control::Sound));
-    assert!(
-        !sources::row_controls(&project.sources[1], 1).contains(&Control::Sound),
-        "a sound recording with its sound off would be a row that is nothing"
-    );
-    assert!(
-        !project.sources[0].sound_off,
-        "a video's own sound is used until someone says otherwise"
-    );
-    assert!(sources::set_own_sound(&mut project, 0, false));
-    assert!(project.sources[0].sound_off);
-    assert!(
-        !sources::set_own_sound(&mut project, 1, false),
-        "refused on a sound recording"
-    );
-    assert!(!project.sources[1].sound_off);
-    // Written only when set, so an older project file reads and writes as it did.
-    let off = serde_json::to_string(&project.sources[0]).unwrap();
-    assert!(off.contains("\"sound_off\":true"), "{off}");
-    let on = serde_json::to_string(&project.sources[1]).unwrap();
-    assert!(!on.contains("sound_off"), "{on}");
 }

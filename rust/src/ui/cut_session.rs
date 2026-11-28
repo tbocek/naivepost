@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::clock;
 use crate::cut::Cut;
 use crate::layout;
 use crate::project::Project;
@@ -19,13 +18,7 @@ pub fn session_recordings(
 ) -> Vec<Recording> {
     // One clock over the whole session, every source in project order as Prepare places them: a shorter list would
     // move zero and slide every file to another second. A clip from elsewhere sits at the session's start.
-    let clock = clock::clock(
-        &project
-            .sources
-            .iter()
-            .map(|source| source.clock_name())
-            .collect::<Vec<_>>(),
-    );
+    let clock = crate::group_time::clock(project);
     let configured = configured_ffmpeg();
     let mut recordings: Vec<Recording> = Vec::new();
     for (index, source) in project

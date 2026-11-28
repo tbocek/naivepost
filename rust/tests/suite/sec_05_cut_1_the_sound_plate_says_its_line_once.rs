@@ -18,13 +18,12 @@ fn sec_05_cut_1_the_sound_plate_says_its_line_once() {
     let root = common::temp_dir("sound-plate");
     let dir = root.join("plate.naivepost");
     std::fs::create_dir_all(dir.join("prepare")).unwrap();
-    std::fs::write(dir.join("prepare/same_sound.tsv"), "cam\tmic\nmic\tmic\n").unwrap();
+    std::fs::write(dir.join("prepare/carried.tsv"), "cam\tmic\n").unwrap();
     let project = Project {
         sources: vec![
             Source {
                 path: "project:sources/cam.mkv".into(),
                 footage: true,
-                sound_off: true,
                 ..Default::default()
             },
             Source {

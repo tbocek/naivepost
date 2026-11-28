@@ -84,8 +84,11 @@ fn tree_with_cache(
     (root, tree)
 }
 
-fn sources() -> Vec<naivepost::project::Source> {
-    vec![source("project:sources/lecture.mkv", true)]
+fn sources() -> naivepost::project::Project {
+    naivepost::project::Project {
+        sources: vec![source("project:sources/lecture.mkv", true)],
+        ..Default::default()
+    }
 }
 
 #[test]

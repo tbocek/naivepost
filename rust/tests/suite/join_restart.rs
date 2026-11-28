@@ -75,7 +75,8 @@ fn f1_10_a_repeat_further_back_than_the_reach_is_left_alone() {
 fn f1_10_a_restart_at_a_join_left_whole_drops_the_first_attempt() {
     // The model kept the join whole, but the next take opens with a sentence and a half said just before it.
     let first = "Und hier die entsprechende Studie dazu. Und das dritte Problem: Stimmen kann man kaufen. Das beste";
-    let again = "Und das dritte Problem: Stimmen kann man kaufen. Das beste Beispiel sind die Curve Wars.";
+    let again =
+        "Und das dritte Problem: Stimmen kann man kaufen. Das beste Beispiel sind die Curve Wars.";
     let seam = first.split_whitespace().count();
     let (words, times, mut kept) = scene(&format!("{first} {again}"), 0..0);
     let notes = restart_joins(&words, &times, &mut kept, &[seam]);

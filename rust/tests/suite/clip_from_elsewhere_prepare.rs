@@ -42,7 +42,7 @@ fn a_clips_name_moves_nothing_on_the_session_clock() {
         "the clip at the session's start"
     );
     assert_eq!(
-        project.sources[2].clock_name(),
+        naivepost::group_time::clock_names(&project)[2],
         "",
         "a clip has no name on the clock"
     );

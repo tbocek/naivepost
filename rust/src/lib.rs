@@ -79,6 +79,7 @@ pub mod fx_svg;
 pub mod fx_text;
 pub mod fx_volume;
 pub mod fx_zoom;
+pub mod group_time;
 pub mod hand_edit;
 pub mod holds;
 pub mod icons;
@@ -124,6 +125,7 @@ pub mod narrate_tts;
 pub mod narration;
 pub mod new_project;
 pub mod open_project;
+pub mod plan_proto;
 pub mod play_back;
 /// F2.1's built-in player: the recording played inside the preview, a playbin into the GTK4 sink.
 pub mod play_built_in;

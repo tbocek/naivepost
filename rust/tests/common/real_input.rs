@@ -152,6 +152,26 @@ pub fn real_click(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button: u32) {
     settle_input();
 }
 
+/// A left click at the widget's centre with `mods` held ("ctrl", "shift"), as xdotool names them.
+pub fn real_click_centre_with(widget: &impl IsA<gtk::Widget>, mods: &[&str]) {
+    let widget = widget.as_ref();
+    let (_, sx, sy) = screen_point(
+        widget,
+        f64::from(widget.width()) / 2.0,
+        f64::from(widget.height()) / 2.0,
+    );
+    pointer_to(sx, sy);
+    settle_input();
+    for key in mods {
+        xdotool(&["keydown", key]);
+    }
+    xdotool(&["click", "1"]);
+    for key in mods.iter().rev() {
+        xdotool(&["keyup", key]);
+    }
+    settle_input();
+}
+
 pub fn real_double_click(widget: &impl IsA<gtk::Widget>, x: f64, y: f64, button: u32) {
     let (_, sx, sy) = screen_point(widget, x, y);
     pointer_to(sx, sy);

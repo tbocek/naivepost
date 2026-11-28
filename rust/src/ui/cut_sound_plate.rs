@@ -35,13 +35,15 @@ fn read() -> BTreeMap<String, String> {
     let Ok(project) = session.try_borrow() else {
         return BTreeMap::new();
     };
-    if !project.sources.iter().any(|source| source.sound_off) {
+    if !(0..project.sources.len())
+        .any(|index| !crate::sources::heard_by(&project, index).is_empty())
+    {
         return BTreeMap::new();
     }
     let Ok(tree) = crate::layout::Tree::new(crate::startup::open_dir()) else {
         return BTreeMap::new();
     };
-    let listed =
-        std::fs::read_to_string(crate::sync_sound::same_sound_path(&tree)).unwrap_or_default();
-    crate::sync_sound::carried_names(&listed, &project.sources)
+    crate::sync_sound::carried_names(
+        &std::fs::read_to_string(crate::sync_sound::carried_path(&tree)).unwrap_or_default(),
+    )
 }

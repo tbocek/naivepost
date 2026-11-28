@@ -47,7 +47,7 @@ pub fn snap_points(band: Option<&cut_select::Selection>) -> Vec<f64> {
     };
     let envs = crate::cut_wave_edges::read_lanes(
         &tree,
-        &project.sources,
+        &project,
         &crate::ui::window::newest_review_cut().placed,
     );
     let (start, end) = crate::cut_wave_edges::band_edges(&envs, &lane, band.start, band.end);

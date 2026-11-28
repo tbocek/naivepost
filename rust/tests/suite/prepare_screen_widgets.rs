@@ -356,18 +356,18 @@ fn check_the_bench_and_frame_controls(app: &adw::Application) {
         "no Reset on row 0"
     );
 
-    // **1** the 🗣 split toggle lands on `Source::sepvoice`, the field the logic test checks.
+    // **1** the split check in the row's ⋯ lands on `Source::sepvoice`, the field the logic test checks.
     let separate = find(&window, "separate-0")
-        .expect("the row carries its \u{1f5e3} split control")
-        .downcast::<gtk::ToggleButton>()
-        .expect("the split control is a toggle");
+        .expect("the row carries its split control")
+        .downcast::<gtk::CheckButton>()
+        .expect("the split control is a check");
     assert!(
         naivepost::sources::separable(&model.sources[0]),
         "lecture.mkv is not a split product, so the toggle answers"
     );
     assert!(separate.is_sensitive(), "and it is live on this row");
     assert!(!session_of().borrow().sources[0].sepvoice, "it starts off");
-    separate.emit_clicked();
+    separate.set_active(true);
     settle();
     assert!(
         session_of().borrow().sources[0].sepvoice,

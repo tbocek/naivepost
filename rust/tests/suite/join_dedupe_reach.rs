@@ -212,7 +212,10 @@ fn p_eng_joinreachwords_s6_a_join_left_whole_is_looked_at_too() {
     // words the next one opens with, and the person cut "und Wrapped Ethers." by hand.
     let text = "dann braucht man eben diesen Wrapped Ether und Wrapped Ethers. Und Wrapped Ethers gibt es auch";
     let words: Vec<&str> = text.split(' ').collect();
-    let seam = words.iter().position(|w| *w == "Und").expect("the next take opens with Und");
+    let seam = words
+        .iter()
+        .position(|w| *w == "Und")
+        .expect("the next take opens with Und");
     let (w, t) = fixture(&words);
     let mut k = vec![true; w.len()];
     let notes = textedit::dedupe_joins(&w, &t, &mut k, &[seam]);
@@ -230,7 +233,9 @@ fn p_eng_joinreachwords_s6_a_join_left_whole_is_looked_at_too() {
     );
 
     // A join left whole with nothing said twice across it stays as it is.
-    let (w, t) = fixture(&["wartet", "man", "sieben", "Tage.", "Dann", "die", "nächste", "Aussage"]);
+    let (w, t) = fixture(&[
+        "wartet", "man", "sieben", "Tage.", "Dann", "die", "nächste", "Aussage",
+    ]);
     let mut k = vec![true; w.len()];
     assert!(textedit::dedupe_joins(&w, &t, &mut k, &[4]).is_empty());
     assert!(k.iter().all(|keep| *keep), "nothing dropped");

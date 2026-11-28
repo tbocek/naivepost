@@ -218,9 +218,7 @@ fn source(path: &str, sepvoice: bool) -> Source {
         narrator: 1,
         sepvoice,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     }
 }

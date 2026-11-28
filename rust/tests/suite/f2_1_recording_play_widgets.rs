@@ -61,9 +61,7 @@ fn cut_window(app: &adw::Application, tag: &str) -> (adw::ApplicationWindow, Pat
         narrator: 0,
         sepvoice: false,
         tracks: vec![],
-        sound_off: false,
-        sound_from: Vec::new(),
-        group: String::new(),
+        groups: Vec::new(),
         clip: false,
     }];
     release_last_window();

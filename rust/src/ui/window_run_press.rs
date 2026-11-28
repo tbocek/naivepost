@@ -364,6 +364,8 @@ pub(crate) fn wire_play(
                     }
                 }
             }
+            // 03 §4 "Starts at": the groups' files are laid out on the lengths this run will find.
+            crate::ui::source_rows::place_group_files(&crate::ui::session_handle(), true);
             // S3 snapshots the live session: a source added after `build_window` is part of this run.
             let asked = WINDOW_PAGE.with(
                 |WindowPage {

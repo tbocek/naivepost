@@ -154,7 +154,13 @@ fn a_removed_word_heard_much_later_than_aligned_moves_the_kept_word_s_end() {
     assert_eq!(retime::heard_later(&mut times, &sources, 2, 59.02), Some(3));
     assert_eq!(
         times,
-        vec![(56.38, 56.86), (56.94, 59.02), (59.02, 59.02), (59.02, 59.50), (59.50, 59.82)],
+        vec![
+            (56.38, 56.86),
+            (56.94, 59.02),
+            (59.02, 59.02),
+            (59.02, 59.50),
+            (59.50, 59.82)
+        ],
         "the URL runs up to where \"dort\" is heard; the removed words start no earlier"
     );
 

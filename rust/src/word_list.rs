@@ -571,16 +571,11 @@ fn gather(
 }
 
 fn lane_offsets(project: &crate::project::Project) -> std::collections::HashMap<String, f64> {
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
     project
         .sources
         .iter()
         .map(lane_of)
-        .zip(crate::fix_transcripts::placement(&names))
+        .zip(crate::group_time::placement(project))
         .collect()
 }
 
@@ -593,13 +588,8 @@ struct LaneWave {
 
 /// Read every lane's wave once; per-word reads would be thousands of opens per press.
 fn lane_stats(tree: &crate::layout::Tree, project: &crate::project::Project) -> Vec<LaneWave> {
-    // The whole session's stamped names go into the clock together, or every recording slides to another second.
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let offsets = crate::fix_transcripts::placement(&names);
+    // The whole session goes into the clock together, or every recording slides to another second.
+    let offsets = crate::group_time::placement(project);
     project
         .sources
         .iter()

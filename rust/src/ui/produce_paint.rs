@@ -580,12 +580,7 @@ fn session_frames(tree: &crate::layout::Tree) -> Option<SessionFrames> {
         }
     }
     let project = crate::ui::window::live_project();
-    let names: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let zero = crate::clock::clock(&names).zero;
+    let zero = crate::group_time::clock(&project).zero;
     let mut cameras: Vec<(String, Vec<(f64, std::path::PathBuf)>)> = Vec::new();
     let mut complete = true;
     for stem in &stems {

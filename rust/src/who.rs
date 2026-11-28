@@ -296,12 +296,7 @@ pub fn pass(
         .iter()
         .map(|source| crate::audio_task::source_lane(&source.path))
         .collect();
-    let clocked: Vec<&str> = project
-        .sources
-        .iter()
-        .map(|source| source.clock_name())
-        .collect();
-    let clock = crate::clock::clock(&clocked);
+    let clock = crate::group_time::clock(project);
     let mut frames = Vec::new();
     for (name, stored) in &rows {
         let index = names.iter().position(|other| other == name).unwrap_or(0);

@@ -109,6 +109,12 @@ pub fn clock(names: &[&str]) -> Clock {
     Clock { zero, sources }
 }
 
+/// An instant as a person writes it, "2026-11-27 14:59:17", which [`name_stamp`] reads back to the same second.
+pub fn stamp_face(seconds: f64) -> String {
+    let (y, mo, d, h, mi, s) = civil_from_seconds(seconds);
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+}
+
 /// A frame's name on the file's clock: `YYYY-MM-DD_HH-MM-SS.mmm` (§1's `inputs/frames/<source>/`).
 pub fn frame_name(seconds: f64) -> String {
     let whole = seconds.floor();

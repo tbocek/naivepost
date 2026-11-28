@@ -49,7 +49,7 @@ fn run_check<'a>(ran: &mut Vec<&'a str>, name: &'a str, check: impl FnOnce()) {
 }
 
 #[test]
-fn sec_04_prepare_1_screen_s4_the_row_draws_the_four_symbols_in_order() {
+fn sec_04_prepare_1_screen_s4_the_row_draws_name_warning_more_and_remove_in_order() {
     common::pin_private_cwd();
     rows_round();
     assert!(RAN_ORDER.load(Ordering::SeqCst), "the round never ran");
@@ -65,7 +65,7 @@ fn sec_04_prepare_1_screen_s4_the_split_toggle_is_not_the_mic() {
     );
 }
 
-/// §4's row left to right: 🎥, 🎤, the name taking the free width, track menu and ⚠ where earned, 🗣, 🗑.
+/// §4's row left to right: the name taking the free width, ⚠ where earned, ⋯, 🗑; the rest is in ⋯.
 fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
     let row = widget(window, "source-row-0");
     let inner = row
@@ -80,77 +80,92 @@ fn the_row_draws_the_symbols_in_order(window: &adw::ApplicationWindow) {
         .collect();
     println!("{ITEM} s4 row-0 children in order: {names:?}");
 
-    // The four symbols §4 always gives a video row, plus ⚠ only if the fixture's name has no timestamp.
-    let mut symbols: Vec<&str> = Vec::new();
-    for wanted in [
-        "footage-0",
-        "narrator-0",
+    // What §4 gives every row, plus ⚠ only if the fixture's name has no timestamp.
+    let symbols: Vec<&str> = [
+        "pick-0",
         "source-name-0",
+        "length-0",
         "warning-0",
-        "separate-0",
+        "more-0",
         "remove-0",
-    ] {
-        if names.iter().any(|name| name == wanted) {
-            symbols.push(wanted);
-        }
-    }
-    assert_eq!(
-        symbols,
+    ]
+    .into_iter()
+    .filter(|wanted| names.iter().any(|name| name == wanted))
+    .collect();
+    let expected: Vec<&str> = if names.iter().any(|name| name == "warning-0") {
         vec![
-            "footage-0",
-            "narrator-0",
+            "pick-0",
             "source-name-0",
+            "length-0",
             "warning-0",
-            "separate-0",
-            "remove-0"
-        ],
-        "{ITEM} §4: the row's faces are not 🎥 🎤 name ⚠ 🗣 🗑 in that order — found {names:?}"
+            "more-0",
+            "remove-0",
+        ]
+    } else {
+        vec!["pick-0", "source-name-0", "length-0", "more-0", "remove-0"]
+    };
+    assert_eq!(
+        symbols, expected,
+        "{ITEM} §4: the row's faces are not check, name, length, ⚠, ⋯, 🗑 in that order — found {names:?}"
     );
-
-    let name = widget(window, "source-name-0");
-    assert!(
-        name.hexpands(),
-        "{ITEM} §4: \"the file name takes the free width\", so it must be the expander"
-    );
-
-    for (name_, icon) in [
-        ("footage-0", naivepost::ui::source_rows::FOOTAGE_ICON),
-        ("separate-0", naivepost::ui::source_rows::SEPARATE_ICON),
-    ] {
-        let button = widget(window, name_)
-            .downcast::<gtk::ToggleButton>()
-            .expect("a symbol toggle");
-        assert_eq!(
-            button.icon_name().unwrap_or_default().as_str(),
-            icon,
-            "{ITEM} §4: {name_} wears the face `source_rows` spells"
+    // The settings are no longer on the line: they sit in ⋯.
+    for gone in ["kind-0", "narrator-0", "separate-0", "sound-0"] {
+        assert!(
+            !names.iter().any(|name| name == gone),
+            "{ITEM} §4: {gone} stands on the row's line, not in ⋯ — found {names:?}"
         );
     }
+
+    // The length takes the free width, so it stays beside the name and the tools sit at the row's end.
+    assert!(
+        widget(window, "length-0").hexpands() && !widget(window, "source-name-0").hexpands(),
+        "{ITEM} §4: the length is the expander"
+    );
+    // ⋯ faint on a row nobody points at, checked or not; the check not drawn until a file is checked, then on every
+    // row.
+    let more = widget(window, "more-0");
+    assert!(
+        more.opacity() > 0.0 && more.opacity() < 0.5 && more.can_target(),
+        "{ITEM} §4: ⋯ is faint, and can be hit, on a row nobody points at"
+    );
+    let pick = widget(window, "pick-0")
+        .downcast::<gtk::CheckButton>()
+        .expect("the row's check");
+    assert_eq!(
+        pick.opacity(),
+        0.0,
+        "{ITEM} §4: no check drawn on a row nobody points at"
+    );
+    pick.set_active(true);
+    assert_eq!(
+        pick.opacity(),
+        1.0,
+        "{ITEM} §4: a checked row shows its check"
+    );
+    assert!(
+        more.opacity() > 0.0 && more.can_target(),
+        "{ITEM} §4: a checked row keeps its ⋯"
+    );
+    pick.set_active(false);
+    assert_eq!(pick.opacity(), 0.0);
 }
 
-/// The split toggle wears its own symbol and tooltip, and §4 greys it on a split product.
+/// The split check says what it is in words, not with the mic, and §4 greys it on a split product.
 fn the_split_toggle_is_not_the_mic(window: &adw::ApplicationWindow) {
     let separate = widget(window, "separate-0")
-        .downcast::<gtk::ToggleButton>()
-        .expect("the split control is a toggle");
-    let face = separate.icon_name().unwrap_or_default().to_string();
-    assert_ne!(
-        face,
-        naivepost::ui::source_rows::NARRATOR_ICON,
-        "{ITEM} §4: the 🗣 split toggle may not wear the narrator's microphone ({face}) — \
-         that is what made the row read as a mic after the file name"
-    );
+        .downcast::<gtk::CheckButton>()
+        .expect("the split control is a check in ⋯");
     assert_eq!(
-        face,
-        naivepost::ui::source_rows::SEPARATE_ICON,
-        "{ITEM} §4: the split toggle's face is spelled once in `source_rows`"
+        separate.label().unwrap_or_default().as_str(),
+        naivepost::sources::SEPARATE_LABEL,
+        "{ITEM} §4: the split check is labelled, so it cannot read as a mic after the file name"
     );
     let tip = separate.tooltip_text().unwrap_or_default().to_string();
     assert!(
         tip.contains(naivepost::sources::SEPARATE_TIP.trim_end()),
-        "{ITEM} §4: the toggle still explains itself, got {tip:?}"
+        "{ITEM} §4: the check still explains itself, got {tip:?}"
     );
-    // Renaming the first source to a split product's name (what `sources::separable` reads) greys the toggle.
+    // Renaming the first source to a split product's name (what `sources::separable` reads) greys the check.
     let session = ui::session_handle();
     let renamed = {
         let mut project = session.borrow_mut();
@@ -169,11 +184,11 @@ fn the_split_toggle_is_not_the_mic(window: &adw::ApplicationWindow) {
     ui::source_rows_refresh::redraw(window);
     lay_out();
     let split_product = widget(window, "separate-0")
-        .downcast::<gtk::ToggleButton>()
-        .expect("the row keeps its split toggle");
+        .downcast::<gtk::CheckButton>()
+        .expect("the row keeps its split check");
     assert!(
         !split_product.is_sensitive(),
-        "{ITEM} §4: 🗣 is greyed on a split product — {renamed:?} is one, and the toggle stayed live"
+        "{ITEM} §4: the split is greyed on a split product — {renamed:?} is one, and the check stayed live"
     );
 }
 

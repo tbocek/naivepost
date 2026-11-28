@@ -113,29 +113,22 @@ pub fn in_clock_order(project: &Project) -> Vec<&crate::project::Source> {
 }
 
 pub fn placed_sources(project: &Project) -> Vec<fix_transcripts::Source> {
-    // A clip from elsewhere has no transcript to fix and no place on the session's clock.
-    let talk: Vec<&crate::project::Source> = project
+    // A clip from elsewhere has no transcript to fix and no place on the session's clock. The name is the one the
+    // clock reads: the file's own, or the time its group puts it at (03 §4 "Starts at").
+    let clocked = crate::group_time::clock_names(project);
+    let starts = crate::group_time::placement(project);
+    project
         .sources
         .iter()
-        .filter(|source| !source.clip)
-        .collect();
-    let names: Vec<&str> = talk
-        .iter()
-        .map(|source| source.path.rsplit('/').next().unwrap_or(&source.path))
-        .collect();
-    let starts = fix_transcripts::placement(&names);
-    talk.into_iter()
         .enumerate()
-        .map(|(index, source)| {
-            let name = names[index];
-            fix_transcripts::Source {
-                base: lane_of(source),
-                file_name: name.to_string(),
-                start: starts.get(index).copied().unwrap_or(0.0),
-                duration: 0.0,
-                is_video: source.footage,
-                is_commentary: crate::sources::is_narrator_mic(source) && source.narrator == 1,
-            }
+        .filter(|(_, source)| !source.clip)
+        .map(|(index, source)| fix_transcripts::Source {
+            base: lane_of(source),
+            file_name: clocked[index].clone(),
+            start: starts.get(index).copied().unwrap_or(0.0),
+            duration: 0.0,
+            is_video: source.footage,
+            is_commentary: crate::sources::is_narrator_mic(source) && source.narrator == 1,
         })
         .collect()
 }

@@ -65,7 +65,7 @@ flowchart LR
 | [F1.12](04-prepare.md#f112-hand-edit-the-text) | Hand-edit final.txt | [04](04-prepare.md) |
 | [F1.13](04-prepare.md#f113-the-sessions-word-list-shared-by-retakes-joins-finaltxt-and-subtitles) | The session's word list (glue, dress, respell) | [04](04-prepare.md) |
 | [F1.14](04-prepare.md#f114-line-the-recordings-up-by-sound-new) | Line the recordings up by sound (new) | [04](04-prepare.md) |
-| [F1.15](04-prepare.md#f115-a-video-whose-own-sound-is-off-hears-the-separate-recording-new) | A video whose own sound is off hears the separate recording (new) | [04](04-prepare.md) |
+| [F1.15](04-prepare.md#f115-a-video-hears-its-groups-sound-recordings-new) | A video hears its group's sound recordings (new) | [04](04-prepare.md) |
 | [F1.16](04-prepare.md#f116-who-is-who-new) | Who is who: each speaker's name and camera (new) | [04](04-prepare.md) |
 | [F1.17](04-prepare.md#f117-choppy-video-made-smooth-new-2026-11-13) | Choppy video made smooth (new) | [04](04-prepare.md) |
 | [F2.1](05-cut.md#f21-play-the-recording-) | Play the recording | [05](05-cut.md) |

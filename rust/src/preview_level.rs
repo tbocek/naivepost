@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 use crate::layout::Tree;
-use crate::project::Source;
+use crate::project::Project;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Level {
@@ -14,17 +14,21 @@ pub struct Level {
     pub gain: f64,
 }
 
-/// What the held levels were read for: project, source count, clip placement.
-type Read = (PathBuf, usize, Placement);
+/// What the held levels were read for: project, source count, clip placement, and where its groups put their files.
+type Read = (PathBuf, usize, Placement, GroupPlaces);
 type Placement = std::collections::BTreeMap<String, f64>;
+type GroupPlaces = (
+    std::collections::BTreeMap<String, String>,
+    std::collections::BTreeMap<String, u32>,
+);
 
 thread_local! {
     static HELD: RefCell<Option<(Read, Vec<Level>)>> = const { RefCell::new(None) };
 }
 
 /// Off the envelopes the timeline drew; a clip from elsewhere sits where the cut places it (05 F2.10 S5).
-pub fn levels(tree: &Tree, sources: &[Source], placed: &Placement) -> Vec<Level> {
-    crate::cut_wave_edges::read_lanes_as_stored(tree, sources, placed)
+pub fn levels(tree: &Tree, project: &Project, placed: &Placement) -> Vec<Level> {
+    crate::cut_wave_edges::read_lanes_as_stored(tree, project, placed)
         .into_iter()
         .map(|env| Level {
             from: env.at,
@@ -44,11 +48,16 @@ pub fn gain_in(levels: &[Level], t: f64) -> f64 {
 }
 
 /// [`gain_in`] for the open project; levels are re-read only when the project, its list or the placement changes.
-pub fn gain_at(sources: &[Source], placed: &Placement, t: f64) -> f64 {
+pub fn gain_at(project: &Project, placed: &Placement, t: f64) -> f64 {
     let Some(dir) = crate::startup::open_dir_if_set() else {
         return 1.0;
     };
-    let read: Read = (dir, sources.len(), placed.clone());
+    let read: Read = (
+        dir,
+        project.sources.len(),
+        placed.clone(),
+        (project.group_starts.clone(), project.group_after.clone()),
+    );
     HELD.with(|held| {
         let fresh = held
             .borrow()
@@ -56,7 +65,7 @@ pub fn gain_at(sources: &[Source], placed: &Placement, t: f64) -> f64 {
             .is_some_and(|(was, levels)| *was == read && !levels.is_empty());
         if !fresh {
             let levels = Tree::new(&read.0)
-                .map(|tree| levels(&tree, sources, placed))
+                .map(|tree| levels(&tree, project, placed))
                 .unwrap_or_default();
             *held.borrow_mut() = Some((read, levels));
         }
@@ -67,6 +76,6 @@ pub fn gain_at(sources: &[Source], placed: &Placement, t: f64) -> f64 {
 }
 
 /// The one gain rule for both previews, so ▶ and ▶✂ are raised alike; held under the ceiling.
-pub fn levelled(sources: &[Source], placed: &Placement, gain: f64, t: f64) -> f64 {
-    (gain * gain_at(sources, placed, t)).clamp(0.0, crate::fx_record::gain_ceiling())
+pub fn levelled(project: &Project, placed: &Placement, gain: f64, t: f64) -> f64 {
+    (gain * gain_at(project, placed, t)).clamp(0.0, crate::fx_record::gain_ceiling())
 }
