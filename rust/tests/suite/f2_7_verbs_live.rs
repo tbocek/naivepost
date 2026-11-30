@@ -168,27 +168,30 @@ fn before_segs(bytes: &[u8]) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-/// ＋ Add moves a drawn end onto a border within 5 s (`P.policy.snapToleranceSeconds`), a far end staying put.
+/// ＋ Add moves a drawn end onto a border a few pixels off (`cut_select::SNAP_PX` at the band's zoom); an end drawn
+/// farther off stays, and the red line is no border (11-cloud 83:39: a band 3 s before the line was moved onto it).
 fn f2_7_s1_the_live_snap_list_carries_borders_the_line_and_wave_edges(_app: &adw::Application) {
     let seeded = Cut {
         segs: vec![footage(0.0, 30.0, 0), footage(40.0, 70.0, 0)],
         ..Default::default()
     };
     let window = cut_window(_app, "snap", &seeded);
+    let pps = naivepost::ui::cut_select_press::Geometry::of().pps;
+    let near = 3.0 / pps;
     put_line(&window, 33.0);
-    let band = ui::draw_selection(&window, Surface::Ruler, None, 26.0, 44.0);
+    let band = ui::draw_selection(&window, Surface::Ruler, None, 30.0 - near, 40.0 + near);
     settle();
     let points = cut_verb_press::add_snap_points(band.as_ref());
-    println!("SNAPPOINTS {points:?}");
+    println!("SNAPPOINTS {points:?} at {pps} px/s");
     assert!(
         points.contains(&30.0) && points.contains(&40.0),
-        "the cut's own borders are candidates"
+        "the cut's own borders a few pixels off are candidates"
     );
-    assert!(points.contains(&33.0), "so is the red line");
+    assert!(!points.contains(&33.0), "the red line is not");
 
-    // Within reach: 26.0 is 4 s from the border at 30.0, so the added scene starts AT 30.
+    // Drawn 3 px before the border at 30 s, the added scene starts AT 30.
     ui::clear_selection(&window);
-    ui::draw_selection(&window, Surface::PictureRow(0), None, 26.0, 44.0);
+    ui::draw_selection(&window, Surface::PictureRow(0), None, 30.0 - near, 44.0);
     settle();
     let outcome = cut_verb_press::press_add(&window);
     let status = match outcome {
@@ -206,6 +209,29 @@ fn f2_7_s1_the_live_snap_list_carries_borders_the_line_and_wave_edges(_app: &adw
         "and the snapped scene is a real span: {snapped:?}"
     );
     assert!(status.starts_with("added"), "said: {status}");
+
+    // A band drawn 20 px before the red line and 15 px before the next clip: both ends stay where they were drawn.
+    let apart = Cut {
+        segs: vec![footage(0.0, 20.0, 0), footage(80.0, 90.0, 0)],
+        ..Default::default()
+    };
+    let drawn_window = cut_window(_app, "snap-line", &apart);
+    let pps = naivepost::ui::cut_select_press::Geometry::of().pps;
+    let (from, to) = (50.0 - 20.0 / pps, 80.0 - 15.0 / pps);
+    put_line(&drawn_window, 50.0);
+    ui::draw_selection(&drawn_window, Surface::PictureRow(0), None, from, to);
+    settle();
+    cut_verb_press::press_add(&drawn_window);
+    let landed = saved_cut();
+    assert!(
+        landed
+            .segs
+            .iter()
+            .any(|seg| (seg.s - from).abs() < 1e-6 && (seg.e - to).abs() < 1e-6),
+        "kept as drawn ({from:.2}-{to:.2}), not from the line to the next clip: {:?}",
+        landed.segs
+    );
+    drawn_window.close();
 
     // Beyond reach: a band whose ends sit 6 s from any border keeps both of them where they were drawn.
     let far = Cut {

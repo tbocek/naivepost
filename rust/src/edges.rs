@@ -140,6 +140,9 @@ pub const TROUGH_RISE: u16 = 6;
 /// Within this of the last word's peak a sound after it is a voice coming back, not breathing or the room.
 pub const BREATH_VOICE_DB: f64 = 17.0;
 
+/// A quiet this long ends a word: longer than the gap between two words said together.
+pub const PAUSE_SECONDS: f64 = 0.25;
+
 /// One bucket over the room is the envelope's ripple, two are something heard.
 pub const SOUND_BACK_BUCKETS: i64 = 2;
 
@@ -521,6 +524,29 @@ impl Edges {
                 }
             } else {
                 run = 0;
+            }
+        }
+        limit
+    }
+
+    /// Where the sound starting at `from` first stops for [`PAUSE_SECONDS`] (its first bucket under the room's
+    /// floor), else `limit`; `limit` outside this recording.
+    pub fn sound_ends_by(&self, from: f64, limit: f64) -> f64 {
+        let (first, last) = (self.at(from), self.at(limit));
+        if first < 0 || last < 0 {
+            return limit;
+        }
+        let room = self.floor(from);
+        let need = (PAUSE_SECONDS * self.wave.hz).ceil() as i64;
+        let mut quiet = 0i64;
+        for k in first..=last {
+            if self.sound(k, room) {
+                quiet = 0;
+            } else {
+                quiet += 1;
+                if quiet >= need {
+                    return (self.off + (k + 1 - quiet) as f64 / self.wave.hz).clamp(from, limit);
+                }
             }
         }
         limit

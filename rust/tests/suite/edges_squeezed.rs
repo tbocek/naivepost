@@ -171,3 +171,14 @@ fn a_removed_word_heard_much_later_than_aligned_moves_the_kept_word_s_end() {
     assert_eq!(times, before);
     assert_eq!(retime::LATE_SECONDS, 0.4);
 }
+
+/// 04 F1.11: a word written with a dot, slash or digit inside is said in parts; the late-heard rule may run the kept
+/// word on over its pauses (12-admin 0:58), where after any other word a trough ends it (11-cloud 42:56, an "ähm").
+#[test]
+fn f1_11_a_word_written_short_is_said_in_parts() {
+    assert!(naivepost::retime::said_in_parts("unterricht.ost.ch,"));
+    assert!(naivepost::retime::said_in_parts("x402"));
+    assert!(naivepost::retime::said_in_parts("HTTP/1.1"));
+    assert!(!naivepost::retime::said_in_parts("Seiten."));
+    assert!(!naivepost::retime::said_in_parts("werden."));
+}

@@ -57,6 +57,13 @@ pub fn timing_verdict(
 /// Enough for the recognizer to know the words around it.
 pub const REACH_SECONDS: f64 = 2.0;
 
+/// Written with a dot, slash or digit inside it: said as several words ("unterricht punkt ost punkt ch", "x vier null
+/// zwei"), so the aligner's one span for it ends long before its sound does.
+pub fn said_in_parts(written: &str) -> bool {
+    let inner = written.trim_matches(|c: char| !c.is_alphanumeric());
+    inner.contains(['.', '/']) || inner.chars().any(|c| c.is_ascii_digit())
+}
+
 /// Four letters or more, and under [`edges::SQUEEZED_SHARE`] of their time at the speaker's pace ([`edges::pace`]).
 pub fn squeezed(words: &[AlignedWord], index: usize) -> bool {
     let word = &words[index];
@@ -86,6 +93,10 @@ pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
 /// the aligner inside the kept word's sound (12-admin 0:58: "unterricht.ost.ch" said as "…punkt ost punkt ch",
 /// "dort" aligned 0.88 s early); over 131 such edges of five projects every other one was within 0.32 s.
 pub const LATE_SECONDS: f64 = 0.4;
+
+/// A squeezed word heard this much earlier than aligned takes the recognizer's end too: the aligner put the whole
+/// word in the wrong place, not just squeezed it (11-cloud 13:17, "möchte" heard at 792.9, aligned at 797.21).
+pub const MOVED_FAR_SECONDS: f64 = 1.0;
 
 /// The first removed word after a kept one in the same recording: where the kept speech stops.
 pub fn after_kept(kept: &[bool], sources: &[String]) -> Vec<usize> {
@@ -260,6 +271,8 @@ pub fn retime(
         }
     };
     let lanes = crate::joins::project_lanes(tree, project);
+    let held = edges::load(tree, &lanes);
+    let sound_at = edges::finder(&held);
     for index in found {
         let squeezed = squeezed_found.contains(&index);
         let word = &words[index];
@@ -267,7 +280,12 @@ pub fn retime(
             continue;
         };
         let was = times[index];
-        let heard = match hear(tree, &paths, &model, &language, lane, was) {
+        // A squeezed word may lie anywhere after the word before it: 11-cloud 13:17, "möchte" aligned 4.3 s late.
+        let back = index
+            .checked_sub(1)
+            .filter(|before| sources.get(*before) == sources.get(index))
+            .map_or(was.0, |before| times[before].1.min(was.0));
+        let heard = match hear(tree, &paths, &model, &language, lane, (back.min(was.0), was.1)) {
             Ok(heard) => heard,
             Err(why) => {
                 if squeezed {
@@ -288,6 +306,17 @@ pub fn retime(
         match heard_at(&aligned[index].word, &before, &after, &heard, was.0) {
             // Only where the word starts: the recognizer gives a word the silence after it, often the next onset too.
             Some((Some(start), _)) => {
+                // The kept word runs on toward the late start only while its own sound does: a trough between
+                // them ends it, and what follows (an "ähm", the dropped word itself) goes with the removed words.
+                // Not after a word written short and said in parts (an address, a version, a number): its own
+                // sound runs on past its aligned end, pauses and all (12-admin 0:58, "unterricht.ost.ch" said as
+                // "…punkt ost punkt ch").
+                let start = index
+                    .checked_sub(1)
+                    .filter(|kept| !said_in_parts(&words[*kept].written))
+                    .and_then(|kept| aligned.get(kept))
+                    .zip(sound_at(times[index].0))
+                    .map_or(start, |(kept, sound)| sound.end_after(kept, start).min(start));
                 let late = stops
                     .contains(&index)
                     .then(|| heard_later(times, &sources, index, start))
@@ -298,7 +327,14 @@ pub fn retime(
                         last
                     }
                     None if squeezed => {
-                        apply(times, &sources, index, Some(start), None);
+                        // Heard well before where it was aligned, its aligned end is no better than its start.
+                        let end = heard_at(&aligned[index].word, &before, &after, &heard, was.0)
+                            .and_then(|(_, end)| end)
+                            .filter(|_| was.0 - start > MOVED_FAR_SECONDS)
+                            .map(|end| end.min(was.1))
+                            // The recognizer's end holds the silence after the word: the word's own sound ends it.
+                            .map(|end| sound_at(start).map_or(end, |sound| sound.sound_ends_by(start, end)));
+                        apply(times, &sources, index, Some(start), end);
                         if (times[index].0 - was.0).abs() >= 0.01 {
                             log(retimed_log(&aligned[index].word, was, times[index]));
                         }

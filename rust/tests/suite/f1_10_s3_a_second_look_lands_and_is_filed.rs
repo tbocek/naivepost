@@ -10,9 +10,11 @@ use joined_answer::chat;
 #[test]
 fn f1_10_s3_a_second_look_lands_and_is_filed() {
     let fixture = fixture("second-look");
+    // One word in front of the restart ("so the network goes"): whether it stands is asked.
+    seed_words(&fixture.tree, "take-a", &["and", "so", "the", "network", "goes"]);
     let llm = FakeLlm::start(vec![
-        chat("", "the network goes"),
-        chat("the network is live today", ""),
+        chat("so the network goes", ""),
+        chat("the network goes", ""),
     ]);
     point_at(&llm.url());
     let lines = press(&fixture.tree, &fixture.project);
@@ -22,7 +24,7 @@ fn f1_10_s3_a_second_look_lands_and_is_filed() {
         !first.body.contains("previous answer"),
         "the first ask carries no reason"
     );
-    let reason = naivepost::joins::later_saying_head("the network goes", "the network is");
+    let reason = naivepost::joins::lone_word_head("so", "the network goes");
     let escaped = serde_json::to_string(&reason).expect("a string");
     assert!(
         second.body.contains(&escaped[1..escaped.len() - 1]),
@@ -39,14 +41,9 @@ fn f1_10_s3_a_second_look_lands_and_is_filed() {
     assert!(
         lines
             .iter()
-            .any(|line| line.ends_with("join 1 of 1: 5 word(s) off BEFORE, 0 off AFTER")),
-        "the second answer lands: the earlier saying goes, AFTER stays whole: {lines:?}"
+            .any(|line| line.ends_with("join 1 of 1: 3 word(s) off BEFORE, 0 off AFTER")),
+        "the second answer lands: \"so\" stands: {lines:?}"
     );
-    assert!(
-        !lines.iter().any(|line| line.starts_with("!!!")),
-        "nothing refused: {lines:?}"
-    );
-
     let filed: Vec<String> = std::fs::read_dir(fixture.tree.dir().join("cache/llm/textedit"))
         .expect("the join's answer is filed")
         .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path()).ok())
@@ -64,7 +61,7 @@ fn f1_10_s3_a_second_look_lands_and_is_filed() {
     assert!(
         again
             .iter()
-            .any(|line| line.ends_with("join 1 of 1: 5 word(s) off BEFORE, 0 off AFTER")),
+            .any(|line| line.ends_with("join 1 of 1: 3 word(s) off BEFORE, 0 off AFTER")),
         "{again:?}"
     );
 }

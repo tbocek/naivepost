@@ -1112,3 +1112,51 @@ fn f1_10_a_restart_in_other_words_keeps_what_was_said_once_before_it() {
         0
     );
 }
+
+/// F1.10: the join in front of a fragment take sees through it to the restart in the take after it
+/// (11-cloud 102:36: "Und so ein Neustart hat dann zu mehr Problemen verursacht" between two whole takes).
+#[test]
+fn f1_10_after_runs_through_a_fragment_take_to_the_restart() {
+    let take = |source: &str, text: &str, at: f64| -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(n, said)| w(source, said, at + n as f64, at + n as f64 + 0.5))
+            .collect()
+    };
+    let whole = "Und ein Neustart der Anwendung repariert die Datenbank nicht und das ist bekannt seit Jahren.";
+    let mut words = take("a", whole, 0.0);
+    words.extend(take("b", "Und so ein Neustart hat dann zu mehr Problemen verursacht", 100.0));
+    words.extend(take("c", whole, 200.0));
+    words.extend(take("d", whole, 300.0));
+    let seams = joins::seams(&words);
+    assert_eq!(seams, vec![15, 25, 40]);
+    assert_eq!(joins::after_until(&words, &seams, 0), 40, "a→b: b is a fragment, AFTER runs to c's end");
+    assert_eq!(joins::after_until(&words, &seams, 1), 40, "b→c: c is a whole take");
+    assert_eq!(joins::after_until(&words, &seams, 2), 55, "c→d: to the end");
+}
+
+/// F1.10: a word the fix took out of the text, beside a stretch the joins remove, goes with it (11-cloud 89:59:
+/// "…zum passenden Trace. und", the "und" never shown to a model, before the removed "Der Trace").
+#[test]
+fn f1_10_a_word_the_fix_took_out_goes_with_the_stretch_beside_it() {
+    let mut words = vec![
+        w("a", "passenden", 0.0, 0.5),
+        w("a", "Trace.", 0.5, 1.0),
+        w("a", "", 1.5, 1.8),
+        w("a", "Der", 2.5, 2.7),
+        w("a", "Trace,", 2.7, 3.2),
+        w("b", "", 10.0, 10.3),
+        w("b", "Und", 10.3, 10.6),
+    ];
+    words[2].match_word = "und".into();
+    words[2].dropped = true;
+    words[5].match_word = "äh".into();
+    words[5].dropped = true;
+    let mut kept = vec![true, true, true, false, false, true, true];
+    joins::drop_beside_removed(&words, &mut kept);
+    assert_eq!(
+        kept,
+        vec![true, true, false, false, false, true, true],
+        "the \"und\" goes with \"Der Trace,\"; another recording's word stays"
+    );
+}

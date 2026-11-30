@@ -38,7 +38,7 @@ fn f1_10_s3_a_live_join_call_carries_the_join_message_to_the_llm() {
         clip(&seen.body)
     );
     assert!(
-        seen.body.contains("HOW TO FIND THE CUT"),
+        seen.body.contains("Find where AFTER starts again"),
         "the shipped textedit wording rode in the system message"
     );
     let value: serde_json::Value = serde_json::from_str(&seen.body).expect("a JSON body");

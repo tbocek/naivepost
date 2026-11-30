@@ -156,3 +156,29 @@ fn f2_1_s3_a_fold_the_line_reaches_opens_and_says_unfolded() {
         page.cut().folds
     );
 }
+
+/// F2.1 S3: the file can run out after the tick read its second and before it asked whether it had ended (11-cloud,
+/// 18-00-09 into 18-01-44: ▶ stopped at the take's end). ▶ goes on to the next recording, and stops past the last.
+#[test]
+fn f2_1_s3_a_file_that_runs_out_between_reads_walks_on_and_stops_only_past_the_last() {
+    let runs = vec![(0.0, 10.0), (20.0, 30.0)];
+    let page = TablePage {
+        playing: true,
+        head: RefCell::new(Some(9.97)),
+        cut: RefCell::new(Cut::default()),
+        said: RefCell::new(Vec::new()),
+    };
+    // The step read 9.97, still inside the take, so it did not walk on.
+    cut_record_tick::step(&page, &runs, 0.0);
+    assert_eq!(page.playhead(), Some(9.97));
+    assert!(
+        cut_record_tick::walk_past_end(&page, &runs, 10.0),
+        "a recording follows, so ▶ goes on"
+    );
+    assert_eq!(page.playhead(), Some(20.0), "at the next recording's start");
+    assert!(
+        !cut_record_tick::walk_past_end(&page, &runs, 30.0),
+        "past the last recording ▶ stops"
+    );
+    assert_eq!(page.playhead(), Some(20.0), "and the line stays");
+}

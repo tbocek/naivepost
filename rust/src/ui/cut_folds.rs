@@ -33,7 +33,7 @@ pub fn page_recordings() -> Vec<crate::timeline::Recording> {
 
 /// A worker's own copy of the page's recordings: [`page_recordings`] reads a thread-local that is empty on any other
 /// thread. Only the slot: nothing is repainted from a worker.
-pub(crate) fn hold_on_this_thread(recordings: Vec<crate::timeline::Recording>) {
+pub fn hold_on_this_thread(recordings: Vec<crate::timeline::Recording>) {
     CUT_PAGE.with(
         |CutPage {
              session_recordings: slots,

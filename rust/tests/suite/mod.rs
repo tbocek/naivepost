@@ -775,3 +775,5 @@ mod sec_11_flow_index_4_a_first_run_s_bill_says_what_it_cannot_count;
 pub(crate) mod speak_tts_wire_harness;
 mod tool_protocol_f6_1_a_failed_ask_is_the_servers;
 mod tool_protocol_f6_1_budget;
+mod replay_cut;
+mod f1_10_s3_the_later_saying_goes_from_before;
