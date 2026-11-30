@@ -69,6 +69,18 @@ pub fn step(
     None
 }
 
+/// S3: the file under the line ran out at `end`: the line goes on to the next recording's start, and moving it cues
+/// that file. `false` past the last recording, where ▶ stops.
+pub fn walk_past_end(page: &dyn RecordingPreviewPage, runs: &[(f64, f64)], end: f64) -> bool {
+    match preview::walk_on(runs, end).filter(|next| *next > end) {
+        Some(next) => {
+            page.set_playhead(next);
+            true
+        }
+        None => false,
+    }
+}
+
 /// Once per window, on ▶✂'s [`TICK_MS`] cadence; each stands down when the other's preview shows.
 pub fn start(window: Rc<adw::ApplicationWindow>) {
     let page = Rc::new(WindowPage(window));
@@ -92,7 +104,13 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
             page.say(&line);
             log_line(&format!(">>> {line}"));
         }
-        if crate::play_built_in::ended() {
+        // S3: the file can run out between the step's read and this one; ▶ goes on to the next recording then too,
+        // and stops only past the last.
+        let ran_out = crate::play_built_in::ended();
+        let goes_on = ran_out
+            && cut_record_play::video_second()
+                .is_some_and(|end| walk_past_end(page.as_ref(), &runs, end));
+        if ran_out && !goes_on {
             play_back::halt();
             ui::publish_preview_transport(crate::run::Transport {
                 playing: false,

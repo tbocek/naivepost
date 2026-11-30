@@ -455,8 +455,9 @@ fn seams_pass(
             &format!("repairing join {k} of {n}"),
         );
         let before = window_before(words, &kept, *seam);
-        // AFTER stops where the next take starts, or the model would cut the next join's stumble into the good take.
-        let until = seams.get(index + 1).copied().unwrap_or(words.len());
+        // AFTER stops where the next take starts, or the model would cut the next join's stumble into the good take;
+        // after a fragment it runs on through the take after it, the restart only there to be seen.
+        let until = joins::after_until(words, &seams, index);
         let after = window_after(words, &kept, *seam, until);
         let wide = joins::wide_view(words, &kept, *seam, &seams, WIDE_WORDS);
         if before.is_empty() || after.is_empty() {
@@ -592,6 +593,7 @@ fn seams_pass(
         pass.logs
             .push(crate::tools::textedit::dedupe_log_head(&note));
     }
+    joins::drop_beside_removed(words, &mut kept);
     // S5: the words fence both edges, each lane's cached envelope chooses inside; no envelope leaves word times.
     let mut aligned: Vec<crate::edges::AlignedWord> = words
         .iter()

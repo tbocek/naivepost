@@ -222,8 +222,10 @@ pub fn answer_join(
     // BEFORE's last words, or, only where AFTER opens with those words again, a stretch from inside BEFORE.
     let (drop_before, leave) = match quoted_tail(&quote_before, shown_before) {
         Some(count) => (count, 0),
+        // Said again inside BEFORE: from there through [CUT], never the middle alone, which would leave what followed
+        // the first saying in front of the second (11-cloud 31:23, "Der Begriff stammt von Mike Cohn. Oben wenig").
         None => match said_again_inside(&quote_before, shown_before, shown_after) {
-            Some(found) => found,
+            Some((stretch, leave)) => (stretch + leave, 0),
             None => {
                 return Outcome::Refused(format!(
                     "\"{quote_before}\" is not how BEFORE ends -- quote its last words exactly as shown"
@@ -257,8 +259,9 @@ pub fn answer_join(
         _ => (drop_before, drop_after),
     };
     // Words AFTER gives up said inside BEFORE: whether only they go or all up to [CUT] is a reading, so it is asked.
-    let earlier_saying = (!second_look && drop_after > 0 && drop_before == 0 && leave == 0)
-        .then(|| said_inside_before(shown_before, &shown_after[..drop_after]))
+    // AFTER's taken words said already inside what BEFORE keeps (11-cloud 33:51, the Mock sentence said twice).
+    let earlier_saying = (!second_look && drop_after > 0 && leave == 0)
+        .then(|| said_inside_before(&shown_before[..shown_before.len() - drop_before], &shown_after[..drop_after]))
         .flatten();
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
@@ -301,18 +304,26 @@ pub fn answer_join(
             choices,
         })
     };
-    if let Some((start, end)) = earlier_saying {
-        let length = shown_before.len();
-        let head = later_saying_head(
-            &shown_after[..drop_after].join(" "),
-            &shown_before[start..end].join(" "),
-        );
-        // The hand cut first (from the earlier saying up to [CUT]), then only the words said twice.
-        if let Some(asked) = offer(
-            vec![(length - start, 0, 0), (end - start, 0, length - end)],
-            head,
-        ) {
-            return asked;
+    // The person's cut every time (11-scaling 51:41, 11-cloud 31:23 and 33:51): from the earlier saying through [CUT],
+    // AFTER whole; asked, the model picked that and the words said twice alone about as often.
+    if let Some((start, _)) = earlier_saying {
+        // One word in front of the earlier saying that opens its sentence ("Und ein Mock") goes with it.
+        let opens = |at: usize| at == 0 || crate::suggest::ends_sentence(&shown_before[at - 1]);
+        let start = if start > 0 && !opens(start) && opens(start - 1) {
+            start - 1
+        } else {
+            start
+        };
+        let through = (shown_before.len() - start, 0);
+        if fits(&trial, through) {
+            let mut moved = trial.clone();
+            moved.drop_words(Side::Before, through.0);
+            *join = moved;
+            return Outcome::Applied {
+                before: through.0,
+                after: 0,
+                leave: 0,
+            };
         }
     }
     if let Some((word, restart, entries)) = lone_word {
@@ -393,18 +404,53 @@ fn reading(
     format!("\u{2026}{}\u{2026}", words.join(" "))
 }
 
-pub fn later_saying_head(taken: &str, earlier: &str) -> String {
-    format!(
-        "it removed \"{taken}\" from the start of AFTER, but BEFORE already said that (\"{earlier}\"), and the later \
-         saying is the one kept: AFTER stays whole."
-    )
-}
-
 pub fn lone_word_head(word: &str, restart: &str) -> String {
     format!(
         "it removed \"{word}\" in front of \"{restart}\", where AFTER starts again; AFTER does not say \"{word}\", so it \
          was said once and stays if the joined sentence reads well with it."
     )
+}
+
+/// A take of at most this many words between two joins is a fragment: a start given up, restarted in the next take.
+pub const FRAGMENT_WORDS: usize = 12;
+
+/// Where AFTER stops for the join at `seams[index]`: where the next take starts, or, when the take after this join is
+/// a fragment, where the take after that one starts. Only there is the restart to be seen: shown the fragment alone,
+/// the join took all of it (11-cloud 102:36, "Und so ein Neustart" of "Und so ein Neustart hat dann zu mehr
+/// Problemen verursacht" before "hat dann zu mehr Problemen geführt").
+pub fn after_until(words: &[Word], seams: &[usize], index: usize) -> usize {
+    let end = |at: usize| seams.get(at).copied().unwrap_or(words.len());
+    let fragment = index + 1 < seams.len()
+        && words[seams[index]..end(index + 1)]
+            .iter()
+            .filter(|word| !word.written.trim().is_empty())
+            .count()
+            <= FRAGMENT_WORDS;
+    if fragment {
+        end(index + 2)
+    } else {
+        end(index + 1)
+    }
+}
+
+/// A word the fix took out of the text ([`Word::dropped`]) beside a stretch this pass removes goes with it: no model
+/// saw it, and it is still in the sound (11-cloud 89:59, "…passenden Trace. und" before the dropped "Der Trace").
+pub fn drop_beside_removed(words: &[Word], kept: &mut [bool]) {
+    let gone: Vec<usize> = (0..kept.len()).filter(|&i| !kept[i]).collect();
+    for start in gone {
+        for step in [-1i64, 1] {
+            let mut at = start as i64 + step;
+            while at >= 0
+                && (at as usize) < kept.len()
+                && kept[at as usize]
+                && words[at as usize].dropped
+                && words[at as usize].source == words[start].source
+            {
+                kept[at as usize] = false;
+                at += step;
+            }
+        }
+    }
 }
 
 /// The fix's removed words ([`Word::dropped`]) at each recording's end, by index; not in the text, so not in the cut.

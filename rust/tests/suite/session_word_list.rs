@@ -752,3 +752,31 @@ fn f1_13_s6_the_list_follows_the_session_clock_not_the_row_order() {
         "each word at its recording's place on the session clock: {starts:?}"
     );
 }
+
+/// F1.13's stray rule, asked of spans alone so the words cut agrees with the list (05 F2.14 S2a): 11-cloud 14:24,
+/// "Ich habe mir das nicht angesehen." in digital silence 2.5 s after "sollte." held the clip open.
+#[test]
+fn f1_13_strays_are_found_from_spans_as_the_list_finds_them() {
+    let spans = [
+        (9.0, 9.5),
+        (9.5, 10.0),
+        (10.0, 10.5),
+        (10.5, 11.0),
+        (13.5, 13.6),
+        (13.6, 13.7),
+        (13.8, 14.4),
+    ];
+    // Loud words peak at 200; the three after the gap at 3, under 1/STRAY_RATIO of the median.
+    let peak = |a: f64, _b: f64| Some(if a < 12.0 { 200 } else { 3 });
+    assert_eq!(
+        naivepost::word_list::strays(&spans, peak),
+        vec![false, false, false, false, true, true, true],
+        "each one timed at the word before's end, so the next is late as well"
+    );
+    let loud = |_a: f64, _b: f64| Some(200);
+    assert_eq!(
+        naivepost::word_list::strays(&spans, loud),
+        vec![false; 7],
+        "late but heard: speech after a pause"
+    );
+}

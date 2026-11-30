@@ -143,10 +143,8 @@ pub fn retimed(
         }
         for row in 1..mine.len() {
             let this = mine[row];
-            let Some(loud) = loud[row] else { continue };
-            let quiet = loud as i64 * i64::from(STRAY_RATIO) < i64::from(median);
-            let late = words[this].start - words[mine[row - 1]].end > STRAY_GAP_SECONDS;
-            if !quiet || !late {
+            let before = (words[mine[row - 1]].start, words[mine[row - 1]].end);
+            if !is_stray(before, (words[this].start, words[this].end), loud[row], median) {
                 continue;
             }
             let at = words[mine[row - 1]].end;
@@ -157,6 +155,35 @@ pub fn retimed(
         }
     }
     logs
+}
+
+/// A word put on no sound: peaking under 1/[`STRAY_RATIO`] of its recording's `median` word, and starting more than
+/// [`STRAY_GAP_SECONDS`] after the word `before` it ends.
+pub fn is_stray(before: (f64, f64), word: (f64, f64), loud: Option<i32>, median: i32) -> bool {
+    loud.is_some_and(|loud| {
+        loud as i64 * i64::from(STRAY_RATIO) < i64::from(median) && word.0 - before.1 > STRAY_GAP_SECONDS
+    })
+}
+
+/// The words of one recording, in order, that [`is_stray`] puts on no sound; each one found is timed at the end of
+/// the word before it, as the list times it, so the next is measured from there.
+pub fn strays(spans: &[(f64, f64)], peak: impl Fn(f64, f64) -> Option<i32>) -> Vec<bool> {
+    let loud: Vec<Option<i32>> = spans.iter().map(|(a, b)| peak(*a, *b)).collect();
+    let measured: Vec<i32> = loud.iter().flatten().copied().collect();
+    let mut out = vec![false; spans.len()];
+    let Some(median) = median(&measured) else {
+        return out;
+    };
+    let mut before = spans.first().copied().unwrap_or_default();
+    for row in 1..spans.len() {
+        if is_stray(before, spans[row], loud[row], median) {
+            out[row] = true;
+            before = (before.1, before.1);
+        } else {
+            before = spans[row];
+        }
+    }
+    out
 }
 
 fn stray_log(word: &str, at: f64) -> String {

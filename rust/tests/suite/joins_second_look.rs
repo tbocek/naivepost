@@ -136,54 +136,49 @@ fn trust_join() -> (Vec<String>, Vec<String>) {
     )
 }
 
+/// The person's cut each time (11-scaling 51:41, 11-cloud 31:23 and 33:51): from the earlier saying through [CUT].
 #[test]
-fn f1_10_the_later_saying_taken_out_of_after_is_asked_about_with_the_hand_cut_first() {
+fn f1_10_the_later_saying_taken_out_of_after_goes_from_before_through_the_cut() {
     let (before, after) = trust_join();
-    let first = answer(
-        &before,
-        &after,
-        r#"{"drop_before":"","drop_after":"Und sie müssen ihnen vertrauen."}"#,
-    );
-    let (reason, choices) = choices_of(&first);
     assert_eq!(
-        choices,
-        [
-            way(
-                15,
-                0,
-                0,
-                "und sie müssen ihm vertrauen. Das ist dieselbe Idee wie bei den Bridges mit Solvency.",
-                ""
-            ),
-            way(5, 0, 10, "und sie müssen ihm vertrauen.", ""),
-        ],
-        "from the earlier saying up to [CUT] (the hand cut), or only the words said twice"
+        answer(
+            &before,
+            &after,
+            r#"{"drop_before":"","drop_after":"Und sie müssen ihnen vertrauen."}"#,
+        ),
+        Outcome::Applied {
+            before: 15,
+            after: 0,
+            leave: 0
+        },
+        "\"und sie müssen ihm vertrauen. Das ist dieselbe Idee …\" goes, AFTER stays whole"
     );
-    assert!(
-        reason.starts_with(&joins::later_saying_head(
-            "Und sie müssen ihnen vertrauen.",
-            "und sie müssen ihm vertrauen."
-        )),
-        "{reason}"
+    // 11-cloud 33:51: the model also took BEFORE's last words; the earlier saying sits before them.
+    let before = split(
+        "Ein Mock verhält sich so, wie Sie glauben, dass er sich verhalten sollte, und halt eben nicht wie das \
+         Original. Und wenn diese Annahme falsch ist, ist der Test grün, aber dann die Produktion eben nicht. Und ein Mock für die Datenbank prüft nicht, ob Ihre SQL-Abfrage stimmt. \
+         Und ich verwende es halt, das Original, wo es mit vertretbarem Aufwand geht. Und ich sage",
     );
-    assert!(
-        reason.contains("Dafür verlangt er eine Gebühr Das ist dieselbe Idee wie bei den Bridges mit Solvency. Und sie müssen ihnen vertrauen."),
-        "the hole is read with what stands around it: {reason}"
-    );
-    // Either pick lands as offered; the second takes a stretch from inside BEFORE.
+    let after = split("Ein Mock für die Datenbank prüft nicht, ob ihre SQL-Anfrage stimmt.");
     assert_eq!(
-        answer(&before, &after, &second(&choices[0].reply)),
-        choices[0].outcome
-    );
-    assert_eq!(
-        answer(&before, &after, &second(&choices[1].reply)),
-        choices[1].outcome
+        answer(
+            &before,
+            &after,
+            r#"{"drop_before":"Und ich sage","drop_after":"Ein Mock für die Datenbank prüft nicht, ob ihre SQL-Anfrage stimmt."}"#,
+        ),
+        Outcome::Applied {
+            before: 28,
+            after: 0,
+            leave: 0
+        },
+        "from \"Und ein Mock\", the sentence's own start, through [CUT]"
     );
 }
 
-/// Band 63:58: the model's first answer took only the earlier saying, from inside BEFORE, and was refused.
+/// 11-scaling 63:58: a quote of the words AFTER opens with, from inside BEFORE, goes with all after it up to [CUT];
+/// the middle alone would leave what followed it in front of the second saying (11-cloud 31:23).
 #[test]
-fn f1_10_the_words_said_again_where_after_opens_may_be_taken_from_inside_before() {
+fn f1_10_the_words_said_again_where_after_opens_go_from_inside_before_through_the_cut() {
     let before = split(
         "schickt er an Alice. Das Secret behält er für sich. Das passiert außerhalb des Channels. In Lightning steht \
          der Hash in der Rechnung, der Invoice.",
@@ -196,9 +191,9 @@ fn f1_10_the_words_said_again_where_after_opens_may_be_taken_from_inside_before(
             r#"{"drop_before":"Das passiert außerhalb des Channels.","drop_after":""}"#
         ),
         Outcome::Applied {
-            before: 5,
+            before: 15,
             after: 0,
-            leave: 10
+            leave: 0
         },
         "\"des Channels\" / \"der channels\": the same words, transcribed apart"
     );

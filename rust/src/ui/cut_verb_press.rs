@@ -27,16 +27,17 @@ pub fn take_into_hand(band: Option<Selection>) {
     );
 }
 
-/// F2.7 ＋ Add's snap candidates: word edges, silences, line edges, visual cuts.
+/// F2.7 ＋ Add's snap candidates: the cut's borders and the wave's edges, each only within
+/// [`crate::cut_select::SNAP_PX`] of an end of the band at the band's zoom, so an end drawn on purpose stays put.
 pub fn add_snap_points(band: Option<&Selection>) -> Vec<f64> {
+    let Some(band) = band else {
+        return Vec::new();
+    };
+    let reach = crate::cut_select::SNAP_PX / crate::ui::cut_select_press::Geometry::of().pps.max(0.001);
     let cut_ = ui::newest_review_cut();
-    let mut points: Vec<f64> = Vec::new();
-    for seg in &cut_.segs {
-        points.push(seg.s);
-        points.push(seg.e);
-    }
-    points.push(ui::preview_playhead());
-    points.extend(wave_snap::snap_points(band));
+    let mut points: Vec<f64> = cut_.segs.iter().flat_map(|seg| [seg.s, seg.e]).collect();
+    points.extend(wave_snap::snap_points(Some(band)));
+    points.retain(|at| (at - band.start).abs() <= reach || (at - band.end).abs() <= reach);
     points.sort_by(f64::total_cmp);
     points.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     points

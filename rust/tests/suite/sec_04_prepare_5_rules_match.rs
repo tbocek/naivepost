@@ -71,11 +71,13 @@ fn sec_04_prepare_5_rules_b3_the_direction_is_not_asked_of_the_model() {
         );
     }
     assert!(
-        shipped.contains("BEFORE gives way first"),
+        shipped.contains("so remove from BEFORE"),
         "the shipped wording states the direction itself"
     );
     assert!(
-        shipped.contains("what was said last is what the speaker meant to keep"),
+        shipped
+            .to_lowercase()
+            .contains("what was said last is what the speaker meant to keep"),
         "and names why: the later saying is the one meant"
     );
 

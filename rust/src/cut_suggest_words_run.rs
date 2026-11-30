@@ -105,10 +105,21 @@ pub fn runs_of(tree: &Tree, cut: &Cut) -> Vec<SpokenRun> {
                     crate::timeline::shift_of(cut, &rec.base),
                 )
             };
+            let on: Vec<(f64, f64)> = spoken
+                .iter()
+                .map(|(from, to)| (on_session(*from), on_session(*to)))
+                .collect();
+            // A word the session list times on no sound (04 F1.13) holds no clip open: 11-cloud 14:24, "Ich habe
+            // mir das nicht angesehen." heard in digital silence kept 3 s of it.
+            let stray = match on.first().and_then(|first| edge_of(first.0)) {
+                Some(sound) => crate::word_list::strays(&on, |a, b| sound.peak_between(a, b)),
+                None => vec![false; on.len()],
+            };
             inside.extend(
-                spoken
-                    .iter()
-                    .map(|(from, to)| (on_session(*from), on_session(*to)))
+                on.into_iter()
+                    .zip(stray)
+                    .filter(|(_, stray)| !stray)
+                    .map(|(word, _)| word)
                     .filter(|(from, _)| *from >= span.0 && *from < span.1),
             );
         }
