@@ -290,7 +290,7 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
     );
     let body = &fix_asks[0].body;
     assert!(
-        body.contains("Transcript lines to clean (25 lines, return exactly 25)"),
+        body.contains("Transcript lines to clean (25 lines, numbered 1 to 25)"),
         "the block counts itself out for the model: {}",
         &body[..body.len().min(400)]
     );
@@ -307,7 +307,7 @@ fn f1_8_s2_a_block_is_25_lines_and_the_message_names_its_context() {
     );
     let second = &fix_asks[1].body;
     assert!(
-        second.contains("Transcript lines to clean (5 lines, return exactly 5)"),
+        second.contains("Transcript lines to clean (5 lines, numbered 1 to 5)"),
         "the tail block counts its own five lines: {}",
         &second[..second.len().min(400)]
     );

@@ -171,8 +171,8 @@ said goes in; only the mistakes in the saying come out. You stop the recording
 when you stumble and say it again, so the mistakes are at the **joins**, and
 that is what the model is asked about: one join at a time, the last words of
 the take that was interrupted and the first words of the take that follows, as
-they are written. It offers no tools and answers with the words that come off each
-side, quoted (`{"drop_before","drop_after"}`), so the two run on as one sentence, and
+they are written. It answers by one tool call, `remove_at_join`, with the words that come off each
+side, quoted (`drop_before`, `drop_after`), so the two run on as one sentence, and
 *nothing* else. Joins are asked one at a time, at temperature 0.6 rather than the 1.0
 other thinking jobs run at, since a join has one right answer. Two empty quotes
 are a whole answer: a recording stopped to change a slide is not a stumble. The
@@ -195,7 +195,11 @@ once more; if that fails too, nothing is removed there. Where the take after a
 cut opens by saying again five or more words already said in the sixty before
 it, that is a restart the model trimmed only the tail of: the whole first
 attempt goes, from where those words were first said, and the log says
-`… started over after the cut -- the first attempt goes`. And when a join takes
+`… started over after the cut -- the first attempt goes`. The same holds when the
+model takes the repeat out of the later take instead: the later saying is the one
+kept, and the earlier one goes through to the join. A take of twelve words or fewer
+between two joins is a start given up, so the join before it is shown the take after
+it too, where the speaker really started again. And when a join takes
 out every word of a recording, that recording is not silently dropped — it is
 flagged yellow on the Cut page as gone whole, worth a look.
 
@@ -371,7 +375,8 @@ Whatever comes back lands as one Undo, keeps the inserts you placed by hand, and
 the ones that still sit on footage the cut actually keeps.
 
 The page also carries its own **▶ Play the recording** control: it plays from the red line and lets
-every second through, cuts and all. Pressing it again pauses; ⏹ ends what it started. Reopening the project
+every second through, cuts and all; where a recording ends it walks on to the next one rather than
+stopping there. Pressing it again pauses; ⏹ ends what it started. Reopening the project
 brings the red line back to where you left it, read from `cut/line.json` beside the cut — unless the
 footage no longer covers that second, in which case the page simply starts at the beginning. And
 closing the window always saves the line, even a moment after the last automatic save,
@@ -417,7 +422,8 @@ near one. A selection of *sound* rather than pictures greys ＋ Add, | Split and
 at the sound instead, which comes back as laid-over sound rather than a cut.
 
 Under the readout sit those three verbs. **＋ Add** keeps the selected stretch as scenes — one per filmed
-run, both ends snapped to a word edge, a silence or a visual cut within five seconds — and takes that span
+run, each end snapped to a clip edge (or, with no aligner, the edge of a silence) within 8 px of
+where you let go, never further — and takes that span
 off every other camera; the status line says whether anything was taken from another camera, and
 ↶ Undo (Ctrl+Z) gives it back. **| Split** puts a border at each end of the band and removes nothing:
 the band stays up so you can see what you asked for, and the right half is marked so no automatic pass

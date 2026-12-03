@@ -99,7 +99,7 @@ fn f1_16_s3_the_answer_is_checked_against_the_session() {
     let refusal = |answer: &str| who::parse(answer, &heard, &cameras()).unwrap_err();
     assert_eq!(
         refusal("I think Thomas is the host."),
-        "there is no JSON object in the answer"
+        "name_speakers was not called"
     );
     assert!(refusal("{\"people\":[]}").contains("one entry per speaker"));
     assert!(refusal(
@@ -274,4 +274,81 @@ fn f1_16_s1_the_stage_is_prepares_last_and_needs_two_cameras() {
     one.sources.truncate(1);
     let plan = naivepost::run_stages::plan(naivepost::run::Step::Prepare, &one);
     assert!(plan.iter().all(|stage| stage.name != "who"));
+}
+
+fn called(name: &str, args: &str) -> naivepost::llm_request::Reply {
+    naivepost::llm_request::Reply {
+        content: "it is plain from the talk".to_string(),
+        reasoning: String::new(),
+        tool_calls: vec![naivepost::exchanges::ToolCall {
+            name: name.to_string(),
+            args: args.to_string(),
+            result: String::new(),
+        }],
+        finish_reason: "tool_calls".to_string(),
+    }
+}
+
+/// S2: the ask offers `name_speakers` and requires it, thinking being off; a server offered no tools is sent none.
+#[test]
+fn f1_16_s2_the_ask_offers_name_speakers_and_requires_it() {
+    let frames = [who::Frame {
+        camera: "cam2".to_string(),
+        jpeg: vec![0xff, 0xd8, 0xff],
+    }];
+    let tools = naivepost::tools::who_tools();
+    let body = who::ask_body("m", who::PROMPT, "USER CONTEXT:", &frames, Some(&tools)).unwrap();
+    let offered = body["tools"].as_array().expect("the tool is offered");
+    assert_eq!(offered.len(), 1);
+    let function = &offered[0]["function"];
+    assert_eq!(function["name"], "name_speakers");
+    assert_eq!(function["description"], who::NAME_SPEAKERS_SAYS);
+    let entry = &function["parameters"]["properties"]["people"]["items"];
+    assert_eq!(
+        entry["required"],
+        serde_json::json!(["speaker", "name", "camera", "because"])
+    );
+    assert_eq!(
+        entry["properties"]["camera"]["description"],
+        who::CAMERA_SAYS
+    );
+    assert_eq!(body["tool_choice"], "required");
+    assert!(who::PROMPT.contains("Answer by calling name_speakers."));
+    assert!(!who::PROMPT.contains("JSON"));
+
+    let bare = who::ask_body("m", who::PROMPT, "USER CONTEXT:", &frames, None).unwrap();
+    assert!(bare.get("tools").is_none() && bare.get("tool_choice").is_none());
+}
+
+/// S3: the call's people are the answer, a list written as a string too; with no call, the text is read as before.
+#[test]
+fn f1_16_s3_the_call_is_the_answer() {
+    let heard = who::speakers(&talk());
+    let people = "[{\"speaker\":\"SPEAKER_01\",\"name\":\"Thomas\",\"camera\":\"cam2\",\"because\":\"asks\"},\
+        {\"speaker\":\"SPEAKER_00\",\"name\":\"Ada\",\"camera\":\"\",\"because\":\"answers\"}]";
+    let reply = called("name_speakers", &format!("{{\"people\":{people}}}"));
+    let read = who::parse(&who::answer_of(&reply), &heard, &cameras()).expect("the call is read");
+    assert_eq!(read.people[0].name, "Thomas");
+    assert_eq!(read.people[1].camera, "");
+
+    let as_string = serde_json::json!({"people": people}).to_string();
+    let read = who::parse(
+        &who::answer_of(&called("name_speakers", &as_string)),
+        &heard,
+        &cameras(),
+    )
+    .expect("a list sent as a string is unpacked");
+    assert_eq!(read.people.len(), 2);
+
+    // Another tool's call is not the answer, and the text beside it is what is judged.
+    let other = called("finish", "{}");
+    assert_eq!(who::answer_of(&other), "it is plain from the talk");
+    assert_eq!(
+        who::parse(&who::answer_of(&other), &heard, &cameras()).unwrap_err(),
+        "name_speakers was not called"
+    );
+    let mut text = called("finish", "{}");
+    text.tool_calls.clear();
+    text.content = format!("{{\"people\":{people}}}");
+    assert!(who::parse(&who::answer_of(&text), &heard, &cameras()).is_ok());
 }

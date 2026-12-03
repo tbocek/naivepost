@@ -48,13 +48,15 @@ fn sec_02_services_3_every_tool_is_offered_with_its_arguments() {
             .cloned()
             .collect()
     };
-    assert_eq!(props(Tool::RecordEvent), ["calm", "frame", "text"]);
+    assert_eq!(props(Tool::DescribeFrames), ["events", "state"]);
+    assert_eq!(props(Tool::FixLine), ["n", "text"]);
     assert_eq!(props(Tool::SetPolicy), ["because", "field", "value"]);
     assert_eq!(
         props(Tool::WriteLine),
         ["at", "clip", "emotion", "pos", "text"]
     );
     assert_eq!(props(Tool::JudgeText), ["changed", "what"]);
+    assert_eq!(props(Tool::NameSpeakers), ["people"]);
 
     let messages = vec![Message {
         role: "user".to_string(),
@@ -65,14 +67,16 @@ fn sec_02_services_3_every_tool_is_offered_with_its_arguments() {
         "a-model",
         &messages,
         Mode::Execute,
-        Some(&[Tool::RecordEvent, Tool::Finish]),
+        Some(&[Tool::DescribeFrames, Tool::Finish]),
         true,
     )
     .expect("a body");
     let offered = body["tools"].as_array().expect("tools offered");
-    assert_eq!(offered[0]["function"]["name"], "record_event");
+    assert_eq!(offered[0]["function"]["name"], "describe_frames");
     assert_eq!(
-        offered[0]["function"]["parameters"]["properties"]["frame"]["type"], "integer",
+        offered[0]["function"]["parameters"]["properties"]["events"]["items"]["properties"]
+            ["frame"]["type"],
+        "integer",
         "the offer carries the schema: {body}"
     );
 }

@@ -3,6 +3,13 @@
 use crate::prepare_decisions;
 use serde_json::json;
 
+/// `remove_at_join`'s description and its two arguments', as the model reads them (§3.5).
+pub const REMOVE_AT_JOIN_SAYS: &str = "Remove words at the join.";
+pub const DROP_BEFORE_SAYS: &str =
+    "The LAST words of BEFORE to remove, copied letter for letter as shown; empty to remove nothing.";
+pub const DROP_AFTER_SAYS: &str =
+    "The FIRST words of AFTER to remove, copied letter for letter as shown; as few as possible, usually empty.";
+
 /// How many words each side of the join is shown at. P.machine.seamReachWords
 pub const SEAM_REACH_WORDS: usize = 140;
 

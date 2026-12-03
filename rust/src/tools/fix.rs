@@ -4,6 +4,12 @@ use serde_json::json;
 
 pub const FIX_CONTEXT_SECONDS: f64 = 5.0;
 
+/// `fix_line`'s description and its two arguments', as the model reads them (§3.3).
+pub const FIX_LINE_SAYS: &str =
+    "Write one line's cleaned text. Call it once for every line, in order.";
+pub const LINE_NUMBER_SAYS: &str = "The line's number, as given.";
+pub const LINE_TEXT_SAYS: &str = "That line's cleaned text, and only that line's.";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     /// Its 1-based position in this block, as the model is shown and sends back.

@@ -11,7 +11,11 @@ use joined_answer::chat;
 fn f1_10_s3_a_second_look_lands_and_is_filed() {
     let fixture = fixture("second-look");
     // One word in front of the restart ("so the network goes"): whether it stands is asked.
-    seed_words(&fixture.tree, "take-a", &["and", "so", "the", "network", "goes"]);
+    seed_words(
+        &fixture.tree,
+        "take-a",
+        &["and", "so", "the", "network", "goes"],
+    );
     let llm = FakeLlm::start(vec![
         chat("so the network goes", ""),
         chat("the network goes", ""),

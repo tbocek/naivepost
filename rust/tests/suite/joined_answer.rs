@@ -12,6 +12,13 @@ pub fn chat(drop_before: &str, drop_after: &str) -> String {
     envelope(&answer(drop_before, drop_after))
 }
 
+/// The same answer as the call the ask offers (§3.5): `remove_at_join` with its two quotes, and no content.
+pub fn called(drop_before: &str, drop_after: &str) -> String {
+    json!({ "choices": [ { "message": { "content": "", "tool_calls": [ { "id": "call_1", "type": "function",
+        "function": { "name": "remove_at_join", "arguments": answer(drop_before, drop_after) } } ] } } ] })
+    .to_string()
+}
+
 /// A reply whose content is not the quoted answer, for a refusal.
 pub fn raw(content: &str) -> String {
     envelope(content)

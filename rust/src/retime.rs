@@ -94,7 +94,7 @@ pub fn at_edges(words: &[AlignedWord], kept: &[bool]) -> Vec<usize> {
 /// "dort" aligned 0.88 s early); over 131 such edges of five projects every other one was within 0.32 s.
 pub const LATE_SECONDS: f64 = 0.4;
 
-/// A squeezed word heard this much earlier than aligned takes the recognizer's end too: the aligner put the whole
+/// `P.eng.retimeMovedFarSeconds`: a squeezed word heard this much earlier than aligned takes the recognizer's end too: the aligner put the whole
 /// word in the wrong place, not just squeezed it (11-cloud 13:17, "möchte" heard at 792.9, aligned at 797.21).
 pub const MOVED_FAR_SECONDS: f64 = 1.0;
 
@@ -285,7 +285,14 @@ pub fn retime(
             .checked_sub(1)
             .filter(|before| sources.get(*before) == sources.get(index))
             .map_or(was.0, |before| times[before].1.min(was.0));
-        let heard = match hear(tree, &paths, &model, &language, lane, (back.min(was.0), was.1)) {
+        let heard = match hear(
+            tree,
+            &paths,
+            &model,
+            &language,
+            lane,
+            (back.min(was.0), was.1),
+        ) {
             Ok(heard) => heard,
             Err(why) => {
                 if squeezed {
@@ -316,7 +323,9 @@ pub fn retime(
                     .filter(|kept| !said_in_parts(&words[*kept].written))
                     .and_then(|kept| aligned.get(kept))
                     .zip(sound_at(times[index].0))
-                    .map_or(start, |(kept, sound)| sound.end_after(kept, start).min(start));
+                    .map_or(start, |(kept, sound)| {
+                        sound.end_after(kept, start).min(start)
+                    });
                 let late = stops
                     .contains(&index)
                     .then(|| heard_later(times, &sources, index, start))
@@ -333,7 +342,9 @@ pub fn retime(
                             .filter(|_| was.0 - start > MOVED_FAR_SECONDS)
                             .map(|end| end.min(was.1))
                             // The recognizer's end holds the silence after the word: the word's own sound ends it.
-                            .map(|end| sound_at(start).map_or(end, |sound| sound.sound_ends_by(start, end)));
+                            .map(|end| {
+                                sound_at(start).map_or(end, |sound| sound.sound_ends_by(start, end))
+                            });
                         apply(times, &sources, index, Some(start), end);
                         if (times[index].0 - was.0).abs() >= 0.01 {
                             log(retimed_log(&aligned[index].word, was, times[index]));

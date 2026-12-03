@@ -384,9 +384,9 @@ fn sec_09_llm_and_tools_5_context_budgets_new_s3_the_rest_is_read_through_tools(
         );
     }
     assert!(tools::offered(Job::Narrate).contains(&Tool::GetLines));
-    for job in [Job::Joins, Job::CleanTranscript] {
-        assert!(tools::offered(job).is_empty(), "{job:?} is offered no tool");
-    }
+    // The join and the fix block carry all they are asked about: no read, the join only its answer's call.
+    assert_eq!(tools::offered(Job::Joins), vec![Tool::RemoveAtJoin]);
+    assert_eq!(tools::offered(Job::CleanTranscript), vec![Tool::FixLine]);
     let describe = tools::offered(Job::Describe);
     assert!(
         !describe.contains(&Tool::GetEvents) && !describe.contains(&Tool::GetContext),

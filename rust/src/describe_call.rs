@@ -472,7 +472,7 @@ pub fn still_open(
         out = String::new();
     }
     out.push_str(&format!(
-        "{} of the {of} frames of this batch have no EVENT yet: {}. record_event each of these by its number, all of them in this one answer (\"same\" where nothing changed from the frame before), then set_state and finish. Every frame is a picture in this message.",
+        "{} of the {of} frames of this batch have no EVENT yet: {}. Call describe_frames with an event for each of these by its number (\"same\" where nothing changed from the frame before), and the state. Every frame is a picture in this message.",
         open.len(),
         numbers.join(", ")
     ));
@@ -491,7 +491,7 @@ pub fn read_back(answered: &[(String, String)]) -> String {
         out.push_str(&format!("{name} answered: {answer}\n"));
     }
     out.push_str(
-        "The frames themselves are the pictures in this message. Now record_event each FRAME by its number, in this answer.",
+        "The frames themselves are the pictures in this message. Now call describe_frames with an event for each FRAME by its number, and the state.",
     );
     out
 }
@@ -542,17 +542,21 @@ fn ask(
         },
     ];
     let offered: Vec<Tool> = crate::tools::offered(Job::Describe);
-    // §4: thinking off, read from [`crate::prompts::mode_of`] so it cannot drift from the catalogue.
+    // §4: thinking off, read from [`crate::prompts::mode_of`] so it cannot drift from the catalogue. The call is
+    // asked for outright: left to the model beside a wording that shows lines, 11 of 42 batches came back short.
     let build = |tools: Option<&[Tool]>| {
-        llm_request::body(
+        let mut body = llm_request::body(
             STEP,
             model,
             &messages,
             crate::prompts::mode_of(STEP),
             tools,
             true,
-        )
-        .map(|body| body.to_string())
+        )?;
+        if tools.is_some() {
+            body["tool_choice"] = serde_json::json!("required");
+        }
+        Ok(body.to_string())
     };
     build(Some(&offered))?;
     let endpoint = services::llm_endpoint(&settings::read(paths).unwrap_or_default());
@@ -694,17 +698,29 @@ fn batch_of(batch: &[f64], interval: f64, history: &[String]) -> Batch {
 
 /// The chat protocol has nowhere for per-call tool results, so a multi-call answer is re-asked with the refusal
 /// rather than fed back as a round (§3); the stored pair replays through the same `apply_tool`.
+/// The reply's calls, a `describe_frames` call spelled as the `record_event` a frame and the `set_state` it
+/// holds: the shape the batch applies and a cached chunk replays.
 fn tool_calls_of(reply: &llm_request::Reply) -> Vec<(String, serde_json::Value)> {
-    reply
-        .tool_calls
-        .iter()
-        .map(|call| {
-            (
-                call.name.clone(),
-                serde_json::from_str(&call.args).unwrap_or_else(|_| serde_json::json!({})),
-            )
-        })
-        .collect()
+    let whole = Tool::DescribeFrames.name();
+    let mut calls = Vec::new();
+    for call in &reply.tool_calls {
+        let args: serde_json::Value =
+            serde_json::from_str(&call.args).unwrap_or_else(|_| serde_json::json!({}));
+        if call.name != whole {
+            calls.push((call.name.clone(), args));
+            continue;
+        }
+        for event in llm_request::list_argument(&args, "events") {
+            calls.push(("record_event".to_string(), event));
+        }
+        if let Some(state) = args.get("state").filter(|state| state.is_string()) {
+            calls.push((
+                "set_state".to_string(),
+                serde_json::json!({ "text": state }),
+            ));
+        }
+    }
+    calls
 }
 
 /// §3.2's four reads, with this chunk's rows and frame seconds; `None` when the call belongs to `apply_tool`.

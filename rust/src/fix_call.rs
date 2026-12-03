@@ -9,6 +9,7 @@ use crate::llm_request;
 use crate::services::{self, Server};
 use crate::settings::{self, Paths};
 use crate::textfmt::{FrameEvent, Line};
+use crate::tools::Tool;
 
 pub const STEP: &str = fix_transcripts::FIX_STEP;
 
@@ -158,7 +159,9 @@ pub fn ask_for<'a>(
     move |message: &str| ask_once(tree, paths, conf, message)
 }
 
-/// One chat call with no tools; every dial writes a timed `requests.tsv` row (§09 §10).
+/// One chat call, answered by one `fix_line` call a line (§3.3); every dial writes a timed `requests.tsv` row
+/// (§09 §10). The call is asked for outright: the fixer does not think, so nothing is lost by it, and a profile's
+/// older wording, which asks for the rows back, is answered through the tool as well.
 pub fn ask_once(
     tree: &Tree,
     paths: &Paths,
@@ -186,24 +189,39 @@ pub fn ask_once(
     ];
     let endpoint = services::llm_endpoint(conf);
     let base = crate::server_leg::base_row(Server::Llm, &conf.model, "POST", "", STEP, "fix");
-    let mut body = llm_request::body(
+    let build = |tools: Option<&[Tool]>| -> Result<String, String> {
+        let mut body = llm_request::body(
+            STEP,
+            &conf.model,
+            &messages,
+            crate::prompts::mode_of(STEP),
+            tools,
+            true,
+        )?;
+        body["temperature"] = serde_json::json!(fix_transcripts::FIX_TEMPERATURE);
+        if tools.is_some() {
+            body["tool_choice"] = serde_json::json!("required");
+        }
+        Ok(body.to_string())
+    };
+    // A server that does not answer costs this block its fix, not the run; unfiled, the next run asks again. One
+    // that refuses the `tools` field is asked again without it, and answers with the rows (§09 §2 S5).
+    let sent = match crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
-        &conf.model,
-        &messages,
-        crate::prompts::mode_of(STEP),
-        None,
-        true,
-    )?;
-    body["temperature"] = serde_json::json!(fix_transcripts::FIX_TEMPERATURE);
-    let body = body.to_string();
-    // A server that does not answer costs this block its fix, not the run; unfiled, the next run asks again.
-    let sent = match crate::llm_retry_leg::chat(
-        STEP,
-        tree,
-        &base,
-        &endpoint,
-        &body,
-        &crate::cancel_leg::cancel_check_now(),
+        &endpoint.url,
+        Some(&crate::tools::offered(crate::roles::Job::CleanTranscript)),
+        &build,
+        &|body: &str| {
+            crate::llm_retry_leg::chat(
+                STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                &crate::cancel_leg::cancel_check_now(),
+                &crate::ui::window::log_line,
+            )
+        },
         &crate::ui::window::log_line,
     ) {
         Ok(sent) => sent,
@@ -216,6 +234,22 @@ pub fn ask_once(
     };
     let reply = llm_request::reply_from(&sent.content_type, &sent.body)
         .map_err(|why| format!("{STEP}: {why}"))?;
+    let name = Tool::FixLine.name();
+    let fixes: Vec<Reply> = reply
+        .tool_calls
+        .iter()
+        .filter(|call| call.name == name)
+        .filter_map(|call| serde_json::from_str::<serde_json::Value>(&call.args).ok())
+        .filter_map(|args| {
+            Some(Reply::Fix {
+                n: u32::try_from(args.get("n")?.as_u64()?).ok()?,
+                text: args.get("text")?.as_str()?.trim().to_string(),
+            })
+        })
+        .collect();
+    if !fixes.is_empty() {
+        return Ok(fixes);
+    }
     let rows = fix_transcripts::answered_rows(reply.answer());
     if rows.is_empty() {
         let answer = reply.answer().trim();

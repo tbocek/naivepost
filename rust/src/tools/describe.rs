@@ -3,6 +3,15 @@
 use crate::describe::flatten_line as flatten;
 use serde_json::json;
 
+/// `describe_frames` and its arguments, as the model reads them (§3.2).
+pub const DESCRIBE_FRAMES_SAYS: &str =
+    "Write what happens at each frame, and the running state after them.";
+pub const EVENTS_SAY: &str = "One entry for every frame, in the order the frames came.";
+pub const FRAME_SAYS: &str = "The frame's number as printed: FRAME 1 of 4 is 1.";
+pub const EVENT_TEXT_SAYS: &str =
+    "What happens at that frame and how hectic or calm it is, or the one word \"same\".";
+pub const STATE_SAYS: &str = "The running state after these frames, at most 50 words.";
+
 pub const RECENT_EVENTS: usize = 3;
 
 pub const CTX_SEGS: usize = 2;

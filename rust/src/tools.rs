@@ -15,11 +15,14 @@ pub enum Tool {
     GetFrames,
     Finish,
     // 3.2 Describe
-    RecordEvent,
-    SetState,
+    DescribeFrames,
+    // 3.3 Fix
+    FixLine,
     // 3.4 Retake marking
     MarkAbandoned,
     Unmark,
+    // 3.5 Text edit
+    RemoveAtJoin,
     // 3.6 Cut
     AddSegment,
     RemoveSegment,
@@ -41,11 +44,13 @@ pub enum Tool {
     PickFrame,
     SetThumbnailInstruction,
     // 3.10 Translate
-    TranslateLine,
+    TranslateLines,
     // 3.11 Policy derivation
     SetPolicy,
     // 3.12 Text gate
     JudgeText,
+    // 3.13 Who is who
+    NameSpeakers,
 }
 
 impl Tool {
@@ -58,10 +63,11 @@ impl Tool {
             Self::WebRead => "web_read",
             Self::GetFrames => "get_frames",
             Self::Finish => "finish",
-            Self::RecordEvent => "record_event",
-            Self::SetState => "set_state",
+            Self::DescribeFrames => "describe_frames",
+            Self::FixLine => "fix_line",
             Self::MarkAbandoned => "mark_abandoned",
             Self::Unmark => "unmark",
+            Self::RemoveAtJoin => "remove_at_join",
             Self::AddSegment => "add_segment",
             Self::RemoveSegment => "remove_segment",
             Self::SetSpeed => "set_speed",
@@ -78,18 +84,21 @@ impl Tool {
             Self::SetDescription => "set_description",
             Self::PickFrame => "pick_frame",
             Self::SetThumbnailInstruction => "set_thumbnail_instruction",
-            Self::TranslateLine => "translate_line",
+            Self::TranslateLines => "translate_lines",
             Self::SetPolicy => "set_policy",
             Self::JudgeText => "judge_text",
+            Self::NameSpeakers => "name_speakers",
         }
     }
 }
 
 pub fn offered(job: Job) -> Vec<Tool> {
     let mut out: Vec<Tool> = match job {
-        // No read tools: the message already carries everything, and offered reads cost two or three requests a chunk.
-        Job::Describe => vec![Tool::Finish, Tool::RecordEvent, Tool::SetState],
-        Job::CleanTranscript => vec![],
+        // One call holds the batch's events and its state: as `record_event` a frame and `set_state`, the state was
+        // left out 36 times of 42. No read tools: the message already carries everything.
+        Job::Describe => vec![Tool::DescribeFrames],
+        // §3.3: one call a line, each naming its line, so no text slides into the line beside it.
+        Job::CleanTranscript => vec![Tool::FixLine],
         // No `get_frames`: no picture travels with a retake request, so it could only answer "no frames".
         Job::Retakes => vec![
             Tool::GetContext,
@@ -99,8 +108,8 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::MarkAbandoned,
             Tool::Unmark,
         ],
-        // §3.5: the text edit offers no tools and answers with the quoted words it removes.
-        Job::Joins => vec![],
+        // §3.5: the one call a join is answered with, the words it removes quoted.
+        Job::Joins => vec![Tool::RemoveAtJoin],
         Job::ModelCut => vec![
             Tool::GetContext,
             Tool::GetLines,
@@ -131,7 +140,8 @@ pub fn offered(job: Job) -> Vec<Tool> {
             Tool::PickFrame,
             Tool::SetThumbnailInstruction,
         ],
-        Job::Subtitles => vec![Tool::Finish, Tool::TranslateLine],
+        // One call holds the batch: as one call a line it took 2.3 times as long (210 s for 90 a batch of 150).
+        Job::Subtitles => vec![Tool::TranslateLines],
     };
     if roles::web_tools(job) {
         out.push(Tool::WebSearch);
@@ -179,19 +189,50 @@ impl Tool {
                 json!({"clip": integer(), "at": number(), "from": number(), "to": number()}),
                 &[],
             ),
-            Self::RecordEvent => schema(
-                json!({"frame": integer(), "text": text(), "calm": {"type": "boolean"}}),
-                &["frame", "text"],
+            Self::DescribeFrames => schema(
+                json!({
+                    "events": {"type": "array", "description": self::describe::EVENTS_SAY, "items": schema(
+                        json!({
+                            "frame": {"type": "integer", "description": self::describe::FRAME_SAYS},
+                            "text": {"type": "string", "description": self::describe::EVENT_TEXT_SAYS},
+                        }),
+                        &["frame", "text"],
+                    )},
+                    "state": {"type": "string", "description": self::describe::STATE_SAYS},
+                }),
+                &["events", "state"],
             ),
-            Self::SetState | Self::SetTitle | Self::SetDescription => {
-                schema(json!({"text": text()}), &["text"])
-            }
-            Self::TranslateLine => schema(json!({"n": integer(), "text": text()}), &["n", "text"]),
+            Self::SetTitle | Self::SetDescription => schema(json!({"text": text()}), &["text"]),
+            Self::TranslateLines => schema(
+                json!({"lines": {"type": "array", "description": crate::produce_translate_ask::LINES_SAY,
+                "items": schema(
+                    json!({
+                        "n": {"type": "integer", "description": crate::produce_translate_ask::NUMBER_SAYS},
+                        "text": {"type": "string", "description": crate::produce_translate_ask::TEXT_SAYS},
+                    }),
+                    &["n", "text"],
+                )}}),
+                &["lines"],
+            ),
             Self::MarkAbandoned => schema(
                 json!({"from": integer(), "to": integer(), "again": integer()}),
                 &["from", "to", "again"],
             ),
             Self::Unmark => schema(json!({"from": integer(), "to": integer()}), &["from", "to"]),
+            Self::FixLine => schema(
+                json!({
+                    "n": {"type": "integer", "description": self::fix::LINE_NUMBER_SAYS},
+                    "text": {"type": "string", "description": self::fix::LINE_TEXT_SAYS},
+                }),
+                &["n", "text"],
+            ),
+            Self::RemoveAtJoin => schema(
+                json!({
+                    "drop_before": {"type": "string", "description": self::textedit::DROP_BEFORE_SAYS},
+                    "drop_after": {"type": "string", "description": self::textedit::DROP_AFTER_SAYS},
+                }),
+                &["drop_before", "drop_after"],
+            ),
             Self::AddSegment => schema(
                 json!({"start": number(), "end": number(), "why": text()}),
                 &["start", "end", "why"],
@@ -239,8 +280,24 @@ impl Tool {
                 json!({"changed": {"type": "boolean"}, "what": text()}),
                 &["changed", "what"],
             ),
+            Self::NameSpeakers => schema(
+                json!({"people": {"type": "array", "description": crate::who::PEOPLE_SAY, "items": schema(
+                    json!({
+                        "speaker": {"type": "string", "description": crate::who::SPEAKER_SAYS},
+                        "name": {"type": "string", "description": crate::who::NAME_SAYS},
+                        "camera": {"type": "string", "description": crate::who::CAMERA_SAYS},
+                        "because": {"type": "string", "description": crate::who::BECAUSE_SAYS},
+                    }),
+                    &["speaker", "name", "camera", "because"],
+                )}}),
+                &["people"],
+            ),
         }
     }
+}
+
+pub fn who_tools() -> Vec<Tool> {
+    vec![Tool::NameSpeakers]
 }
 
 pub fn text_gate_tools() -> Vec<Tool> {

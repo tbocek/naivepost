@@ -41,9 +41,18 @@ fn replay_the_join_pass_and_the_words_cut_on_a_project_copy() {
         .zip(starts)
         .filter(|(source, _)| source.footage)
         .filter_map(|(source, start)| {
-            let file = session.join("sources").join(source.path.rsplit('/').next().unwrap_or(&source.path));
+            let file = session
+                .join("sources")
+                .join(source.path.rsplit('/').next().unwrap_or(&source.path));
             let out = std::process::Command::new("ffprobe")
-                .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+                .args([
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "csv=p=0",
+                ])
                 .arg(&file)
                 .output()
                 .ok()?;
@@ -63,7 +72,10 @@ fn replay_the_join_pass_and_the_words_cut_on_a_project_copy() {
         .map(|(source, seg)| {
             let name = source.path.rsplit('/').next().unwrap_or(&source.path);
             naivepost::timeline::Recording {
-                base: name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string(),
+                base: name
+                    .rsplit_once('.')
+                    .map_or(name, |(stem, _)| stem)
+                    .to_string(),
                 start: seg.s,
                 end: seg.e,
             }
@@ -89,7 +101,8 @@ fn replay_the_join_pass_and_the_words_cut_on_a_project_copy() {
         .collect();
     std::fs::write(
         dir.join("replay_cut.json"),
-        serde_json::to_string_pretty(&serde_json::json!({"segs": kept, "breathed": breathed})).unwrap(),
+        serde_json::to_string_pretty(&serde_json::json!({"segs": kept, "breathed": breathed}))
+            .unwrap(),
     )
     .expect("replay_cut.json written");
     std::fs::write(dir.join("replay.log"), log.join("\n")).expect("replay.log written");

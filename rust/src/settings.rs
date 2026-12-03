@@ -515,7 +515,10 @@ pub fn prompt_file_ok(key: &str) -> Result<(), String> {
 }
 
 pub fn prompt_text(paths: &Paths, key: &str, shipped: &str) -> Result<String, String> {
-    Ok(crate::profile::active_section(paths, key).unwrap_or_else(|| shipped.to_string()))
+    Ok(match crate::profile::active_section(paths, key) {
+        Some(section) => crate::profile::with_section(shipped, &section),
+        None => shipped.to_string(),
+    })
 }
 
 pub const LEGACY_PROMPT_NAMES: [&str; 2] = ["General.txt", "Default.txt"];

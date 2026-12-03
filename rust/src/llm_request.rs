@@ -226,6 +226,19 @@ fn tool_calls(value: Option<&Value>) -> Vec<ToolCall> {
         .collect()
 }
 
+/// A call's list argument, also when the model wrote the list as a JSON string inside the call: 3 of 8 asks of one
+/// batch of subtitle lines came so (2026-12-02), and read as no list the whole batch was lost.
+pub fn list_argument(args: &Value, name: &str) -> Vec<Value> {
+    match args.get(name) {
+        Some(Value::Array(list)) => list.clone(),
+        Some(Value::String(text)) => match serde_json::from_str(text) {
+            Ok(Value::Array(list)) => list,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
 pub fn is_event_stream(content_type: &str) -> bool {
     content_type
         .trim()

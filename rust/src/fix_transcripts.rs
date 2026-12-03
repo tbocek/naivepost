@@ -165,10 +165,13 @@ pub fn context_text(
     out
 }
 
-/// Lines numbered as the model sends them back, with their times and speaker.
-pub fn ask_text(context: &str, lines: &[Line]) -> String {
+/// One row a line: its times, speaker and text, tab-separated.
+fn rows_text(lines: &[Line], numbered: bool) -> String {
     let mut rows = String::new();
-    for line in lines {
+    for (index, line) in lines.iter().enumerate() {
+        if numbered {
+            rows.push_str(&format!("{}\t", index + 1));
+        }
         rows.push_str(&format!(
             "{start:.2}\t{end:.2}\t{speaker}\t{text}\n",
             start = line.start,
@@ -177,10 +180,17 @@ pub fn ask_text(context: &str, lines: &[Line]) -> String {
             text = line.text.replace('\t', " ")
         ));
     }
+    rows
+}
+
+/// Lines numbered as `fix_line` names them, each with its times and speaker: shown without the times, the model
+/// let a sentence's words slide into the line beside it (8 lines of 539; with them, none in three runs).
+pub fn ask_text(context: &str, lines: &[Line]) -> String {
     let count = lines.len();
     format!(
-        "Context around these lines:\n{context}\nTranscript lines to clean ({count} lines, return \
-         exactly {count}):\n{rows}"
+        "Context around these lines:\n{context}\nTranscript lines to clean ({count} lines, numbered 1 to \
+         {count}):\n{rows}",
+        rows = rows_text(lines, true)
     )
 }
 
@@ -196,7 +206,11 @@ pub fn answered_rows(answer: &str) -> Vec<AnsweredRow> {
     answer
         .lines()
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
+            let mut fields: Vec<&str> = line.split('\t').collect();
+            // A row copied back with its number in front: the third field is then a time, not a speaker.
+            if fields.len() >= 5 && fields[2].trim().parse::<f64>().is_ok() {
+                fields.remove(0);
+            }
             if fields.len() < 4 {
                 return None;
             }
@@ -504,8 +518,15 @@ where
             }
         }
         let answers = apply_reply(&mut block, &reply);
+        // Answered by `fix_line`: asked live, every line has its call, and none says nothing.
+        let left_out = if refuse_raw {
+            lines_left_out(lines, &reply)
+        } else {
+            None
+        };
         match answers.iter().find(|answer| refused(answer)) {
             Some(answer) => refusals.push(refusal_reason(answer)),
+            None if left_out.is_some() => refusals.extend(left_out),
             None if refuse_raw && left_raw(lines, &apply(&block, lines)) => {
                 refusals.push(LEFT_RAW.to_string())
             }
@@ -527,6 +548,34 @@ where
         valid: false,
         attempt: BLOCK_TRIES,
         unreached: None,
+    })
+}
+
+/// What a reply of `fix_line` calls leaves owing: a line with no call, or one called with no text.
+fn lines_left_out(lines: &[Line], reply: &[Reply]) -> Option<String> {
+    let said: Vec<(u32, &str)> = reply
+        .iter()
+        .filter_map(|call| match call {
+            Reply::Fix { n, text } => Some((*n, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    if said.is_empty() {
+        return None;
+    }
+    let count = lines.len() as u32;
+    if let Some((n, _)) = said.iter().find(|(_, text)| text.trim().is_empty()) {
+        return Some(format!(
+            "line {n} came back empty -- a line you cannot make sense of keeps its original text"
+        ));
+    }
+    let answered = (1..=count)
+        .filter(|n| said.iter().any(|(at, _)| at == n))
+        .count();
+    (answered < lines.len()).then(|| {
+        format!(
+            "{answered} of the {count} lines were answered -- call fix_line once for every line, 1 to {count}"
+        )
     })
 }
 
@@ -577,7 +626,13 @@ fn apply(block: &Block, lines: &[Line]) -> Vec<Line> {
 pub fn block_key(prompt: &str, lines: &[Line]) -> String {
     let request = crate::llm_cache::Request {
         system: prompt,
-        user: &ask_text("", lines),
+        // The rows as they were asked before they were numbered, so a block fixed then is still found.
+        user: &format!(
+            "Context around these lines:\n\nTranscript lines to clean ({count} lines, return exactly \
+             {count}):\n{rows}",
+            count = lines.len(),
+            rows = rows_text(lines, false)
+        ),
         state: "",
         speech: "",
         context: "",

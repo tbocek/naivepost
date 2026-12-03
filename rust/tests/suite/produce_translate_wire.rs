@@ -248,7 +248,7 @@ fn f5_4_s3_wire_the_placement_tag_never_travels() {
 }
 
 #[test]
-fn f5_4_s3_wire_thinking_off_and_two_tools() {
+fn f5_4_s3_wire_thinking_off_and_its_one_tool() {
     let scene = fixture("thinking_off_and_two_tools");
     let llm = common::Fake::start(vec![envelope("")]);
     point_at(&llm.url());
@@ -272,8 +272,12 @@ fn f5_4_s3_wire_thinking_off_and_two_tools() {
         .unwrap_or_default();
     assert_eq!(
         tools,
-        vec!["finish".to_string(), "translate_line".to_string()],
-        "§3.10 lists two tools for this job; the offer carries exactly those: {body}"
+        vec!["translate_lines".to_string()],
+        "§3.10's one tool for this job; the offer carries exactly that: {body}"
+    );
+    assert_eq!(
+        body["tool_choice"], "required",
+        "and the call is asked for outright: {body}"
     );
     assert_eq!(
         body["model"].as_str(),
@@ -450,4 +454,35 @@ fn answer_for(numbers: &[usize]) -> String {
         .map(|number| format!("{number}\tuebersetzt {number}"))
         .collect::<Vec<String>>()
         .join("\n")
+}
+
+/// §3.10: the batch is answered by one `translate_lines` call; each entry lands on the line its number names, and
+/// an entry with no text or a number not asked for is left out, so the re-ask covers it.
+#[test]
+fn f5_4_s3_one_translate_lines_call_is_the_batch() {
+    let args = serde_json::json!({ "lines": [
+        { "n": 1, "text": "eins" },
+        { "n": 2, "text": "  " },
+        { "n": 3, "text": "drei" },
+        { "n": 9, "text": "not asked" },
+    ] });
+    let reply = serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": [ {
+        "function": { "name": "translate_lines", "arguments": args.to_string() } } ] } } ] })
+    .to_string();
+    let got = ask_leg::parse_answer("application/json", &reply, &[1, 2, 3]);
+    assert_eq!(
+        got.into_iter().collect::<Vec<_>>(),
+        vec![(1, "eins".to_string()), (3, "drei".to_string())]
+    );
+    // The list written as a JSON string inside the call, as the model does about one ask in three: the same lines.
+    let quoted = serde_json::json!({ "lines": args["lines"].to_string() });
+    let reply = serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": [ {
+        "function": { "name": "translate_lines", "arguments": quoted.to_string() } } ] } } ] })
+    .to_string();
+    let got = ask_leg::parse_answer("application/json", &reply, &[1, 2, 3]);
+    assert_eq!(
+        got.len(),
+        2,
+        "a list given as text is still the list: {got:?}"
+    );
 }

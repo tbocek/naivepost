@@ -23,6 +23,7 @@ fn every_offered() -> Vec<Tool> {
         .flat_map(|job| tools::offered(*job))
         .chain(tools::policy_tools())
         .chain(tools::text_gate_tools())
+        .chain(tools::who_tools())
     {
         if !all.contains(&tool) {
             all.push(tool);
@@ -43,14 +44,15 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         "get_frames",
         "finish",
         // 3.2 describe
-        "record_event",
-        "set_state",
+        "describe_frames",
         // (`speech_around` is answered by name when called anyway, §3.2, but offered to no job.)
         // 3.3 fix
+        "fix_line",
         // 3.4 retake marking
         "mark_abandoned",
         "unmark",
         // 3.5 text edit
+        "remove_at_join",
         // 3.6 cut
         "add_segment",
         "remove_segment",
@@ -72,13 +74,15 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         "pick_frame",
         "set_thumbnail_instruction",
         // 3.10 translate
-        "translate_line",
+        "translate_lines",
         // 3.11 policy derivation
         "set_policy",
         // 3.12 text gate
         "judge_text",
+        // 3.13 who is who
+        "name_speakers",
     ];
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), 32);
 
     // The array above and the offered tools are the same set: no name twice, none missing.
     let all = names
@@ -110,21 +114,29 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
 
 #[test]
 fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per_job() {
-    // §3.5: the text edit answers the words it removes, quoted, in one reply, and is offered no tool.
-    assert!(
-        tools::offered(Job::Joins).is_empty(),
-        "the text edit asks no tool"
+    // §3.5: the text edit answers the words it removes, quoted, through its one call.
+    assert_eq!(
+        tools::offered(Job::Joins),
+        vec![tools::Tool::RemoveAtJoin],
+        "the text edit's one tool"
     );
-    // §3.3: the transcript fix answers its block's rows back in one reply, and is offered no tool.
-    assert!(
-        tools::offered(Job::CleanTranscript).is_empty(),
-        "the transcript fix asks no tool"
+    // §3.3: the transcript fix answers by one `fix_line` call a line.
+    assert_eq!(
+        tools::offered(Job::CleanTranscript),
+        vec![tools::Tool::FixLine],
+        "the transcript fix's one tool"
+    );
+    // §3.2: describe answers a batch by one `describe_frames` call.
+    assert_eq!(
+        tools::offered(Job::Describe),
+        vec![tools::Tool::DescribeFrames],
+        "describe's one tool"
     );
 
     // Each section's own tools arrive on exactly one job (§3.9's shared state on its two) and nowhere else.
     let exclusive = [
-        (Tool::RecordEvent, &[Job::Describe][..]),
-        (Tool::SetState, &[Job::Describe]),
+        (Tool::DescribeFrames, &[Job::Describe][..]),
+        (Tool::FixLine, &[Job::CleanTranscript]),
         (Tool::MarkAbandoned, &[Job::Retakes]),
         (Tool::Unmark, &[Job::Retakes]),
         (Tool::AddSegment, &[Job::ModelCut]),
@@ -143,7 +155,7 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         (Tool::SetDescription, &[Job::UploadText]),
         (Tool::PickFrame, &[Job::UploadText]),
         (Tool::SetThumbnailInstruction, &[Job::UploadText]),
-        (Tool::TranslateLine, &[Job::Subtitles]),
+        (Tool::TranslateLines, &[Job::Subtitles]),
     ];
     for (tool, owners) in exclusive {
         for which in JOBS {
@@ -166,7 +178,12 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_tools_are_offered_per
         "the cut has finish_cut instead"
     );
     for which in JOBS {
-        if which == Job::ModelCut {
+        // A join, a fix block, a batch of frames and one of subtitle lines are one ask each, the call the whole
+        // answer: no rounds to end.
+        if matches!(
+            which,
+            Job::ModelCut | Job::Joins | Job::CleanTranscript | Job::Describe | Job::Subtitles
+        ) {
             continue;
         }
         let list = tools::offered(which);

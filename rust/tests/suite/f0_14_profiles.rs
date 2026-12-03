@@ -423,6 +423,27 @@ Title: {{title}}
     );
 }
 
+/// S8: a section stands in place of its step's shipped prompt, unless it opens "FOR THIS PROJECT": then the
+/// shipped prompt is sent and the section after it, so a profile holds its own lines and no copy of the prompt.
+#[test]
+fn f0_14_s8_a_section_that_opens_for_this_project_is_added_to_the_shipped_prompt() {
+    let shipped = "You translate subtitles.\n\nAnswer by calling translate_lines.\n";
+    assert_eq!(
+        profile::with_section(shipped, "FOR THIS PROJECT: Numbers: Swiss style (100'000)."),
+        "You translate subtitles.\n\nAnswer by calling translate_lines.\n\nFOR THIS PROJECT: Numbers: Swiss style (100'000)."
+    );
+    assert_eq!(
+        profile::with_section(shipped, "\nFOR THIS PROJECT:\nThe title is exactly this.\n"),
+        "You translate subtitles.\n\nAnswer by calling translate_lines.\n\nFOR THIS PROJECT:\nThe title is exactly this.",
+        "the opening may stand on a line of its own"
+    );
+    assert_eq!(
+        profile::with_section(shipped, "You translate subtitles, my way.\n\nFOR THIS PROJECT: Swiss numbers."),
+        "You translate subtitles, my way.\n\nFOR THIS PROJECT: Swiss numbers.",
+        "a section that opens otherwise is the whole prompt, as before"
+    );
+}
+
 #[test]
 fn f0_14_s9_a_profiles_produce_rows_set_the_encoder_through_the_pages_rules() {
     let source = "A news segment.

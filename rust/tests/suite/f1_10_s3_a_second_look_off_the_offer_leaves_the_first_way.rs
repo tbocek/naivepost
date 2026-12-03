@@ -10,7 +10,11 @@ use joined_answer::chat;
 fn f1_10_s3_a_second_look_off_the_offer_leaves_the_first_way() {
     let fixture = fixture("off-the-offer");
     // Offered: "so" kept (3 off BEFORE), or "so" with them (4). Answered: "goes".
-    seed_words(&fixture.tree, "take-a", &["and", "so", "the", "network", "goes"]);
+    seed_words(
+        &fixture.tree,
+        "take-a",
+        &["and", "so", "the", "network", "goes"],
+    );
     let llm = FakeLlm::start(vec![chat("so the network goes", ""), chat("goes", "")]);
     point_at(&llm.url());
     let lines = press(&fixture.tree, &fixture.project);

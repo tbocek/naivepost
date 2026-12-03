@@ -10,10 +10,12 @@ use crate::llm_cache;
 use crate::llm_request;
 use crate::project::Project;
 use crate::requests::{Request, Service};
+use crate::roles::Job;
 use crate::seam_retries::{self, Asking};
 use crate::services;
 use crate::settings::{self, Conf};
 use crate::tools::textedit::{Join, SEAM_REACH_WORDS};
+use crate::tools::Tool;
 use crate::word_list::Word;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,51 +206,40 @@ fn ask_with(
             from_cache: true,
         };
     }
-    // No model: asking again answers the same, so this settles; checked first since no body can be built without one.
-    if let Err(reason) = chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user))
-    {
-        return Answered {
-            outcome: Outcome::Refused(reason),
-            settled: true,
-            reply: String::new(),
-            failed: true,
-            from_cache: false,
-        };
-    }
+    let failed = |reason: String| Answered {
+        outcome: Outcome::Refused(reason),
+        settled: true,
+        reply: String::new(),
+        failed: true,
+        from_cache: false,
+    };
     let base = base_row(&model);
     let endpoint = services::llm_endpoint(conf);
-    let body = match chat_body_with(&model, &crate::clip_pass_ask::two_messages(&system, &user)) {
-        Ok(body) => body.to_string(),
-        Err(reason) => {
-            return Answered {
-                outcome: Outcome::Refused(reason),
-                settled: true,
-                reply: String::new(),
-                failed: true,
-                from_cache: false,
-            }
-        }
-    };
-    let sent = match crate::llm_retry_leg::chat(
+    let conversation = crate::clip_pass_ask::two_messages(&system, &user);
+    // §09 §2 S5: a server that refuses the `tools` field is asked again without it, and answers in its text.
+    let sent = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         joins::STEP,
-        tree,
-        &base,
-        &endpoint,
-        &body,
-        cancelled,
-        &crate::ui::window::log_line,
-    ) {
-        Ok(sent) => sent,
+        &endpoint.url,
+        Some(&crate::tools::offered(Job::Joins)),
+        // No model: asking again answers the same, so this settles.
+        &|tools| Ok(chat_body_with(&model, &conversation, tools)?.to_string()),
         // A transport failure is not a refusal: not retried against a missing server, and nothing is cached.
-        Err(reason) => {
-            return Answered {
-                outcome: Outcome::Refused(reason),
-                settled: true,
-                reply: String::new(),
-                failed: true,
-                from_cache: false,
-            }
-        }
+        &|body| {
+            crate::llm_retry_leg::chat(
+                joins::STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                cancelled,
+                &crate::ui::window::log_line,
+            )
+        },
+        &crate::ui::window::log_line,
+    );
+    let sent = match sent {
+        Ok(sent) => sent,
+        Err(reason) => return failed(reason),
     };
     let reply = answer_of(&sent.content_type, &sent.body);
     let reply = if second_look {
@@ -283,6 +274,7 @@ pub fn body_for_test(shown: &[String]) -> String {
     chat_body_with(
         "test-model",
         &crate::clip_pass_ask::two_messages("system wording", &shown.join(" ")),
+        Some(&crate::tools::offered(Job::Joins)),
     )
     .map(|v| v.to_string())
     .unwrap_or_default()
@@ -301,26 +293,38 @@ fn join_system(context: &str) -> String {
     )
 }
 
-/// Thinking on (§4), streamed, no tools offered (§3.5).
-fn chat_body_with(model: &str, conversation: &[Message]) -> Result<serde_json::Value, String> {
+/// Thinking on (§4), streamed, `remove_at_join` offered (§3.5) and left to the model to call: a forced call is
+/// answered without thinking (64 of 140 joins within a word of the hand cut, against 93; 2026-11-30).
+fn chat_body_with(
+    model: &str,
+    conversation: &[Message],
+    tools: Option<&[Tool]>,
+) -> Result<serde_json::Value, String> {
     // The request asks for `stream`; the reader routes on the response's content type, so plain JSON is read too.
     let mut body = llm_request::body(
         joins::STEP,
         model,
         conversation,
         crate::prompts::mode_of(joins::KEY),
-        None,
+        tools,
         true,
     )?;
     body["temperature"] = serde_json::json!(joins::JOIN_TEMPERATURE);
     Ok(body)
 }
 
-/// `content`, never the reasoning; an event stream read as chunks, anything else as one JSON envelope (§1).
+/// The `remove_at_join` call's arguments, else `content` holding the same JSON (the model answered in text 31 times
+/// of 140, and a profile's older wording asks for it); never the reasoning. An event stream is read as chunks,
+/// anything else as one JSON envelope (§1).
 fn answer_of(content_type: &str, reply: &str) -> String {
-    llm_request::reply_from(content_type, reply)
-        .map(|parsed| parsed.answer().to_string())
-        .unwrap_or_default()
+    let Ok(parsed) = llm_request::reply_from(content_type, reply) else {
+        return String::new();
+    };
+    let call = Tool::RemoveAtJoin.name();
+    match parsed.tool_calls.iter().find(|made| made.name == call) {
+        Some(made) => made.args.clone(),
+        None => parsed.answer().to_string(),
+    }
 }
 
 /// The cache key's parts [`ask_at`] looks up, from the finished messages; the retry's slot rides in `state` (§6).
