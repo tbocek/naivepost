@@ -1,7 +1,8 @@
 # Services, and what waits for what
 
 Naivepost computes nothing itself. Every expensive thing in it is a request to
-one of four servers, or a subprocess:
+one of four servers, or a subprocess. This is an overview; the flows are specified
+in `spec/` ([02 Services](spec/02-services.md), [04 Prepare](spec/04-prepare.md)), and where the two differ, the spec holds:
 
 | service | default endpoint | configured as | does |
 |---|---|---|---|
@@ -10,6 +11,8 @@ one of four servers, or a subprocess:
 | **sd.cpp** | `http://127.0.0.1:1234` | `SD_SERVER` | the thumbnail, when one is drawn |
 | **ffmpeg / ffprobe** | subprocess | `FFMPEG` | audio extraction, frames, silence detection, every encode |
 | *(firefox)* | subprocess | `FIREFOX` | headless web search, offered to three jobs as a tool |
+
+Each model job answers through a tool call with named arguments ([02 §3](spec/02-services.md#3-tool-catalogue-rewrite-directive-b)): describe, the fix, the joins, the translation and who is who each by one kind of call; an answer written as plain text is still read.
 
 A blank endpoint means the loopback default above. Nothing is started by the
 app — running the stack is the stack's job.
@@ -38,20 +41,23 @@ PREPARE  ───────────────────────�
         │                             merge into segments   local
         └─────────────┬───────────────┘
                       │  frames AND transcripts
+              text gate: did the text on screen change?     LLM (vision)
+                      │  picks the frames describe sees
               describe, 4 frames per request                LLM (vision)
                       │  one chunk at a time: each carries the last chunk's STATE
               fix the transcripts, block by block           LLM
                       │  needs the event log and the other mics
               merge → session.tsv                           local
                       │
-              which seconds go:                             LLM
-                Lecture → textedit, one call over every word
-                Gaming  → retake, 3 identical calls pooled
+              which seconds go (the policy's marking pass):  LLM
+                joins    → textedit, one call per join, the words that go
+                retakes  → retake, 3 identical calls pooled
                       │
 CUT  ────────────────────────────────────────────────────────────────────────
-  Lecture: no model at all — every filmed second minus the marks
-  Gaming:  cut → captions → speed → effects                 LLM, in that order
-           (speed is told what got captioned; effects sees both)
+  cut from the words: no model at all — every filmed second minus the marks
+  cut chosen by the model: cut                              LLM
+  then captions → speed → effects, as the policy switches   LLM, in that order
+           them on (speed is told what got captioned; effects sees both)
                       │
 NARRATE  ─────────────────────────────────────────────────────────────────────
   write the narration, one call                             LLM
@@ -80,13 +86,13 @@ PRODUCE  ───────────────────────�
 
 ## What runs in parallel today
 
-1. **Frames ‖ speech** (`ingest`). Frame extraction is ffmpeg on the CPU, the
+1. **Frames ‖ speech**. Frame extraction is ffmpeg on the CPU, the
    speech track is the GPU server: they do not contend, so they are two
-   goroutines with two progress tracks.
-2. **Frame extraction itself** is sharded across `NumCPU/4` workers, clamped to
+   threads with two progress tracks.
+2. **Frame extraction itself** is sharded across a quarter of the CPU threads as workers, clamped to
    2–8, each decoding its own time range of the same file. One worker when
    there are fewer than four frames per worker, or in every-frame mode.
-3. **Upload text + thumbnail ‖ the render** (`produceRun`). The words half and
+3. **Upload text + thumbnail ‖ the render**. The words half and
    the video half touch no common file, so a model thinking about a title no
    longer leaves the encoder idle.
 
@@ -106,11 +112,11 @@ Ordered by what it would actually save on a session like a lecture.
 | # | what | why it is safe | what it costs |
 |---|---|---|---|
 | 1 | **Translation ‖ clip encodes** | The translated `.srt` is only needed by the final mux, which happens after every clip is encoded. Today the translation (LLM, GPU) finishes before the first clip is encoded (ffmpeg, CPU). | On the 10:29 lecture: translate took 3m 03s of a 5m 18s Produce. Nearly all of it is recoverable. |
-| 4 | **The retake pool, 3 at once** | The three calls are already identical by design and their answers are pooled. Running them concurrently changes nothing about the result. | Gaming only. Cuts that pass to a third of its wall clock. |
+| 4 | **The retake pool, 3 at once** | The three calls are already identical by design and their answers are pooled. Running them concurrently changes nothing about the result. | With the retakes marking pass only. Cuts that pass to a third of its wall clock. |
 | 5 | **Clip encodes, N at a time** | Each clip is its own ffmpeg invocation writing its own file; only the concat list needs them all. | The whole encode is CPU-bound and single-threaded per clip today. |
-| 6 | **Diarization ‖ ASR+alignment**, within one recording | Diarization reads the wav and answers turns; it never reads `words.json`. Only `mergeSegments` needs both. | Both hit audio.cpp, so this only helps if that server will hold two models and serve them at once. |
+| 6 | **Diarization ‖ ASR+alignment**, within one recording | Diarization reads the wav and answers turns; it never reads `words.json`. Only the merge into segments needs both. | Both hit audio.cpp, so this only helps if that server will hold two models and serve them at once. |
 | 7 | **Speech track, one recording per worker** | Recordings are independent until the merge. | Same caveat as 6 — it is one server, and it is the bottleneck already. |
-| 8 | **Caption / speed / effect batches** | Within each pass the batches are independent (5 clips each); the *passes* are not — speed is told what got captioned and effects sees both. | Gaming only. |
+| 8 | **Caption / speed / effect batches** | Within each pass the batches are independent (5 clips each); the *passes* are not — speed is told what got captioned and effects sees both. | Where the policy switches the passes on. |
 
 ## What cannot be parallelised
 
@@ -146,7 +152,7 @@ the same RAM.
   overlap with a GPU job — which is what items 1 and 5 exploit, and what the
   two parallel tracks that already exist were built for.
 
-The app unloads the audio models when a run ends (`freeAudioModels`, after the
+The app unloads the audio models when a run ends (after the
 chain's next step has started — the next step usually wants them back).
 
 ---

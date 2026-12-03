@@ -575,7 +575,20 @@ pub fn section(
     (!filled.trim().is_empty()).then_some(filled)
 }
 
-/// What `settings::prompt_text` sends in place of the shipped prompt; `None` with no profile or no section.
+/// How a section that only adds to its step's shipped prompt opens.
+pub const ADDED: &str = "FOR THIS PROJECT";
+
+/// A profile's section stands in place of the shipped prompt; one that opens with [`ADDED`] is added after it, so a
+/// profile holds its own few lines and the prompt under them stays the shipped one.
+pub fn with_section(shipped: &str, section: &str) -> String {
+    if section.trim_start().starts_with(ADDED) {
+        format!("{}\n\n{}", shipped.trim_end(), section.trim())
+    } else {
+        section.to_string()
+    }
+}
+
+/// The profile's section for a step, for `settings::prompt_text`; `None` with no profile or no section.
 pub fn active_section(paths: &Paths, key: &str) -> Option<String> {
     let project = crate::project::load(&crate::startup::open_dir()).ok()?;
     let used = project.profile?;

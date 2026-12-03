@@ -449,12 +449,9 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s5_what_is_on_scree
         .iter()
         .filter_map(|tool| tool["function"]["name"].as_str())
         .collect();
-    for name in ["record_event", "set_state", "finish"] {
-        assert!(
-            offered.contains(&name),
-            "{name} is offered to the describe job: {offered:?}"
-        );
-    }
+    // §3.2: the batch is answered by one call, asked for outright (describe does not think).
+    assert_eq!(offered, ["describe_frames"], "describe's one tool");
+    assert_eq!(sent["tool_choice"], "required", "{sent}");
     let text = parts[0]["text"].as_str().expect("the text part");
     assert!(
         text.contains("STATE so far:")
@@ -1005,8 +1002,8 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s3_the_reads_describe_is
         .collect();
     assert_eq!(
         offered,
-        ["finish", "record_event", "set_state"],
-        "describe is offered its recording tools and nothing to read"
+        ["describe_frames"],
+        "describe is offered its one call and nothing to read"
     );
 
     let answered = answer_of(&log, "get_events");
@@ -1224,7 +1221,9 @@ fn f1_7_a_reply_that_only_reads_is_answered_and_spends_no_attempt() {
     );
     assert!(
         asked[1].body.contains("get_frames answered:")
-            && asked[1].body.contains("record_event each FRAME"),
+            && asked[1]
+                .body
+                .contains("call describe_frames with an event for each FRAME"),
         "the read's answer is in the next message, with the job said again"
     );
     assert!(
@@ -1519,4 +1518,33 @@ fn f1_7_a_video_hears_its_carrier_on_the_carrier_s_clock() {
         !during.contains("zufrüh"),
         "a word from before the camera ran is not: {during}"
     );
+}
+
+/// One `describe_frames` call holding an event for every frame and the state after them.
+fn one_call_answer(frames: usize) -> String {
+    let events: Vec<serde_json::Value> = (1..=frames)
+        .map(|frame| serde_json::json!({ "frame": frame, "text": format!("frame {frame} of the take") }))
+        .collect();
+    let args = serde_json::json!({ "events": events, "state": "mid-lecture, board half full" });
+    serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": [ {
+        "function": { "name": "describe_frames", "arguments": args.to_string() } } ] } } ] })
+    .to_string()
+}
+
+/// §3.2: a batch is answered by one `describe_frames` call; its events land on their frames and its state is the
+/// running state, in one ask.
+#[test]
+fn sec_02_services_3_2_describe_one_describe_frames_call_is_the_batch() {
+    let fake = Fake::start(one_call_answer(4));
+    let scene = Scene::new("onecall", 4, &fake.url);
+    walk(&scene, &mut |_line| {}).expect("the chunk is described");
+    assert_eq!(fake.waited(1).len(), 1, "one ask, nothing owed after it");
+    let events = scene.events();
+    for frame in 2..=4 {
+        assert!(
+            events.contains(&format!("frame {frame} of the take")),
+            "frame {frame}'s event is written: {events}"
+        );
+    }
+    assert_eq!(scene.state().trim(), "mid-lecture, board half full");
 }

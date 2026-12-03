@@ -47,11 +47,16 @@ pub const WEB_READ_DESCRIPTION: &str =
     "Read one page from a web_search result, by its URL, when the snippet did \
 not say enough. Returns the page's text, shortened.";
 
-/// §2 S1; only these two have one yet: a name-only offer beats an invented instruction.
+/// §2 S1; only these have one yet: a name-only offer beats an invented instruction.
 pub fn description(tool: &Tool) -> Option<&'static str> {
     match tool {
         Tool::WebSearch => Some(WEB_SEARCH_DESCRIPTION),
         Tool::WebRead => Some(WEB_READ_DESCRIPTION),
+        Tool::DescribeFrames => Some(crate::tools::describe::DESCRIBE_FRAMES_SAYS),
+        Tool::TranslateLines => Some(crate::produce_translate_ask::TRANSLATE_LINES_SAYS),
+        Tool::FixLine => Some(crate::tools::fix::FIX_LINE_SAYS),
+        Tool::RemoveAtJoin => Some(crate::tools::textedit::REMOVE_AT_JOIN_SAYS),
+        Tool::NameSpeakers => Some(crate::who::NAME_SPEAKERS_SAYS),
         _ => None,
     }
 }

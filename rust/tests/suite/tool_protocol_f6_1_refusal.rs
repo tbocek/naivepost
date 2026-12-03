@@ -290,22 +290,22 @@ fn f6_1_s5_a_dead_server_is_not_a_refusal() {
     back.drop_root();
 }
 
-/// The fixer offers no tools, so a refusing server fixes its block in one request and nothing is said.
+/// The fixer offers `fix_line`: a refusing server is asked again without the field, said once, and its rows are read.
 #[test]
-fn f6_1_s5_the_fix_step_offers_no_tools_to_refuse() {
+fn f6_1_s5_the_fix_step_asks_again_without_its_tool() {
     let llm = refusing_llm(rows_answer());
     let scene = Scene::new("fix", &llm.url());
     naivepost::ui::window::clear_logs_for_test();
     let blocks = scene.fix(&mut |_: &str| {}).expect("the fix ran");
     assert_eq!(blocks, 1, "one block");
-    let asked: Vec<String> = llm.wait_for(1).into_iter().map(|seen| seen.body).collect();
-    assert_eq!(asked.len(), 1, "one request for one block");
-    assert!(!offers_tools(&asked[0]), "with no `tools` field in it");
-    assert!(
-        refusals().is_empty(),
-        "so nothing was refused: {:?}",
-        refusals()
+    let asked: Vec<String> = llm.wait_for(2).into_iter().map(|seen| seen.body).collect();
+    assert_eq!(
+        asked.len(),
+        2,
+        "the refused request and the one without tools"
     );
+    assert!(offers_tools(&asked[0]) && !offers_tools(&asked[1]));
+    assert_eq!(refusals().len(), 1, "said once: {:?}", refusals());
     let fixed =
         std::fs::read_to_string(scene.tree().transcript_fixed_tsv(LANE)).unwrap_or_default();
     assert!(

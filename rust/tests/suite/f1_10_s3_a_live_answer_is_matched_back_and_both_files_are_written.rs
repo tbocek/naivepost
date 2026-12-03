@@ -9,7 +9,8 @@ use joined_answer::chat;
 #[test]
 fn f1_10_s3_a_live_answer_is_matched_back_and_both_files_are_written() {
     let fixture = fixture("applied");
-    // "is live today": three words off BEFORE (§3.5); dedupe then takes the earlier "the network" too, emptying
+    // Answered in text, as a model may and a profile's older wording asks: read like the call (§3.5).
+    // "is live today": three words off BEFORE; dedupe then takes the earlier "the network" too, emptying
     // take-a, so the join carries the whole-take marker.
     let llm = FakeLlm::start(vec![chat("is live today", "")]);
     let addr = point_at(&llm.url());
@@ -21,8 +22,8 @@ fn f1_10_s3_a_live_answer_is_matched_back_and_both_files_are_written() {
         "the ask was answered with this scenario's own reply over HTTP at {addr}"
     );
     assert!(
-        !seen.body.contains("\"tools\""),
-        "the ask offers no tools (§3.5): {}",
+        seen.body.contains("\"name\":\"remove_at_join\"") && !seen.body.contains("tool_choice"),
+        "the ask offers remove_at_join and does not force it (§3.5): {}",
         clip(&seen.body)
     );
     assert!(

@@ -140,7 +140,7 @@ pub const TROUGH_RISE: u16 = 6;
 /// Within this of the last word's peak a sound after it is a voice coming back, not breathing or the room.
 pub const BREATH_VOICE_DB: f64 = 17.0;
 
-/// A quiet this long ends a word: longer than the gap between two words said together.
+/// `P.eng.soundPauseSeconds`: a quiet this long ends a word: longer than the gap between two words said together.
 pub const PAUSE_SECONDS: f64 = 0.25;
 
 /// One bucket over the room is the envelope's ripple, two are something heard.

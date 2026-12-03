@@ -942,19 +942,40 @@ fn f1_10_the_pass_is_gated_on_the_policy_naming_joins() {
 
 // S3's ask shape (F1.10 §3.2), without the env: the offer a job gets and what a tool reply comes to.
 
-/// §3.5: the text edit offers no tools and thinks; offered tools, the 27B answered nothing usable at 125 of 127.
+/// §3.5: the text edit offers its one call with both arguments described, leaves it to the model and thinks; a call
+/// the request forces is answered without thinking (64 of 140 joins against 93).
 #[test]
-fn f1_10_s3_the_ask_offers_no_tools_and_thinks() {
-    assert!(
-        naivepost::tools::offered(naivepost::roles::Job::Joins).is_empty(),
-        "no tools for the text edit"
+fn f1_10_s3_the_ask_offers_remove_at_join_and_thinks() {
+    use naivepost::tools::{self, textedit, Tool};
+    assert_eq!(
+        tools::offered(naivepost::roles::Job::Joins),
+        vec![Tool::RemoveAtJoin],
+        "one tool for the text edit"
     );
     let body =
         naivepost::join_ask::body_for_test(&["one two three".to_string(), "four five".to_string()]);
     let value: serde_json::Value = serde_json::from_str(&body).expect("the ask body is JSON");
+    let offered = value["tools"].as_array().expect("a tools field went out");
+    assert_eq!(offered.len(), 1, "{body}");
+    let function = &offered[0]["function"];
+    assert_eq!(function["name"], "remove_at_join");
+    assert_eq!(function["description"], textedit::REMOVE_AT_JOIN_SAYS);
+    let arguments = &function["parameters"];
+    assert_eq!(
+        arguments["properties"]["drop_before"]["description"],
+        textedit::DROP_BEFORE_SAYS
+    );
+    assert_eq!(
+        arguments["properties"]["drop_after"]["description"],
+        textedit::DROP_AFTER_SAYS
+    );
+    assert_eq!(
+        arguments["required"],
+        serde_json::json!(["drop_before", "drop_after"])
+    );
     assert!(
-        value.get("tools").is_none(),
-        "no tools field went out: {body}"
+        value.get("tool_choice").is_none(),
+        "the call is not forced: {body}"
     );
     assert_eq!(
         value.get("enable_thinking").and_then(|v| v.as_bool()),
@@ -1125,13 +1146,25 @@ fn f1_10_after_runs_through_a_fragment_take_to_the_restart() {
     };
     let whole = "Und ein Neustart der Anwendung repariert die Datenbank nicht und das ist bekannt seit Jahren.";
     let mut words = take("a", whole, 0.0);
-    words.extend(take("b", "Und so ein Neustart hat dann zu mehr Problemen verursacht", 100.0));
+    words.extend(take(
+        "b",
+        "Und so ein Neustart hat dann zu mehr Problemen verursacht",
+        100.0,
+    ));
     words.extend(take("c", whole, 200.0));
     words.extend(take("d", whole, 300.0));
     let seams = joins::seams(&words);
     assert_eq!(seams, vec![15, 25, 40]);
-    assert_eq!(joins::after_until(&words, &seams, 0), 40, "a→b: b is a fragment, AFTER runs to c's end");
-    assert_eq!(joins::after_until(&words, &seams, 1), 40, "b→c: c is a whole take");
+    assert_eq!(
+        joins::after_until(&words, &seams, 0),
+        40,
+        "a→b: b is a fragment, AFTER runs to c's end"
+    );
+    assert_eq!(
+        joins::after_until(&words, &seams, 1),
+        40,
+        "b→c: c is a whole take"
+    );
     assert_eq!(joins::after_until(&words, &seams, 2), 55, "c→d: to the end");
 }
 

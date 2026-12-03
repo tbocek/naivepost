@@ -144,7 +144,12 @@ pub fn retimed(
         for row in 1..mine.len() {
             let this = mine[row];
             let before = (words[mine[row - 1]].start, words[mine[row - 1]].end);
-            if !is_stray(before, (words[this].start, words[this].end), loud[row], median) {
+            if !is_stray(
+                before,
+                (words[this].start, words[this].end),
+                loud[row],
+                median,
+            ) {
                 continue;
             }
             let at = words[mine[row - 1]].end;
@@ -161,7 +166,8 @@ pub fn retimed(
 /// [`STRAY_GAP_SECONDS`] after the word `before` it ends.
 pub fn is_stray(before: (f64, f64), word: (f64, f64), loud: Option<i32>, median: i32) -> bool {
     loud.is_some_and(|loud| {
-        loud as i64 * i64::from(STRAY_RATIO) < i64::from(median) && word.0 - before.1 > STRAY_GAP_SECONDS
+        loud as i64 * i64::from(STRAY_RATIO) < i64::from(median)
+            && word.0 - before.1 > STRAY_GAP_SECONDS
     })
 }
 

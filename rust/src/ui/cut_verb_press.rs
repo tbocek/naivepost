@@ -33,7 +33,8 @@ pub fn add_snap_points(band: Option<&Selection>) -> Vec<f64> {
     let Some(band) = band else {
         return Vec::new();
     };
-    let reach = crate::cut_select::SNAP_PX / crate::ui::cut_select_press::Geometry::of().pps.max(0.001);
+    let reach =
+        crate::cut_select::SNAP_PX / crate::ui::cut_select_press::Geometry::of().pps.max(0.001);
     let cut_ = ui::newest_review_cut();
     let mut points: Vec<f64> = cut_.segs.iter().flat_map(|seg| [seg.s, seg.e]).collect();
     points.extend(wave_snap::snap_points(Some(band)));

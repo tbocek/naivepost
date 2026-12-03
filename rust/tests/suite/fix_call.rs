@@ -176,17 +176,29 @@ fn sec_02_services_2_model_roles_which_job_asks_which_server_s6_clean_transcript
     let sent: serde_json::Value = serde_json::from_str(&asks[0].body).expect("a JSON body");
     let user = user_text(&asks[0]);
     assert!(
-        user.contains("Transcript lines to clean (4 lines, return exactly 4)"),
-        "the ask names the count it wants back: {user}"
+        user.contains("Transcript lines to clean (4 lines, numbered 1 to 4)"),
+        "the ask names the count and how the lines are numbered: {user}"
     );
-    for (start, end, speaker, text) in SOURCE_ROWS.iter() {
-        let row = format!("\n{start}\t{end}\t{speaker}\t{text}");
-        assert!(user.contains(&row), "the row went out whole: {user}");
+    for (index, (start, end, speaker, text)) in SOURCE_ROWS.iter().enumerate() {
+        let row = format!("\n{}\t{start}\t{end}\t{speaker}\t{text}", index + 1);
+        assert!(
+            user.contains(&row),
+            "the row went out whole, numbered: {user}"
+        );
     }
-    assert!(
-        sent.get("tools").is_none(),
-        "no tools are offered: the answer is the rows (the prototype asked with none): {sent}"
+    // §3.3: the answer is one `fix_line` call a line, asked for outright (the fixer does not think).
+    assert_eq!(sent["tools"].as_array().map(Vec::len), Some(1), "{sent}");
+    let function = &sent["tools"][0]["function"];
+    assert_eq!(function["name"], "fix_line");
+    assert_eq!(
+        function["description"],
+        naivepost::tools::fix::FIX_LINE_SAYS
     );
+    assert_eq!(
+        function["parameters"]["required"],
+        serde_json::json!(["n", "text"])
+    );
+    assert_eq!(sent["tool_choice"], "required", "{sent}");
     // P.machine.fixTemperature: a heard line has one right answer, so the fixer is asked greedily.
     assert_eq!(
         sent["temperature"].as_f64(),
@@ -602,4 +614,90 @@ fn sec_09_llm_and_tools_6_cache_a_block_the_server_never_answered_is_not_filed()
         .map(|found| found.count())
         .unwrap_or(0);
     assert_eq!(slots, 0, "nothing is filed for a block nobody answered");
+}
+
+/// A reply of `fix_line` calls, one per `(n, text)`, and no text.
+fn calls_answer(lines: &[(usize, &str)]) -> String {
+    let calls: Vec<serde_json::Value> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, (n, text))| {
+            serde_json::json!({ "id": format!("call_{index}"), "type": "function", "function": {
+                "name": "fix_line",
+                "arguments": serde_json::json!({ "n": n, "text": text }).to_string() } })
+        })
+        .collect();
+    serde_json::json!({ "choices": [ { "message": { "content": "", "tool_calls": calls } } ] })
+        .to_string()
+}
+
+const CLEANED: [(usize, &str); 4] = [
+    (1, "So the algorithm receives the input"),
+    (2, "and writes it down again,"),
+    (3, "which is where it gets faster"),
+    (4, "than doing it twice."),
+];
+
+/// §3.3: the block is answered by one `fix_line` call a line; each text lands on the line its number names, the
+/// times and the speaker the block's own.
+#[test]
+fn sec_02_services_3_3_fix_a_reply_of_fix_line_calls_is_the_fixed_block() {
+    let fake = common::Fake::start(vec![calls_answer(&CLEANED)]);
+    let scene = Scene::new("calls", &fake.url());
+    scene
+        .fix(&conf_at(&fake.url()), &mut |_| {})
+        .expect("the stage fixes the block");
+    assert_eq!(fake.wait_for(1).len(), 1, "one ask, nothing refused");
+    let fixed = scene.fixed();
+    let rows: Vec<&str> = fixed.lines().collect();
+    assert_eq!(rows.len(), 4, "{fixed}");
+    for (row, ((start, end, speaker, _), (_, text))) in
+        rows.iter().zip(SOURCE_ROWS.iter().zip(CLEANED.iter()))
+    {
+        assert_eq!(fields(row), vec![*start, *end, *speaker, *text], "{fixed}");
+    }
+}
+
+/// A line with no call is not taken as unchanged: the answer is refused and the retry is told how many came.
+#[test]
+fn sec_02_services_3_3_fix_a_line_left_without_its_call_refuses_the_answer() {
+    let fake = common::Fake::start(vec![
+        calls_answer(&[CLEANED[0], CLEANED[1], CLEANED[3]]),
+        calls_answer(&CLEANED),
+    ]);
+    let scene = Scene::new("left-out", &fake.url());
+    scene
+        .fix(&conf_at(&fake.url()), &mut |_| {})
+        .expect("the stage fixes the block on its second ask");
+    let asks = fake.wait_for(2);
+    assert_eq!(asks.len(), 2, "the short answer was asked again");
+    let second = user_text(&asks[1]);
+    assert!(
+        second.contains(
+            "3 of the 4 lines were answered -- call fix_line once for every line, 1 to 4"
+        ),
+        "the retry hears what was missing: {second}"
+    );
+    assert!(scene.fixed().contains("which is where it gets faster"));
+}
+
+/// A profile's older wording asks for the rows back: copied with their numbers in front, they are still the rows.
+#[test]
+fn sec_02_services_3_3_fix_rows_answered_as_text_with_their_numbers_are_read() {
+    let rows: Vec<String> = SOURCE_ROWS
+        .iter()
+        .zip(CLEANED.iter())
+        .map(|((start, end, speaker, _), (n, text))| {
+            format!("{n}\t{start}\t{end}\t{speaker}\t{text}")
+        })
+        .collect();
+    let fake = common::Fake::start(vec![content_answer(&rows.join("\n"))]);
+    let scene = Scene::new("numbered-rows", &fake.url());
+    scene
+        .fix(&conf_at(&fake.url()), &mut |_| {})
+        .expect("the stage fixes the block");
+    assert_eq!(fake.wait_for(1).len(), 1, "nothing refused");
+    assert!(scene
+        .fixed()
+        .contains("0.00\t1.50\tS1\tSo the algorithm receives the input"));
 }

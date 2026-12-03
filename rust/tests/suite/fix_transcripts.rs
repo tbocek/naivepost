@@ -235,15 +235,15 @@ fn f1_8_s2_the_grounding_is_every_other_source_and_this_one_s_events() {
 #[test]
 fn f1_8_s3_the_ask_lists_its_rows_and_carries_the_grounding() {
     let ask = fix::ask_text("EVENT (lecture): a slide changes\n", &lines(2));
-    assert!(ask.contains("Transcript lines to clean (2 lines, return exactly 2):"));
+    assert!(ask.contains("Transcript lines to clean (2 lines, numbered 1 to 2):"));
     assert!(
         ask.contains("EVENT (lecture): a slide changes"),
         "the grounding is shown with the block"
     );
-    // The prototype's rows: start, end, speaker, text — no line numbers.
-    assert!(ask.contains("\n0.00\t9.00\tSPEAKER_00\tuh number 0 about the thing\n"));
-    assert!(ask.contains("\n10.00\t19.00\tSPEAKER_00\tuh number 1 about the thing\n"));
-    assert!(!ask.contains("\n1\t0.00"), "{ask}");
+    // The number `fix_line` names the line by, then the prototype's row: start, end, speaker, text. The times
+    // hold each text to its line: shown without them, a sentence's words slid into the line beside it.
+    assert!(ask.contains("\n1\t0.00\t9.00\tSPEAKER_00\tuh number 0 about the thing\n"));
+    assert!(ask.contains("\n2\t10.00\t19.00\tSPEAKER_00\tuh number 1 about the thing\n"));
 
     assert_eq!(fix::checkpoint(1, 3, BASE), ">>> fixing lecture: block 1/3");
     assert_eq!(fix::FIX_STEP, "fix");
@@ -423,10 +423,13 @@ fn f1_8_s3_a_block_is_cached_under_its_own_rows() {
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
         "lowercase hex: {key}"
     );
-    // It is the shared `llm_cache` digest, over the rows spelled as `ask_text` spells them.
+    // It is the shared `llm_cache` digest, over the rows as they were asked before they were numbered: a block
+    // fixed then is found now, and no project is fixed again for the numbering.
     let request = naivepost::llm_cache::Request {
         system: "",
-        user: &fix::ask_text("", &rows),
+        user: "Context around these lines:\n\nTranscript lines to clean (2 lines, return exactly 2):\n\
+               0.00\t9.00\tSPEAKER_00\tuh number 0 about the thing\n\
+               10.00\t19.00\tSPEAKER_00\tuh number 1 about the thing\n",
         state: "",
         speech: "",
         context: "",
@@ -482,10 +485,17 @@ fn sec_09_llm_and_tools_6_cache_s6_the_fixer_caches_an_answer_by_its_input_which
                 text: "not a row of this block".into(),
             }]);
         }
-        Ok(vec![fix::Reply::Fix {
-            n: 1,
-            text: "number 0 about the widget".into(),
-        }])
+        // Every line has its call: a live answer that leaves a line out is refused.
+        Ok(vec![
+            fix::Reply::Fix {
+                n: 1,
+                text: "number 0 about the widget".into(),
+            },
+            fix::Reply::Fix {
+                n: 2,
+                text: "uh number 1 about the thing".into(),
+            },
+        ])
     };
     run_with(
         &tree,

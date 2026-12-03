@@ -24,7 +24,8 @@ was written from: read it for observed behaviour; new work goes in `rust/`.
   `spec/inventory/` per-screen widget lists, `spec/12-decisions.md` decisions already
   taken: do not re-litigate them.
 - `rust/src`: one module per concern. A tuning value lives in the module whose rule
-  uses it, with its `P.*` id; `src/params.rs` only catalogues them.
+  uses it, with its `P.*` id; `tests/common/params*.rs` catalogue them, each row built from
+  the app constant, so the tests hold `spec/10-parameters.md` to the code.
 - `rust/tests`: ONE test binary, `tests/all.rs`. Each test file is a module in
   `tests/suite/` and needs its `mod <name>;` line in `tests/suite/mod.rs`; never a
   `[[test]]` in Cargo.toml.

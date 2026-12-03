@@ -65,7 +65,7 @@ fn f6_1_web_s1_descriptions_are_the_prompts_wording() {
         Tool::GetEvents,
         Tool::Finish,
         Tool::GetContext,
-        Tool::SetState,
+        Tool::SetPolicy,
     ] {
         assert_eq!(web_tools::description(&tool), None, "{tool:?}");
     }

@@ -160,6 +160,13 @@ pub fn paint(
             ..Default::default()
         };
         ui::seed_review_cut(&two);
+        // Captions are off unless the context asks (P.policy.captionsPass); this page shows them.
+        ui::window_policy::write_policy_field(
+            "captionsPass",
+            "on",
+            "the 06-flows snapshot",
+            crate::project::Origin::User,
+        );
         let captions = ui::run_captions_pass_with_reply(
             window,
             &[ui::CaptionBatch {
@@ -196,7 +203,7 @@ pub fn paint(
         assert_eq!(
             landed.len(),
             3,
-            "snapshot: 06-flows placed {landed:?}, expected a caption, a speed and a zoom"
+            "snapshot: 06-flows placed {landed:?}, expected a caption, a speed and a zoom ({captions} / {speeds} / {decorations})"
         );
         let shown = ui::find_status(window.upcast_ref())
             .map(|row| row.text().to_string())

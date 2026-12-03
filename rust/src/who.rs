@@ -32,10 +32,17 @@ You are given:
 
 Work out, for every speaker, which person of the user context it is and which camera shows that person. Use what the context says about how a person looks or where they sit against the pictures, and what it says about what they do (the host asks the questions and introduces the guest; the guest gives the long answers; someone is greeted by name) against the lines.
 
-Answer with strict JSON and nothing around it:
-{\"people\":[{\"speaker\":\"SPEAKER_00\",\"name\":\"...\",\"camera\":\"...\",\"because\":\"one short line: what in the talk and what in the picture told you\"}]}
+Answer by calling name_speakers.
 
-One entry per speaker, the speaker's label and the camera's name copied exactly as given. Every camera shows a different person, so no camera is named twice. A speaker no camera shows gets \"camera\":\"\". A name the context does not give is the person's part in the conversation (\"the guest\").";
+One entry per speaker, the speaker's label and the camera's name copied exactly as given. Every camera shows a different person, so no camera is named twice. A speaker no camera shows gets an empty camera. A name the context does not give is the person's part in the conversation (\"the guest\").";
+
+/// `name_speakers`' description and its arguments', as the model reads them (02-services §3.13).
+pub const NAME_SPEAKERS_SAYS: &str = "Say who every speaker is and which camera shows them.";
+pub const PEOPLE_SAY: &str = "One entry per speaker.";
+pub const SPEAKER_SAYS: &str = "The speaker's label, copied as given.";
+pub const NAME_SAYS: &str = "The person's name, or their part in the conversation.";
+pub const CAMERA_SAYS: &str = "The camera showing them, copied as given; empty when none does.";
+pub const BECAUSE_SAYS: &str = "One short line: what in the talk and what in the picture told you.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Speaker {
@@ -141,7 +148,7 @@ fn json_of(reply: &str) -> Option<&str> {
 
 /// S3: the refusal is the sentence the model is sent back.
 pub fn parse(reply: &str, speakers: &[Speaker], cameras: &[String]) -> Result<Who, String> {
-    let json = json_of(reply).ok_or("there is no JSON object in the answer")?;
+    let json = json_of(reply).ok_or("name_speakers was not called")?;
     let who: Who = serde_json::from_str(json)
         .map_err(|err| format!("the answer is not the JSON asked for ({err})"))?;
     if who.people.is_empty() {
@@ -397,15 +404,14 @@ fn frame_of(
     bytes.map_err(|_| format!("{name}: ffmpeg wrote no frame at {seconds} s"))
 }
 
-/// The live ask: the main model, thinking off, the pictures named by their camera.
-fn ask(
-    tree: &Tree,
-    conf: &crate::settings::Conf,
+/// The request: the pictures named by their camera, thinking off, so the call can be required when it is offered.
+pub fn ask_body(
+    model: &str,
     system: &str,
     user: &str,
     frames: &[Frame],
-) -> Result<String, String> {
-    let model = conf.model.trim().to_string();
+    tools: Option<&[crate::tools::Tool]>,
+) -> Result<serde_json::Value, String> {
     let mut parts = vec![Part::Text(user.to_string())];
     for frame in frames {
         parts.push(Part::Text(format!("CAMERA {}:", frame.camera)));
@@ -424,30 +430,67 @@ fn ask(
             parts,
         },
     ];
-    let endpoint = crate::services::llm_endpoint(conf);
-    let body = crate::llm_request::body(
+    let mut body = crate::llm_request::body(
         STEP,
-        &model,
+        model,
         &messages,
         crate::exchanges::Mode::Execute,
-        None,
+        tools,
         true,
-    )?
-    .to_string();
+    )?;
+    if tools.is_some() {
+        body["tool_choice"] = serde_json::json!("required");
+    }
+    Ok(body)
+}
+
+/// What [`parse`] reads: the `name_speakers` call's people, else the text of a server that was not offered it.
+pub fn answer_of(reply: &crate::llm_request::Reply) -> String {
+    let name = crate::tools::Tool::NameSpeakers.name();
+    reply
+        .tool_calls
+        .iter()
+        .filter(|call| call.name == name)
+        .find_map(|call| serde_json::from_str::<serde_json::Value>(&call.args).ok())
+        .map(|args| {
+            serde_json::json!({"people": crate::llm_request::list_argument(&args, "people")})
+                .to_string()
+        })
+        .unwrap_or_else(|| reply.answer().to_string())
+}
+
+/// The live ask: the main model, answered by `name_speakers`.
+fn ask(
+    tree: &Tree,
+    conf: &crate::settings::Conf,
+    system: &str,
+    user: &str,
+    frames: &[Frame],
+) -> Result<String, String> {
+    let model = conf.model.trim().to_string();
+    let endpoint = crate::services::llm_endpoint(conf);
     let mut row =
         crate::server_leg::base_row(crate::services::Server::Llm, &model, "POST", "", STEP, STEP);
     row.job = STEP.to_string();
-    let sent = crate::llm_retry_leg::dial(
+    // §09 §2 S5: a server that refuses the `tools` field is asked again without it, and answers in its text.
+    let sent = crate::llm_tool_refusal_leg::dial_honouring_refusal(
         STEP,
-        tree,
-        &row,
-        &endpoint,
-        &body,
-        &crate::cancel_leg::cancel_check_now(),
+        &endpoint.url,
+        Some(&crate::tools::who_tools()),
+        &|tools| Ok(ask_body(&model, system, user, frames, tools)?.to_string()),
+        &|body| {
+            crate::llm_retry_leg::chat(
+                STEP,
+                tree,
+                &row,
+                &endpoint,
+                body,
+                &crate::cancel_leg::cancel_check_now(),
+                &|_| {},
+            )
+        },
         &|_| {},
-        &crate::llm_retry_leg::nap,
     )
-    .answer
     .map_err(|why| format!("the call to {model} failed: {why}"))?;
     if !sent.ok() {
         return Err(format!(
@@ -457,5 +500,5 @@ fn ask(
         ));
     }
     let reply = crate::llm_request::reply_from(&sent.content_type, &sent.body)?;
-    Ok(reply.answer().to_string())
+    Ok(answer_of(&reply))
 }

@@ -261,7 +261,12 @@ pub fn answer_join(
     // Words AFTER gives up said inside BEFORE: whether only they go or all up to [CUT] is a reading, so it is asked.
     // AFTER's taken words said already inside what BEFORE keeps (11-cloud 33:51, the Mock sentence said twice).
     let earlier_saying = (!second_look && drop_after > 0 && leave == 0)
-        .then(|| said_inside_before(&shown_before[..shown_before.len() - drop_before], &shown_after[..drop_after]))
+        .then(|| {
+            said_inside_before(
+                &shown_before[..shown_before.len() - drop_before],
+                &shown_after[..drop_after],
+            )
+        })
         .flatten();
     if drop_before == 0 && drop_after == 0 {
         // Nothing removed: the two takes belong together as they stand, a whole answer.
@@ -411,7 +416,7 @@ pub fn lone_word_head(word: &str, restart: &str) -> String {
     )
 }
 
-/// A take of at most this many words between two joins is a fragment: a start given up, restarted in the next take.
+/// `P.eng.joinFragmentWords`: a take of at most this many words between two joins is a fragment: a start given up, restarted in the next take.
 pub const FRAGMENT_WORDS: usize = 12;
 
 /// Where AFTER stops for the join at `seams[index]`: where the next take starts, or, when the take after this join is

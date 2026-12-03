@@ -153,17 +153,17 @@
 <div class="strip-wrap">
   <div class="strip-head">
     <h2>Four workflows, in order</h2>
-    <p>Each is one tab with one <kbd>▶</kbd>. Run one at a time, or tick several and press once. Shown on one session, a 42-minute lecture in 35 takes, cut to 39. Scroll sideways; click for full size.</p>
+    <p>Each is one tab with one <kbd>▶</kbd>, which runs that tab's step. A Plan tab before them, for research and a script, is an early prototype. Shown on one session, a 42-minute lecture in 35 takes, cut to 39. Scroll sideways; click for full size.</p>
   </div>
   <div class="sprockets" aria-hidden="true"></div>
   <div class="strip">
     <figure class="frame">
       <a href="prepare.png"><img src="prepare-1600.jpg" width="1600" height="1373" alt="The Prepare page: a list of 35 recordings on the left; on the right, the user context describing the session in prose."></a>
-      <figcaption><b>1 · PREPARE</b><span>Drop in the recordings and write the context box once: who is speaking, in which languages, how names are spelled, what the thumbnail should show. Press ▶ and it transcribes, aligns and describes everything. You get a transcript on one clock and a log of what was on screen.</span></figcaption>
+      <figcaption><b>1 · PREPARE</b><span>Drop in the recordings and write the context box once: who is speaking, in which languages, how names are spelled, what the thumbnail should show. Press ▶ and it transcribes, aligns and describes everything, and where a take stopped and you said it again, the abandoned attempt is marked. You get a transcript on one clock and a log of what was on screen.</span></figcaption>
     </figure>
     <figure class="frame">
       <a href="cut.png"><img src="cut-1600.jpg" width="1600" height="1373" alt="The Cut page: a preview of a slide with the lecturer in the corner; below it a timeline with kept stretches in green, frame thumbnails and a waveform."></a>
-      <figcaption><b>2 · CUT</b><span>Press ▶ and the joins are repaired: where a take stopped and you said it again, the abandoned attempt comes out. Then it is yours on the timeline, what stays in green. Drag a border, drop a stretch, or delete a word in the text file and press again.</span></figcaption>
+      <figcaption><b>2 · CUT</b><span>Press ▶ and a cut is suggested, with what Prepare marked taken out. Then it is yours on the timeline, what stays in green. Drag a border, drop a stretch, or delete a word in the text file and press again.</span></figcaption>
     </figure>
     <figure class="frame">
       <a href="narrate.png"><img src="narrate-1600.jpg" width="1600" height="1373" alt="The Narrate page: the preview with a voice reference waveform below it; on the right a list of short narration lines, each with its time and an emotion tag."></a>
@@ -189,12 +189,12 @@
   <dl class="ledger">
     <dt>Prepare<small>transcribe · align · describe</small></dt>
     <dd><p>Every recording on one clock. Speech to text in 60-second chunks, then a forced aligner is handed each chunk's own words and puts every one within about 20&nbsp;ms of the sound. A transcript pass cleans the text with your context beside it, times and speakers passed through byte for byte. Frames go to a vision model four at a time, with the words heard over them and a running summary of what came before, and it writes one line per frame: what is <em>happening</em>, on that second.</p></dd>
-    <dt>Cut<small>lecture · gaming</small></dt>
-    <dd><p><b>Lecture</b>: you stopped the recording when you stumbled and said it again, so the mistakes are at the joins. The model is shown one join at a time, 140 words either side, and asked to write the two takes run on as one, leaving the stumble out. Its answer is matched back against the words it was shown, so it can only ever take words away. The cut itself is then placed with no model: the surviving words fence each edge, and the audio picks the quietest moment inside the fence. What survives is a text file with a mark at every join; delete a word there, press Cut, and it is out of the video. <b>Gaming</b>: the model reads the whole session timeline and answers with the moments worth keeping, to a length if you name one.</p></dd>
+    <dt>Cut<small>from the words · chosen by the model</small></dt>
+    <dd><p>Which of the two runs follows your context box, not a menu. <b>From the words</b>, for a talk to camera: you stopped the recording when you stumbled and said it again, so the mistakes are at the joins. Prepare shows the model one join at a time, 140 words either side, and it answers with the words that go, quoted from each side, so the two takes run on as one. The quotes are matched back against the words it was shown, so it can only ever take words away, and where something was said twice the later saying is the one kept. The cut itself is then placed with no model: the surviving words fence each edge, and the audio picks the quietest moment inside the fence. What survives is a text file with a mark at every join; delete a word there, press Cut, and it is out of the video. <b>Chosen by the model</b>, for a session whose good moments have to be picked: the model reads the whole session timeline and answers with the moments worth keeping, to a length if you name one.</p></dd>
     <dt>Narrate<small>optional</small></dt>
     <dd><p>The model reads what each kept clip contains and writes a line for it, with an emotion. Text to speech says it in a voice cloned from a few seconds of your own recording. A line that does not fit is spoken faster, or the clip grows, and the log says which. Turn narration off and everything that exists to carry one disappears.</p></dd>
     <dt>Produce<small>render · subtitles · upload text</small></dt>
-    <dd><p>Each clip encoded once, joined by stream copy, loudness-normalised over the whole. Subtitles come straight from the aligned words, no model, as <code>.srt</code> and <code>.vtt</code>; other languages are one call per language, read back by line number so a dropped line cannot shift the rest. Title, description and the thumbnail come from one call that reads your context: where you ask for a frame the video already contains, it names the second and the frame is taken as it is, with the title printed on it locally. Only when you write an edit instruction is an image model asked to draw.</p></dd>
+    <dd><p>Each clip encoded once, joined by stream copy, loudness-normalised over the whole. Subtitles come straight from the aligned words, no model, as <code>.srt</code> and <code>.vtt</code>; other languages are translated 150 lines to a call, read back by line number so a dropped line cannot shift the rest. Title, description and the thumbnail come from one call that reads your context: where you ask for a frame the video already contains, it names the second and the frame is taken as it is, with the title printed on it locally. Only when you write an edit instruction is an image model asked to draw.</p></dd>
   </dl>
 </section>
 
@@ -206,18 +206,21 @@
     <tr><td>speech to text</td><td>qwen3-asr · audio.cpp</td><td>–</td><td>text only, per 60 s chunk; it has no word times worth keeping</td></tr>
     <tr><td>word times</td><td>qwen3-aligner · audio.cpp</td><td>–</td><td>a start and end per word, per chunk, the chunk's own words in hand; halved when the machine has no room</td></tr>
     <tr><td>diarization, who spoke when</td><td>sortformer · audio.cpp</td><td>–</td><td>speaker turns, in a window that shrinks until the server can hold it: 90 s, then 45, then 25</td></tr>
-    <tr><td>what is on screen</td><td>LLM · llama.cpp, vision</td><td>off</td><td>one EVENT line per frame and a running STATE, four frames a request</td></tr>
+    <tr><td>what is on screen</td><td>LLM · llama.cpp, vision</td><td>off</td><td>an event for each frame and a running state, four frames a request</td></tr>
+    <tr><td>which frames to describe</td><td>LLM · llama.cpp, vision</td><td>off</td><td>whether the text on screen changed between two frames</td></tr>
     <tr><td>clean transcript</td><td>LLM · llama.cpp</td><td>off</td><td>the same lines, respelled; times and speakers unchanged, enforced</td></tr>
-    <tr><td>lecture joins</td><td>LLM · llama.cpp</td><td><span class="on">on</span></td><td>the two takes run on as one; only deletions are accepted</td></tr>
-    <tr><td>gaming cut</td><td>LLM · llama.cpp</td><td><span class="on">on</span></td><td>the segments to keep, in session seconds copied off the timeline it was shown</td></tr>
-    <tr><td>captions, speed, effects</td><td>LLM · llama.cpp</td><td>off</td><td>one call per clip each, after the cut</td></tr>
+    <tr><td>joins, for a cut from the words</td><td>LLM · llama.cpp</td><td><span class="on">on</span></td><td>the words that go, quoted from each side, so the two takes run on as one; only deletions are accepted</td></tr>
+    <tr><td>retakes, for a cut chosen by the model</td><td>LLM · llama.cpp</td><td>off</td><td>the line numbers of stretches said and abandoned, three runs pooled</td></tr>
+    <tr><td>cut chosen by the model</td><td>LLM · llama.cpp</td><td><span class="on">on</span></td><td>the segments to keep, in session seconds copied off the timeline it was shown</td></tr>
+    <tr><td>captions, speed, effects</td><td>LLM · llama.cpp</td><td>off</td><td>a few clips a call, each in its own seconds, after the cut; captions only when your context asks for them</td></tr>
     <tr><td>narration</td><td>LLM · llama.cpp, then index-tts2 · audio.cpp</td><td><span class="on">on</span></td><td>a line per clip with an emotion; spoken in your cloned voice</td></tr>
     <tr><td>title, description, thumbnail</td><td>LLM · llama.cpp</td><td><span class="on">on</span></td><td>labelled lines; the thumbnail either as a frame's second, taken as it is, or as an instruction for the image model</td></tr>
     <tr><td>thumbnail, drawn</td><td>qwen-image-edit · sd.cpp</td><td>–</td><td>an image from real frames of the video and the instruction; only runs when there is one, and never when a frame was named</td></tr>
-    <tr><td>subtitles in other languages</td><td>LLM · llama.cpp</td><td>off</td><td>the numbered lines, translated, one call per language</td></tr>
+    <tr><td>subtitles in other languages</td><td>LLM · llama.cpp</td><td>off</td><td>the numbered lines, translated, 150 to a call, for each language</td></tr>
   </table>
   <p style="margin-top:14px">Model, then the server it runs on. The LLM is whichever model your server lists; llama.cpp is the usual one, and any OpenAI-compatible server will do.</p>
-  <p>Thinking is on where it was measured to help and off where it was not. On the lecture joins it took the model from 15 of 29 joins matching a hand-made cut to 20 or 21, at about two minutes a join instead of seconds. The gaming cut and the narration also carry web search, for a name or a fact the footage does not show, and fall back to a plain call if a thinking one fails.</p>
+  <p>Thinking is on where it was measured to help and off where it was not. The joins think at temperature 0.6 rather than 1.0, since a join has one right answer, at about 25 seconds a join on our machine; asked in the current wording, 86 to 93 of 140 answers fell within a word of a hand-made cut, against 79 in the wording before it. The model cut, the narration and the upload text also carry web search, for a name or a fact the footage does not show.</p>
+  <p>Each of these jobs answers through a tool call with named arguments, not free text to be parsed: the frames' events and state in one call, a cleaned line per call, the words to remove at a join, every translated line in one call. Replayed on recorded requests, the description came back complete 42 times of 42 that way (31 before), the transcript blocks 48 of 48 (47), and the translation batches 11 of 12 (5). An answer written as plain text is still read.</p>
   <p>Some of the work asks no model at all. Placing a cut on a word edge, choosing the splice point inside the gap, building subtitles from the aligned words, taking a frame as the thumbnail and printing the title on it, and re-cutting from a text file you edited by hand are all arithmetic on files already on disk.</p>
 </section>
 
@@ -241,6 +244,7 @@
     <tr><td>audio.cpp</td><td><code>127.0.0.1:8765</code></td><td>speech to text, alignment, diarization, voice separation, text to speech</td></tr>
     <tr><td>sd.cpp</td><td><code>127.0.0.1:1234</code></td><td>the thumbnail, when one is drawn</td></tr>
     <tr><td>ffmpeg / ffprobe</td><td>on <code>PATH</code></td><td>every frame, cut and encode</td></tr>
+    <tr><td>a video server, optional</td><td>none</td><td>smoothing the picture of a choppy recording</td></tr>
   </table>
   <p style="margin-top:14px">All local by default. Nothing calls out unless you point it somewhere.</p>
 </section>
@@ -262,14 +266,14 @@
 <section>
   <h2 data-n="08">Build and run</h2>
   <div class="build">
-    <pre>cd go &amp;&amp; go build &amp;&amp; ./naivepost</pre>
-    <p>Go 1.26, GTK4 via gotk4. <code>go test ./...</code> takes about 24 seconds with no network, no GPU and no servers.</p>
+    <pre>cd rust &amp;&amp; just build &amp;&amp; ./target/release/naivepost</pre>
+    <p>Rust, GTK4 and libadwaita, on Linux. <code>just test</code> runs about 3,700 tests in a few minutes, each test file in a process of its own on a virtual display, with no network, no GPU and no servers.</p>
   </div>
 </section>
 
 <footer>
   <span><a href="https://github.com/tbocek/naivepost">github.com/tbocek/naivepost</a></span>
-  <span>Go · GTK4 · four local servers</span>
+  <span>Rust · GTK4 · libadwaita · local servers</span>
   <span>The mark is a strip of film, cut, with the two pieces pulled apart.</span>
 </footer>
 

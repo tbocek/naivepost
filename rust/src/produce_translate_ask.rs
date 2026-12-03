@@ -1,5 +1,5 @@
 //! F5.4 S3's live half: the translation ask through [`crate::server_leg`], thinking off (`Mode::Execute`),
-//! offering only `translate_line` and `finish`; `Err` names the model when the wire fails.
+//! offering only `translate_lines`; `Err` names the model when the wire fails.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +17,12 @@ use crate::tools::Tool;
 
 /// Keys `cache/llm/translate/<key>` on the exact request (§00-principles).
 pub const STEP: &str = "translate";
+
+/// `translate_lines` and its arguments, as the model reads them (§3.10).
+pub const TRANSLATE_LINES_SAYS: &str = "Write every line's translation.";
+pub const LINES_SAY: &str = "One entry for every line, in order.";
+pub const NUMBER_SAYS: &str = "The line's number, as given.";
+pub const TEXT_SAYS: &str = "That line translated, and only that line.";
 
 /// No User Context: §3.10's request is numbered lines and nothing else.
 pub fn system(paths: Option<&Paths>) -> String {
@@ -58,7 +64,7 @@ fn body_offering(
         },
     ];
     // §4: every chat call is streamed; the answer is read by content type, so a plain-JSON fake still works.
-    let body = llm_request::body(
+    let mut body = llm_request::body(
         STEP,
         model,
         &messages,
@@ -66,6 +72,10 @@ fn body_offering(
         tools,
         true,
     )?;
+    // Asked for outright (the translation does not think): left to the model, 10 of 12 batches came as text.
+    if tools.is_some() {
+        body["tool_choice"] = serde_json::json!("required");
+    }
     Ok(body.to_string())
 }
 
@@ -103,7 +113,7 @@ fn base_row(model: &str) -> Request {
     }
 }
 
-/// `translate_line` tool calls (§3.10), or `n<TAB>text` lines from a server that ignores the tools.
+/// The `translate_lines` call (§3.10), or `n<TAB>text` lines from a server that ignores the tools.
 /// A number outside this batch, or an empty text, is refused and stays missing (§3.10), triggering the re-ask.
 pub fn parse_answer(content_type: &str, reply: &str, numbers: &[usize]) -> BTreeMap<usize, String> {
     let model_reply = match llm_request::reply_from(content_type, reply) {
@@ -112,15 +122,17 @@ pub fn parse_answer(content_type: &str, reply: &str, numbers: &[usize]) -> BTree
         Err(_) => return parse_numbered(reply, numbers),
     };
     let mut got: BTreeMap<usize, String> = BTreeMap::new();
-    for call in model_reply
-        .tool_calls
-        .iter()
-        .filter(|call| call.name == Tool::TranslateLine.name())
-    {
-        let args: serde_json::Value = match serde_json::from_str(&call.args) {
-            Ok(args) => args,
-            Err(_) => continue,
-        };
+    let whole = Tool::TranslateLines.name();
+    // The one call's entries; a `translate_line` call a line, as a reply cached before 2026-12-02 holds, reads alike.
+    let entries = model_reply.tool_calls.iter().flat_map(|call| {
+        let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
+        if call.name == whole {
+            llm_request::list_argument(&args, "lines")
+        } else {
+            vec![args]
+        }
+    });
+    for args in entries {
         let number = args
             .get("n")
             .and_then(|n| n.as_u64())

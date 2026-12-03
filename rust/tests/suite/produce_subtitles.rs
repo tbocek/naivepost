@@ -459,16 +459,12 @@ fn f5_4_s3_the_message_and_its_tools() {
     assert_eq!(wrapped.lines().count(), 1, "{wrapped}");
     assert!(wrapped.contains("the first row / the second"), "{wrapped}");
 
-    // §3.10: one tool call per line rather than an answer to be parsed.
+    // §3.10: one tool call holding every line rather than an answer to be parsed.
     let offered: Vec<&str> = naivepost::produce_translate_ask::translate_tools()
         .iter()
         .map(|tool| tool.name())
         .collect();
-    assert_eq!(
-        offered,
-        ["finish", "translate_line"],
-        "in the catalogue's order"
-    );
+    assert_eq!(offered, ["translate_lines"], "the batch's one call");
 }
 
 #[test]

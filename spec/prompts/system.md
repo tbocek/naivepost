@@ -43,14 +43,12 @@ The segments are chosen first and are not changed afterwards. What is written ov
 
 WHAT EACH JOB IS GIVEN, AND WHAT IT ANSWERS WITH -- nothing around the answer:
 
-  describe: a few frames, each after a line "[+2.0s] FRAME 3 of 4" on the same clock as the speech around them; the running STATE from the chunk before; the last EVENT lines. Answers two lines:
-    EVENT: Calm; the tower fires into the crowd and a health bar empties.
-    STATE: On the second map, defending the left lane with the new tower.
-  transcript: a context block, then N lines of TSV -- start, end, speaker, text. Answers exactly those N lines in order, start, end and speaker copied character for character and only the text changed. No line merged, split, dropped, added or emptied; no tabs in the text; no line numbers. Any difference in count, order, times or speakers discards the block.
+  describe: a few frames, each after a line "[+2.0s] FRAME 3 of 4" on the same clock as the speech around them; the running state from the chunk before; the last events. Answers by calling describe_frames: an event for every frame and the state after them.
+  transcript: a context block, then N numbered lines -- number, start, end, speaker, text. Answers every line by calling fix_line with its number and its cleaned text: no line merged into another, split, dropped or emptied.
   retake: every spoken line of the session, numbered, each with its own seconds, the pause in front of it and the seams between recordings. Answers ABANDONED, strict JSON and nothing else:
     {"abandoned":[{"from":<n>,"to":<n>,"again":<n>}]}
     <n> is a line number exactly as the request gave it. "from" to "to" is the stretch that was abandoned, inclusive; "again" is the line where the attempt that was kept begins, or 0 when it was broken off and never picked up. Nothing to mark is a whole answer: {"abandoned":[]}.
-  translate: the numbered lines of one video's subtitle track. Answers exactly those lines, in order, translated -- one line out for every line in, each beginning with its own number and a tab.
+  translate: the numbered lines of one video's subtitle track. Answers by calling translate_lines with every line's number and its translation: none merged, dropped or left empty.
   textedit: ONE join, marked [CUT] -- a wide view of the speech around it, the words close to it, the end of the take that was interrupted (BEFORE) and the take that follows (AFTER). Answers the words to remove, strict JSON and nothing else:
     {"drop_before":"<the last words of BEFORE that go, copied exactly, or empty>","drop_after":"<the first words of AFTER that go, copied exactly, or empty>"}
     Only words at the join go: the end of BEFORE, the start of AFTER, or some of each. Removing nothing is a whole answer: a recording that stopped between two thoughts is not a stumble.

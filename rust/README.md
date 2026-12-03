@@ -41,14 +41,15 @@ headless instead:
 
     cd rust && just snapshot 05-cut        # -> rust/shots/05-cut.png
 
-The accepted screen names are the match arms in `src/snapshot.rs` and its `snapshot_*` modules — 40 of
-them: `03-log-link`, `03-new-confirm`, `03-policy-form`, `03-runbar`, `03-runbar-busy`,
+The accepted screen names are the match arms in `src/snapshot.rs` and its `snapshot_*` modules — 45 of
+them: `03-log-link`, `03-new-confirm`, `03-profiles`, `03-runbar`, `03-runbar-busy`,
 `03-settings`, `03-sources`, `03-window`, `04-prepare`, `04-prepared`, `04-prompt-picker`,
-`05-add`, `05-copy`, `05-cut`, `05-fold`, `05-insert`, `05-insert-form`, `05-lanes`,
-`05-remove`, `05-rows`, `05-split`, `05-suggest`, `05-trim`, `05-words`, `06-decorations`,
-`06-effect-menu`, `06-flows`, `06-label`, `06-lane`, `06-preview`, `06-speed`, `06-speeds`,
-`06-svg`, `06-text`, `06-volume`, `06-zoom`, `07-narrate`, `07-take`, `08-produce`, `08-words`.
-Twenty-six of them stand for a picture in `spec/img/`; the rest are program-side screens named after
+`05-add`, `05-as-is`, `05-copy`, `05-cut`, `05-fold`, `05-insert`, `05-insert-form`, `05-insert-still`,
+`05-remove`, `05-rows`, `05-split`, `05-suggest`, `05-trim`, `05-words`, `06-audioshift`,
+`06-audioshift-hover`, `06-audioshift-lane`, `06-decorations`, `06-effect-menu`, `06-flows`, `06-image`,
+`06-label`, `06-lane`, `06-preview`, `06-speed`, `06-speeds`, `06-svg`, `06-text`, `06-volume`, `06-zoom`,
+`07-narrate`, `07-take`, `08-produce`, `08-words`.
+Twenty-nine of them stand for a picture in `spec/img/`; the rest are program-side screens named after
 the flow they record. There is no `--do <widget>` flag; the worked states of a screen get their own
 name (`05-split`, `05-trim`, `06-svg`, `06-volume`, `06-label`, `08-words`). Where §1 or §4 pictures a
 SUBJECT rather than a page (a popover, the picker list, the lane, the framed preview, §4's sources
@@ -90,8 +91,8 @@ from; `rust/session.naivepost` is a fuller one with `prepare/` as well.
 
 Several tests build real GTK widgets, so they run under xvfb. All test files build into one
 binary, `tests/all.rs`, and `just test` runs each file in a process of its own; `just test f1_13`
-runs only the files whose name contains `f1_13`. Current state: **518** `test result: ok` lines
-(the unit tests, then one per test file), **3266 passed**, **0 failed**. Lint: `cargo clippy --all-targets
+runs only the files whose name contains `f1_13`. Current state (2026-12-03): **768** `test result: ok` lines
+(the unit tests, then one per test file), **3685 passed**, **0 failed**. Lint: `cargo clippy --all-targets
 --quiet` from `rust/` — clean but for three pre-existing `non_snake_case` test names in
 `tests/suite/joins_flow.rs`.
 
@@ -100,7 +101,7 @@ runs only the files whose name contains `f1_13`. Current state: **518** `test re
 `spec/00-principles.md` … `spec/12-decisions.md`, one file per screen or flow, each chapter
 starting from the screen, then its flows as numbered steps, then the data and rules behind them.
 `spec/prompts/` the prompt wording, `spec/inventory/` per-screen widget lists, `spec/img/` the
-reference pictures, `spec/11-flow-index.md` all 68 flows, `spec/12-decisions.md` decisions
+reference pictures, `spec/11-flow-index.md` all 74 flows, `spec/12-decisions.md` decisions
 already taken. **302 items** are covered by named tests under `rust/tests` (names like
 `f1_13_s5_…` = flow, step, case); one item is not done, listed below.
 
@@ -123,22 +124,19 @@ Gaps found by this pass and left open:
   copies `spec/prompts/` next to an installed binary, so an install must ship them there or the
   bench starts from the per-machine files under `~/.config/naivepost/prompts`. Needs a decision:
   vendor the prompts into the package, or declare them user-supplied.
-- **Eight §10 parameter rows have no reader.** `params.rs` catalogues 70 ids, each naming the const
-  that holds its value; eight of those consts appear nowhere outside the catalogue and in no test:
-  `cut.panedTopPx`, `cut.panedPreviewPx`, `effects.renderZoomDepthCap`, `effects.renderZoomFps`,
-  `effects.renderTierShortSide` (the render-tier trio belongs to the §06 flows item above) plus
-  `effects.textAscent`, `effects.textLineHeight`, `effects.textMinPoints`. They are catalogued but
-  never read through it, not wrong.
-- **Snapshot fidelity.** All 40 accepted names render, and every one of the 26 `spec/img/*.png`
-  pictures has a twin in `rust/shots/`. Remaining differences are content, not layout: the spec
+- **Snapshot fidelity.** All 45 accepted names render (checked 2026-11-30; `06-flows` had placed no
+  caption since captions became off by default, P.policy.captionsPass, and now asks for them as a
+  context would), and every one of the 29 `spec/img/*.png` pictures has a twin in `rust/shots/`.
+  Remaining differences are content, not layout: the spec
   pictures show a lecture day (8 sources, thumbnails along the tape) while `fixtures/demo.naivepost`
   carries one source and a two-clip cut; `05-add`, `05-trim` and `05-remove` are drawn as
   before/after pairs in the spec while one snapshot writes one PNG (the after state plus the status
   sentence it logged); `04-prompt-picker`'s page twin stays dark on purpose, because the light-theme
-  CSS pin is scoped to the picker subject alone. Fourteen names have no spec picture at all
-  (`03-log-link`, `03-policy-form`, `03-runbar`, `03-runbar-busy`, `04-prepared`, `05-copy`,
-  `05-insert`, `05-insert-form`, `05-suggest`, `05-words`, `06-flows`, `06-speeds`,
-  `06-decorations`, `06-svg`), and `03-runbar.svg` is a proposed-state drawing, not a screen.
+  CSS pin is scoped to the picker subject alone. Sixteen names have no spec picture at all
+  (`03-log-link`, `03-profiles`, `03-runbar`, `03-runbar-busy`, `04-prepared`, `05-as-is`, `05-copy`,
+  `05-insert`, `05-insert-form`, `05-insert-still`, `05-suggest`, `05-words`, `06-decorations`,
+  `06-flows`, `06-speeds`, `06-svg`), and `03-runbar.svg` and `04-edges.svg` are proposed-state
+  drawings, not screens.
 
 Checked this pass and found sound, so recorded rather than fixed: every format the spec names has
 both a reader and a writer (`naivepost.json`, `requests.tsv`, `cut/cut.json` — read at `cut.rs::load`,
