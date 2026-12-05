@@ -349,14 +349,14 @@ fn f1_10_s3_thinking_is_on_for_this_job() {
 
 #[test]
 fn f1_10_s3_a_join_is_asked_at_the_lower_temperature() {
-    // P.machine.joinTemperature: a join has one right answer; at 1.0 it came back differently run to run.
+    // P.machine.joinTemperature: a join has one right answer; at 1.0 and at 0.6 it came back differently run to run.
     let body: serde_json::Value = serde_json::from_str(&naivepost::join_ask::body_for_test(&[
         "a".into(),
         "b".into(),
     ]))
     .expect("a JSON body");
-    assert_eq!(body["temperature"], serde_json::json!(0.6));
-    assert_eq!(joins::JOIN_TEMPERATURE, 0.6);
+    assert_eq!(body["temperature"], serde_json::json!(0.0));
+    assert_eq!(joins::JOIN_TEMPERATURE, 0.0);
     assert_eq!(
         body["enable_thinking"],
         serde_json::json!(true),
@@ -367,7 +367,7 @@ fn f1_10_s3_a_join_is_asked_at_the_lower_temperature() {
         "{:?}",
         naivepost::join_ask::seam_parts("system", "user", "model", 0)
     );
-    assert!(parts.contains("temperature 0.6"), "{parts}");
+    assert!(parts.contains(r#"temperature 0")"#), "{parts}");
 }
 
 /// The ETH join-23 shape: BEFORE ends mid-sentence, AFTER restarts it.

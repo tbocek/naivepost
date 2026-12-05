@@ -177,8 +177,9 @@ pub fn wide_view(
     shown.join(" ")
 }
 
-/// `P.machine.joinTemperature`: under the 1.0 of other thinking jobs, since a join has one right answer.
-pub const JOIN_TEMPERATURE: f64 = 0.6;
+/// `P.machine.joinTemperature`: 0, as the transcript fixer, under the 1.0 of other thinking jobs: a join has one right
+/// answer, and at 0.6 the same join still came back differently from run to run.
+pub const JOIN_TEMPERATURE: f64 = 0.0;
 
 pub fn thinking_on() -> bool {
     prompts::thinking(KEY)
