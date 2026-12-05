@@ -204,6 +204,35 @@ fn f1_10_the_words_said_again_where_after_opens_go_from_inside_before_through_th
     ));
 }
 
+/// 11-cloud 95:53: AFTER says the sentence again with a word more ("was genau passiert ist"); the quote of its first
+/// saying still goes with all after it up to [CUT].
+#[test]
+fn f1_10_words_said_again_with_one_word_more_go_from_inside_before_through_the_cut() {
+    let before = split(
+        "Das sind die Stellen, an denen man später wissen will, was passiert ist. Und was dazwischen in einer Funktion \
+         geschieht, das gehört meistens ins Log-Level Debug. Und das wird eben, wie gesagt, hier beschrieben.",
+    );
+    let after = split(
+        "Das sind die Stellen, an denen man später wissen will, was genau passiert ist und was der Zustand bei diesem \
+         Übergang entsprechend war.",
+    );
+    let quote = r#"{"drop_before":"Das sind die Stellen, an denen man später wissen will, was passiert ist.","drop_after":""}"#;
+    assert_eq!(
+        answer(&before, &after, quote),
+        Outcome::Applied {
+            before: before.len(),
+            after: 0,
+            leave: 0
+        }
+    );
+    // Two words more is another sentence, not the same one said again.
+    let reworded = split("Das sind die Stellen, an denen man später sicher wissen will, was genau passiert ist.");
+    assert!(matches!(
+        answer(&before, &reworded, quote),
+        Outcome::Refused(why) if why.contains("is not how BEFORE ends")
+    ));
+}
+
 #[test]
 fn f1_10_a_second_look_is_marked_in_the_reply_it_is_filed_as() {
     let reply = r#"{"drop_before":"","drop_after":""}"#;

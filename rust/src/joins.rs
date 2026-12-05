@@ -641,17 +641,21 @@ pub fn later_take_keeps_repeat(
 
 pub const SAID_TWICE_MIN_WORDS: usize = 3;
 
-/// The same first word and at most one other different: two sayings are transcribed apart ("des"/"der").
-fn says_again(words: &[String], opening: &[String]) -> bool {
-    words.len() >= SAID_TWICE_MIN_WORDS
-        && words.len() == opening.len()
-        && crate::prepare_decisions::same_word(&words[0], &opening[0])
-        && words
-            .iter()
-            .zip(opening)
-            .filter(|(a, b)| !crate::prepare_decisions::same_word(a, b))
-            .count()
-            <= 1
+/// The same first word and at most one other word changed, added or left out: two sayings transcribed apart
+/// ("des"/"der"), or said again with a word more ("was passiert ist" / "was genau passiert ist", 11-cloud 95:53).
+fn says_again(words: &[String], other: &[String]) -> bool {
+    use crate::prepare_decisions::same_word;
+    if words.len() < SAID_TWICE_MIN_WORDS || other.is_empty() || !same_word(&words[0], &other[0]) {
+        return false;
+    }
+    let (long, short) = if words.len() >= other.len() { (words, other) } else { (other, words) };
+    match long.len() - short.len() {
+        0 => long.iter().zip(short).filter(|(a, b)| !same_word(a, b)).count() <= 1,
+        1 => (1..long.len()).any(|skip| {
+            long[..skip].iter().chain(&long[skip + 1..]).zip(short).all(|(a, b)| same_word(a, b))
+        }),
+        _ => false,
+    }
 }
 
 /// A `drop_before` quote from inside BEFORE, taken only when AFTER opens with those words again: `(stretch, leave)`.
@@ -662,8 +666,11 @@ pub fn said_again_inside(
     after: &[String],
 ) -> Option<(usize, usize)> {
     let wanted = bare_words(&[quote.to_string()]);
-    let opening: Vec<String> = bare_words(after).into_iter().take(wanted.len()).collect();
-    if !says_again(&wanted, &opening) {
+    let opening = bare_words(after);
+    let opens_again = (wanted.len().saturating_sub(1)..=wanted.len() + 1)
+        .filter(|n| *n <= opening.len())
+        .any(|n| says_again(&wanted, &opening[..n]));
+    if !opens_again {
         return None;
     }
     (1..shown.len()).find_map(|leave| {
