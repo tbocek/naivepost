@@ -29,6 +29,7 @@ How the servers are driven and how the passes are sized: request sizes, windows,
 | P.machine.retakeFragmentSeconds | 6.0 | longest line still a broken-off fragment (measured: tails under 2 s, longest 5) | retakeFrag |
 | P.machine.againReachSeconds | 25 | how much of the later take is read for the repeat | againReach |
 | P.machine.seamReachWords | 140 | words shown each side of a join (measured: failures at 63 and 71 abandoned words with 70) | seamReach |
+| P.machine.seamReachBackWords | 40 | an earlier take starting within this many of BEFORE's last words is shown in BEFORE, marked, with the reach note (13-news 04:15: 14 of 14 asks, 0 of 20 without) | seamReachBack |
 | P.machine.seamMaxWords | 40 | most words a join may remove (words said: an entry the fixed transcript left empty is not counted, here or in seamCeil; 09-dao: a 34-word first take with 12 empty entries counted 46 and was refused) | seamMaxWords |
 | P.machine.seamCeil | 0.6 | most of the shown words a join may remove | seamCeil |
 | P.machine.seamSaidAgain | 0.55 | how much of a removal from BEFORE past seamMaxWords the take after the join must say again, in order (its content words, three letters or more, as a common subsequence of AFTER's opening): a first take abandoned whole goes however long it is; measured 2026-11-22 over every join of the lecture projects, the eight answers the 40-word maximum refused were restarts said again at 0.58–0.75 (one 0.31) and the 164 joins kept whole scored at most 0.48 | seamSaidAgain |

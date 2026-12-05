@@ -310,6 +310,37 @@ fn f1_10_s3_the_wide_view_marks_this_join_and_the_others() {
     );
 }
 
+/// 13-news 04:15: the restart was two takes back, and BEFORE ended at the take between; where an earlier take
+/// starts within reach, BEFORE shows it marked and the request asks for a restart from there, elsewhere neither.
+#[test]
+fn f1_10_s3_before_reaching_an_earlier_take_shows_it_and_asks_for_a_restart_from_there() {
+    let words = three_takes();
+    let seams = joins::seams(&words);
+    let kept = vec![true; words.len()];
+    let shown = |seam: usize| {
+        let wide = joins::wide_view(&words, &kept, seam, &seams, 60);
+        let before = naivepost::join_ask::window_before(&words, &kept, seam);
+        let after = naivepost::join_ask::window_after(&words, &kept, seam, words.len());
+        joins::request("", 1, 2, &wide, &before, &after, None)
+    };
+    let second = shown(seams[1]);
+    assert!(
+        second.contains("BEFORE (the end of the take that was interrupted):\n...one two three four [another take starts] and five six\n"),
+        "BEFORE shows where take-b started: {second}"
+    );
+    let note = second.find(joins::REACH_NOTE).expect("the reach note is asked");
+    assert!(
+        note > second.find("AFTER (").unwrap() && note < second.find("Answer {").unwrap(),
+        "the note stands after AFTER, before the answer line: {second}"
+    );
+    let first = shown(seams[0]);
+    assert!(
+        first.contains("BEFORE (the end of the take that was interrupted):\n...one two three four\n")
+            && !first.contains(joins::REACH_NOTE),
+        "no earlier take within reach: BEFORE as before, no note: {first}"
+    );
+}
+
 #[test]
 fn f1_10_s3_thinking_is_on_for_this_job() {
     // P.machine.textEditThinking: measured 15/29 joins right without thinking, 20/29 with.
