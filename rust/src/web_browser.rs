@@ -255,6 +255,29 @@ pub fn read_page_for(setting: &str, budget: Duration) -> impl Fn(&str) -> Result
     }
 }
 
+/// The page's own story: the largest of its article or main blocks where one holds real text, else the whole
+/// body. Plan reads sources through this: a page's menus, tag lists and price tickers come first in the page and
+/// would fill the read before the story starts.
+pub const ARTICLE_SCRIPT: &str = r#"(() => {
+  const text = e => (e.innerText || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
+  const blocks = Array.from(document.querySelectorAll('article, main, [role="main"]')).map(text).sort((a, b) => b.length - a.length);
+  const story = blocks.length && blocks[0].length >= 1500 ? blocks[0] : text(document.body || document.documentElement);
+  return (document.title || "").trim() + "\n\n" + story;
+})()"#;
+
+pub fn article_for(setting: &str, budget: Duration) -> impl Fn(&str) -> Result<String, String> {
+    let browser = firefox_path(setting);
+    move |url: &str| {
+        let browser = browser.clone()?;
+        on_page(&browser, url, budget, |page, loaded, deadline| {
+            if !loaded {
+                return Err("timed out".to_string());
+            }
+            page.eval(ARTICLE_SCRIPT, deadline)
+        })
+    }
+}
+
 pub fn availability(firefox: &str) -> (bool, String) {
     if firefox.trim().is_empty() || firefox.trim().eq_ignore_ascii_case("off") {
         return (false, String::new());
@@ -290,6 +313,24 @@ pub fn run_tool(
         let started = crate::server_leg::epoch_ms();
         let fetch = read_page_for(firefox, read_budget());
         let (answer, line) = crate::web_tools::read_call(step, &asked.args, &fetch);
+        record_call(
+            step,
+            crate::web_request_log::KIND_READ,
+            &asked.args,
+            &answer,
+            started,
+        );
+        return Some((answer, line));
+    }
+    if name == Tool::ReadSource.name() {
+        let started = crate::server_leg::epoch_ms();
+        let fetch = article_for(firefox, read_budget());
+        let (answer, line) = crate::web_tools::read_call_within(
+            step,
+            &asked.args,
+            &fetch,
+            tools::READ_SOURCE_MAX_BYTES,
+        );
         record_call(
             step,
             crate::web_request_log::KIND_READ,

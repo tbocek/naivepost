@@ -43,6 +43,7 @@ Requests ride the run's cancel context, so ⏹ aborts them, with one exception: 
 | thumbnail | sd.cpp | – | an image edited from real frames; only when an instruction exists and no frame was named |
 | text gate | decision model (LLM with vision) | off | `judge_text`: did the text change between two frames ([§3.12](#312-text-gate-per-pair-of-frames-f16-s6)) |
 | who is who (two cameras or more) | LLM (with vision) | off | `name_speakers`: each speaker's name and camera ([§3.13](#313-who-is-who-once-per-session-f116)) |
+| plan: research, outline, script, B-roll, a change (per topic, on the person's press) | LLM (+ firefox) | on | `note_source`, `set_outline`, `set_script`, `write_card` ([§3.14](#314-plan-per-step-of-a-topic)) |
 | subtitles in other languages | LLM | off | numbered lines translated, in batches of P.machine.translateBatch per language |
 
 ## 3. Tool catalogue (rewrite directive B)
@@ -187,6 +188,20 @@ Asked of the decision model (Settings → Decision; empty, the main model) with 
 | `name_speakers` | `people`: one entry per speaker, each `speaker` (its label, copied), `name` (the person, or their part in the conversation), `camera` (copied; empty when none shows them), `because` (one short line) | the call is the answer; no result is sent back |
 
 Asked of the main model with one frame per camera, thinking off, so the call is required ([04 F1.16](04-prepare.md#f116-who-is-who-new)). A list sent as a JSON string is unpacked. A server that refuses tools is asked again without them and the same object is read from the text. The tool belongs to no job, like §3.11's. Measured on the interview (2026-12-02, 16 asks each way): 16 of 16 right as a call and as JSON text.
+
+### 3.14 Plan (per step of a topic)
+
+| tool | args | result |
+|---|---|---|
+| `read_source` | `url` | the page's story as text: the largest of its `article`/`main` blocks where one holds 1,500 characters or more, else the whole body, under the page's title; at most 16,000 bytes; a problem is `web_read failed: <reason>` |
+| `note_source` | `link` (the source's own), `title`, `facts` (5 to 12 short sentences, numbers, names and dates as the page gives them) | "kept: N facts"; a link the topic does not have yet (a page the search found) becomes a source of it; no link or no facts is refused |
+| `set_outline` | `bullets`: each `text` and, optional, `sub` (at most three) | "kept: N bullets"; replaces the outline; an empty list is refused |
+| `set_script` | `paragraphs` | "kept: N paragraphs"; replaces the script; an empty list is refused |
+| `write_card` | `svg`: one whole file | "kept: it runs N s", the card written to `<root>/assets/<episode>-<topic>-<n>.svg`; a card that breaks the contract is refused with what to fix |
+
+Offered by step ([03 Plan](03-shell.md#5b-profiles-new)): research `read_source`, `web_search`, `note_source`, `finish`; outline `set_outline` alone; script `set_script` alone; a piece of B-roll `write_card` and `finish`; a change in the person's words the first five. Asked of the main model with thinking on; an outline and a script end with their one call, research and a change with `finish`. The system message is the step's own short prompt and the User Context without its script; the request holds the topic (title, the person's input, the ticked sources), the episode's other topics by name, the rules kept, and what the steps before left: the facts for the outline, the outline and the start of the last script for the script. `finish` in research is refused while a ticked source that could be read has no facts ("finish: no note_source yet for <link>…"; one of five was left out on the first run). `read_source` is not `web_read`: that one returns a page's first 6,000 bytes, which on a news page are its menus, tag lists and price tickers (2026-12-03: 6,000 bytes of Cloudflare's blog post held no sentence of the post). Measured on qwen3-next, one topic from five links: research 75 to 104 s (53 to 74 facts, every source kept once `finish` checked), outline 14 s, script 15 s, and 297 s when it had to be asked again for length.
+
+**B-roll** (new 2026-12-03; the person: "I want to be able to describe as a new item a broll, and an animated SVG is created"). One ask a piece. Its system message is B-roll's own prompt followed by the card contract the assets folder carries as `CARDS.md` ([05 F2.12](05-cut.md)), not the script's prompt and not the User Context; the request holds the topic, its facts, its outline, its script ("what is said while it shows") and the person's description. The card is checked as it is kept, and a refusal is the model's to fix in the same ask: the whole file from `<svg` to `</svg>`; `viewBox="0 0 1920 1080"`; no href but `data:`; no `@font-face`; no `{{placeholders}}` (the card is used once); nothing hidden as a plain attribute (`opacity="0"`, `display="none"`, `visibility="hidden"` outside the animation tags), since the file as written is the finished card wherever nothing plays it (the first card drawn was an empty background in every preview); and it moves, as the app's own reader of animations finds it, for 3 to 30 s. Measured on qwen3-next: a timeline card from one sentence in 65 to 75 s, 9 to 10 s long.
 
 ## 4. Degraded modes
 

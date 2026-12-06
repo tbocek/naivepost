@@ -139,6 +139,7 @@ fn sec_01_project_and_files_2_naivepostjson_round_trip_keeps_every_written_key()
         group_after: [("project:sources/take2.mkv".to_string(), 81)]
             .into_iter()
             .collect(),
+        tab: "Plan".to_string(),
     };
 
     project::save(&p, t.dir()).unwrap();

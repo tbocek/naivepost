@@ -33,6 +33,9 @@ pub struct Project {
     /// (`group_time::place`): given once and kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub group_after: BTreeMap<String, u32>,
+    /// The tab that was open, Plan among them: the project opens on it again (03 F0.6).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tab: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -527,6 +530,7 @@ struct Raw {
     folded_groups: Vec<String>,
     group_starts: BTreeMap<String, String>,
     group_after: BTreeMap<String, u32>,
+    tab: String,
 
     // Legacy, read and migrated once, never written again.
     videos: Option<Vec<String>>,
@@ -557,6 +561,7 @@ impl Default for Raw {
             folded_groups: Vec::new(),
             group_starts: BTreeMap::new(),
             group_after: BTreeMap::new(),
+            tab: String::new(),
             videos: None,
             audios: None,
             out_dir: None,
@@ -651,6 +656,7 @@ fn migrate(
         folded_groups: std::mem::take(&mut raw.folded_groups),
         group_starts: std::mem::take(&mut raw.group_starts),
         group_after: std::mem::take(&mut raw.group_after),
+        tab: std::mem::take(&mut raw.tab),
     };
     migrate_language(&mut project, &raw, &mut report);
     migrate_sources(&mut project, &raw, &mut report);

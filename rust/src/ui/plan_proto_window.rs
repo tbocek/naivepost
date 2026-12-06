@@ -1,24 +1,35 @@
-//! Plan (prototype, 2026-11-28): the screen of [`crate::plan_proto`] as a tab before Prepare. It is no
-//! [`crate::shell::Page`]: the shell's switching passes over a tab it does not know, so the four steps and the
-//! run bar are as they were. Two panes: the episode (an overview of its topics, or one topic's script beside what
-//! is shown) and the chat, which is about whatever is open or selected. Nothing is saved; no model is asked.
+//! Plan: the screen of [`crate::plan_proto`] as a tab before Prepare. It is no [`crate::shell::Page`]: the
+//! shell's switching passes over a tab it does not know, so the four steps and the run bar are as they were. Two
+//! panes: the episode (an overview of its topics, or one topic's research, outline and script) and the chat, which
+//! is about whatever is open or selected. Research, Outline and Script ask the model ([`crate::plan_ask`]) on a
+//! thread of their own; the plan is kept in the project's `plan.json`.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
 use gtk4 as gtk;
 
-use crate::plan_proto::{self as plan, Episode, Scope, Show};
+use crate::plan_proto::{self as plan, Episode, Scope, Step};
 
 pub const TAB: &str = "Plan";
 pub const TAB_ICON: &str = "x-office-presentation-symbolic";
-pub const TIP: &str =
-    "Plan (prototype) \u{2014} research, script, slides and B-roll before Prepare; nothing is saved";
-/// How long the stand-in "works", so the one-job-at-a-time line and Stop can be seen.
+pub const TIP: &str = "Plan \u{2014} research, outline and script before Prepare";
+/// How long the app's own answer takes to show, so the one-job-at-a-time line can be seen.
 pub const WORK_MS: u64 = 600;
+/// How often the window looks for what a running ask has said.
+const POLL_MS: u64 = 200;
+pub const NO_PROFILE: &str = "(no profile)";
+
+/// What a running ask sends back to the window.
+enum Told {
+    Line(String),
+    Done(Result<crate::plan_ask::Done, String>),
+}
 
 enum Line {
     Me(String),
@@ -36,7 +47,14 @@ struct State {
     open: Option<usize>,
     /// Above the episode: the series it is of, every episode with its topics.
     series: bool,
-    research: bool,
+    /// What the running ask did last ("read …"), beside the spinner.
+    progress: String,
+    /// Raised by Stop: the running ask sees it at its next wait.
+    stop: Arc<AtomicBool>,
+    /// The project folder the plan is kept in.
+    dir: std::path::PathBuf,
+    /// Changed since it was last written.
+    dirty: bool,
     chat: Vec<Line>,
     queue: VecDeque<(String, Scope)>,
     working: bool,
@@ -50,11 +68,15 @@ struct State {
 #[derive(Clone)]
 struct View {
     state: Rc<RefCell<State>>,
+    session: Rc<RefCell<crate::project::Project>>,
+    profile: gtk::DropDown,
+    painting: Rc<std::cell::Cell<bool>>,
     main: gtk::Box,
     title: gtk::Label,
     back: gtk::Button,
     undo: gtk::Button,
-    about: gtk::Label,
+    /// The upper right: the script of what is open.
+    script: gtk::Box,
     chat: gtk::Box,
     chat_scroll: gtk::ScrolledWindow,
 }
@@ -94,14 +116,10 @@ fn style() {
         let provider = gtk::CssProvider::new();
         provider.load_from_string(
             ".plan-card { padding: 12px; }\n\
-             .plan-slide, textview.plan-slide > text { background-color: #1e2a3a; color: #ffffff; }\n\
-             .plan-slide { border-radius: 8px; padding: 10px; }\n\
-             .plan-mini { background-color: #1e2a3a; color: #ffffff; border-radius: 4px; padding: 4px 8px; \
-             font-size: smaller; }\n\
+             .plan-broll { padding: 6px; border-radius: 6px; background-color: rgba(53, 132, 228, 0.12); }\n\
              .plan-changed, textview.plan-changed > text { background-color: rgba(246, 211, 45, 0.28); }\n\
              .plan-me { background-color: rgba(53, 132, 228, 0.18); border-radius: 10px; padding: 8px; }\n\
-             .plan-model { background-color: alpha(currentColor, 0.07); border-radius: 10px; padding: 8px; }\n\
-             .plan-notice { padding: 6px 12px; background-color: rgba(246, 211, 45, 0.28); }",
+             .plan-model { background-color: alpha(currentColor, 0.07); border-radius: 10px; padding: 8px; }",
         );
         gtk::style_context_add_provider_for_display(
             &display,
@@ -114,12 +132,16 @@ fn style() {
 /// A step of the history before a change by hand; a run of typing into one box is one step.
 fn step(view: &View, typing: Option<&str>) {
     let mut state = view.state.borrow_mut();
+    // Every keystroke is a change to keep, also those after the first of a run (2026-12-03: only a run's first
+    // keystroke marked the plan changed, so what was typed after it was never written, and was lost on close).
+    state.dirty = true;
     if typing.is_some() && state.typing.as_deref() == typing {
         return;
     }
     state.typing = typing.map(str::to_string);
     let held = state.episode.clone();
     state.history.push(held);
+    state.dirty = true;
     drop(state);
     view.undo.set_sensitive(true);
 }
@@ -209,37 +231,15 @@ fn overview(view: &View) {
         }
         card.append(&top);
 
-        // The key points: how each of the first paragraphs begins.
-        for beat in topic.beats.iter().take(3) {
-            let point = dim(&format!("\u{2022} {}", plan::first_sentence(&beat.say)));
-            point.set_lines(2);
-            point.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            card.append(&point);
-        }
-        let shown = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        for beat in &topic.beats {
-            let face = match &beat.show {
-                Show::Slide(text) => text.lines().next().unwrap_or_default().to_string(),
-                Show::Broll(name, seconds) => format!(
-                    "\u{25b6} {name} {}",
-                    crate::sources::length_face(f64::from(*seconds))
-                ),
-                Show::Nothing => continue,
-            };
-            let mini = gtk::Label::new(Some(&face));
-            mini.add_css_class("plan-mini");
-            shown.append(&mini);
-        }
-        if shown.first_child().is_some() {
-            card.append(&shown);
-        }
-        // Its links, each a source: where the story is from.
-        for source in &topic.sources {
-            let link = dim(&source.link);
-            link.set_wrap(false);
-            link.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-            link.add_css_class("caption");
-            card.append(&link);
+        // The person's own words, one line: what the topic is about. The script is at the upper right.
+        let words = plan::brief_words(&topic.brief);
+        if !words.is_empty() {
+            let input = named(dim(&words), &format!("plan-topic-input-{at}"));
+            input.set_lines(1);
+            input.set_wrap(false);
+            input.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            input.remove_css_class("dim-label");
+            card.append(&input);
         }
         let foot = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let face = named(
@@ -249,7 +249,6 @@ fn overview(view: &View) {
         face.add_css_class("caption");
         face.set_hexpand(true);
         foot.append(&face);
-        foot.append(&link_adder(view, at));
         card.append(&foot);
 
         // Anywhere on the card opens it; its buttons keep their own clicks.
@@ -282,39 +281,10 @@ fn overview(view: &View) {
     }
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    // The page is as wide as its pane and no wider: what does not fit wraps or is cut, never scrolled to.
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroll.set_child(Some(&list));
     view.main.append(&scroll);
-}
-
-/// "+ Link": a box for one link, put on the topic by hand as a source.
-fn link_adder(view: &View, at: usize) -> gtk::MenuButton {
-    let button = named(gtk::MenuButton::new(), &format!("plan-add-link-{at}"));
-    button.set_label("+ Link");
-    button.set_has_frame(false);
-    let entry = named(gtk::Entry::new(), &format!("plan-link-{at}"));
-    entry.set_width_chars(44);
-    entry.set_placeholder_text(Some("https://\u{2026}"));
-    let popover = gtk::Popover::new();
-    popover.set_child(Some(&entry));
-    button.set_popover(Some(&popover));
-    let view = view.clone();
-    entry.connect_activate(move |entry| {
-        let before = view.state.borrow().episode.clone();
-        let added = plan::add_link(
-            &mut view.state.borrow_mut().episode,
-            at,
-            entry.text().as_str(),
-        );
-        if !added {
-            return;
-        }
-        view.state.borrow_mut().history.push(before);
-        popover.popdown();
-        let view = view.clone();
-        // Drawn again once the box has closed, not under it.
-        glib::idle_add_local_once(move || redraw(&view));
-    });
-    button
 }
 
 /// The series above the episode: what it is, and every episode of it with its topics, read off the folders
@@ -418,6 +388,8 @@ fn series(view: &View) {
     }
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    // The page is as wide as its pane and no wider: what does not fit wraps or is cut, never scrolled to.
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroll.set_child(Some(&list));
     view.main.append(&scroll);
 }
@@ -428,34 +400,24 @@ fn show_topic(view: &View, topic: usize) {
         state.series = false;
         state.open = Some(topic);
         state.scope = Scope::Topic(topic);
-    }
+        }
     redraw(view);
 }
 
-fn say_about(view: &View) {
-    let state = view.state.borrow();
-    view.about.set_text(&format!(
-        "{} {}",
-        plan::ABOUT,
-        plan::scope_face(&state.episode, state.scope)
-    ));
-}
-
+/// A topic: its name, the person's input (words and links together), the outline, and what was read. The
+/// script it leads to is at the upper right.
 fn detail(view: &View, at: usize) {
     let Some(topic) = view.state.borrow().episode.topics.get(at).cloned() else {
         return;
     };
-    let research = view.state.borrow().research;
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
     page.set_margin_top(12);
     page.set_margin_bottom(12);
     page.set_margin_start(12);
     page.set_margin_end(12);
 
-    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let name = named(gtk::Entry::new(), "plan-topic-title");
     name.set_text(&topic.title);
-    name.set_hexpand(true);
     {
         let view = view.clone();
         name.connect_changed(move |entry| {
@@ -465,41 +427,65 @@ fn detail(view: &View, at: usize) {
             }
         });
     }
-    top.append(&name);
-    for (label, id, on) in [
-        ("Script + slides", "plan-tab-script", false),
-        ("Research", "plan-tab-research", true),
-    ] {
-        let tab = named(gtk::ToggleButton::with_label(label), id);
-        tab.set_active(research == on);
-        let view = view.clone();
-        tab.connect_clicked(move |_| {
-            view.state.borrow_mut().research = on;
-            redraw(&view);
-        });
-        top.append(&tab);
-    }
-    page.append(&top);
+    page.append(&name);
 
-    if research {
-        page.append(&dim("Notes"));
-        let notes = text_box(view, "plan-notes", &topic.notes, move |episode, text| {
+    page.append(&dim("Input"));
+    let brief = text_box(view, "plan-brief", &topic.brief, move |episode, text| {
+        if let Some(topic) = episode.topics.get_mut(at) {
+            topic.brief = text.to_string();
+            // A link written here is a source; one taken out is none any more.
+            plan::sync_links(topic);
+        }
+    });
+    brief.set_tooltip_text(Some(
+        "What the topic is about, what you think of it, and its links. Your words outrank the links.",
+    ));
+    brief.set_size_request(-1, 160);
+    let frame = gtk::Frame::new(None);
+    frame.set_child(Some(&brief));
+    page.append(&frame);
+
+    page.append(&dim("Outline"));
+    let outline = text_box(
+        view,
+        "plan-outline",
+        &plan::outline_text(&topic.outline),
+        move |episode, text| {
             if let Some(topic) = episode.topics.get_mut(at) {
-                topic.notes = text.to_string();
+                topic.outline = plan::outline_from(text);
             }
-        });
-        notes.set_size_request(-1, 160);
-        let frame = gtk::Frame::new(None);
-        frame.set_child(Some(&notes));
-        page.append(&frame);
-        page.append(&dim("Sources"));
-        for (place, source) in topic.sources.iter().enumerate() {
-            let used = named(
-                gtk::CheckButton::with_label(&source.link),
-                &format!("plan-source-{place}"),
-            );
+        },
+    );
+    outline.set_tooltip_text(Some(
+        "A line a bullet, a sub-bullet two spaces in. Clear it and \u{25b6} writes it, and the script, anew.",
+    ));
+    outline.set_size_request(-1, 160);
+    let frame = gtk::Frame::new(None);
+    frame.set_child(Some(&outline));
+    page.append(&frame);
+
+    // What research read, folded: a source with its facts, a tick to leave it out of the outline and the script.
+    let read: Vec<&plan::Source> = topic
+        .sources
+        .iter()
+        .filter(|source| !source.facts.is_empty())
+        .collect();
+    if !read.is_empty() {
+        let facts: usize = read.iter().map(|source| source.facts.len()).sum();
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        for (place, source) in read.iter().enumerate() {
+            // A long link is cut in its middle: at its full width it made the whole page scroll sideways.
+            let used = named(gtk::CheckButton::new(), &format!("plan-source-{place}"));
+            let link = gtk::Label::new(Some(&source.link));
+            link.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            link.set_xalign(0.0);
+            link.set_hexpand(true);
+            link.set_tooltip_text(Some(&source.link));
+            used.set_child(Some(&link));
             used.set_active(source.used);
+            used.set_tooltip_text(Some("Untick to leave it out of the outline and the script"));
             let view = view.clone();
+            let of = source.link.clone();
             used.connect_toggled(move |check| {
                 step(&view, None);
                 if let Some(source) = view
@@ -508,189 +494,253 @@ fn detail(view: &View, at: usize) {
                     .episode
                     .topics
                     .get_mut(at)
-                    .and_then(|topic| topic.sources.get_mut(place))
+                    .and_then(|topic| topic.sources.iter_mut().find(|held| held.link == of))
                 {
                     source.used = check.is_active();
                 }
             });
-            page.append(&used);
+            list.append(&used);
+            let mut kept = vec![source.title.clone()];
+            kept.extend(source.facts.iter().map(|fact| format!("\u{2022} {fact}")));
+            let facts = named(dim(&kept.join("\n")), &format!("plan-facts-{place}"));
+            facts.set_selectable(true);
+            facts.set_margin_start(28);
+            facts.add_css_class("caption");
+            list.append(&facts);
         }
-        let add = link_adder(view, at);
-        add.set_halign(gtk::Align::Start);
-        page.append(&add);
-        page.append(&dim(
-            "Or paste a link into the chat; a file or a repository the same way.",
-        ));
-    } else {
-        // A row a paragraph, each as tall as its text needs at the width it gets.
-        let heads = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let say_head = dim("Say");
-        say_head.set_hexpand(true);
-        heads.append(&say_head);
-        let show_head = dim("Show");
-        show_head.set_size_request(280, -1);
-        heads.append(&show_head);
-        page.append(&heads);
-        for (place, beat) in topic.beats.iter().enumerate() {
-            let say = text_box(
-                view,
-                &format!("plan-say-{at}-{place}"),
-                &beat.say,
-                move |episode, text| {
-                    if let Some(beat) = episode
-                        .topics
-                        .get_mut(at)
-                        .and_then(|topic| topic.beats.get_mut(place))
-                    {
-                        beat.say = text.to_string();
-                    }
-                },
-            );
-            say.set_hexpand(true);
-            if beat.changed {
-                say.add_css_class("plan-changed");
-            }
-            // The paragraph the cursor is in is what the chat is about, and what an answer may change.
-            let focus = gtk::EventControllerFocus::new();
-            {
-                let view = view.clone();
-                focus.connect_enter(move |focus| {
-                    view.state.borrow_mut().scope = Scope::Beat(at, place);
-                    say_about(&view);
-                    if let Some(widget) = focus.widget() {
-                        widget.remove_css_class("plan-changed");
-                    }
-                });
-            }
-            say.add_controller(focus);
-            // As tall as its text, within bounds: a text view alone asks for less than its wrapped lines need.
-            let fitted = gtk::ScrolledWindow::new();
-            fitted.set_hscrollbar_policy(gtk::PolicyType::Never);
-            fitted.set_propagate_natural_height(true);
-            fitted.set_min_content_height(52);
-            fitted.set_max_content_height(260);
-            fitted.set_child(Some(&say));
-            let frame = gtk::Frame::new(None);
-            frame.set_child(Some(&fitted));
-            frame.set_hexpand(true);
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            row.append(&frame);
-            row.append(&show_of(view, at, place, &beat.show));
-            page.append(&row);
-        }
-        let add = flat("+ Paragraph", "plan-add-paragraph");
-        add.set_halign(gtk::Align::Start);
-        {
-            let view = view.clone();
-            add.connect_clicked(move |_| {
-                step(&view, None);
-                if let Some(topic) = view.state.borrow_mut().episode.topics.get_mut(at) {
-                    topic.beats.push(plan::Beat::default());
-                }
-                redraw(&view);
-            });
-        }
-        page.append(&add);
-        let seconds = plan::topic_seconds(&topic);
-        page.append(&named(
-            dim(&format!(
-                "{} to say, at {} words a minute",
-                crate::sources::length_face(f64::from(seconds)),
-                plan::WORDS_A_MINUTE
-            )),
-            "plan-topic-time",
-        ));
+        let expander = named(
+            gtk::Expander::new(Some(&format!(
+                "Read \u{00b7} {} sources \u{00b7} {facts} facts",
+                read.len()
+            ))),
+            "plan-read",
+        );
+        expander.set_child(Some(&list));
+        page.append(&expander);
     }
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    // The page is as wide as its pane and no wider: what does not fit wraps or is cut, never scrolled to.
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroll.set_child(Some(&page));
     view.main.append(&scroll);
 }
 
-/// What is on screen from a paragraph on: a slide as its text, a clip, or the two buttons that add one by hand.
-fn show_of(view: &View, at: usize, place: usize, show: &Show) -> gtk::Widget {
-    let cell = named(
-        gtk::Box::new(gtk::Orientation::Vertical, 4),
-        &format!("plan-show-{at}-{place}"),
-    );
-    cell.set_size_request(280, -1);
-    cell.set_valign(gtk::Align::Start);
-    let put = move |view: &View, show: Show| {
-        step(view, None);
-        if let Some(beat) = view
-            .state
-            .borrow_mut()
-            .episode
+/// The upper right: the script of what is open. A topic's is written there, paragraph by paragraph; the
+/// episode's is every topic's in a row, as To Prepare hands it on.
+fn script_pane(view: &View) {
+    clear(&view.script);
+    let (episode, open, above) = {
+        let state = view.state.borrow();
+        (state.episode.clone(), state.open, state.series)
+    };
+    if above {
+        return;
+    }
+    let Some((at, topic)) = open.and_then(|at| episode.topics.get(at).map(|topic| (at, topic))) else {
+        let whole = plan::script_text(&episode);
+        let seconds: u32 = episode.topics.iter().map(plan::topic_seconds).sum();
+        // The words said, as a topic counts them: a B-ROLL mark is not read out.
+        let words: usize = episode
             .topics
-            .get_mut(at)
-            .and_then(|topic| topic.beats.get_mut(place))
-        {
-            beat.show = show;
-        }
-        redraw(view);
-    };
-    let remove = |cell: &gtk::Box| {
-        let gone = icon(
-            "window-close-symbolic",
-            &format!("plan-show-remove-{at}-{place}"),
-            "Take this off the screen",
+            .iter()
+            .flat_map(|topic| &topic.beats)
+            .map(|beat| beat.say.split_whitespace().count())
+            .sum();
+        view.script.append(&named(
+            dim(&format!(
+                "Script \u{00b7} {words} words \u{00b7} {}",
+                crate::sources::length_face(f64::from(seconds))
+            )),
+            "plan-script-head",
+        ));
+        let text = named(
+            gtk::Label::new(Some(if whole.trim().is_empty() {
+                "No topic has a script yet."
+            } else {
+                &whole
+            })),
+            "plan-script-whole",
         );
-        gone.set_halign(gtk::Align::End);
-        let view = view.clone();
-        gone.connect_clicked(move |_| put(&view, Show::Nothing));
-        cell.append(&gone);
+        text.set_wrap(true);
+        text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        text.set_xalign(0.0);
+        text.set_selectable(true);
+        if whole.trim().is_empty() {
+            text.add_css_class("dim-label");
+        }
+        view.script.append(&text);
+        return;
     };
-    match show {
-        Show::Slide(text) => {
-            let slide = text_box(
-                view,
-                &format!("plan-slide-{at}-{place}"),
-                text,
-                move |episode, text| {
-                    if let Some(beat) = episode
-                        .topics
-                        .get_mut(at)
-                        .and_then(|topic| topic.beats.get_mut(place))
-                    {
-                        beat.show = Show::Slide(text.to_string());
-                    }
-                },
-            );
-            slide.add_css_class("plan-slide");
-            slide.set_tooltip_text(Some("A slide as text: its title, then a line a bullet"));
-            cell.append(&slide);
-            remove(&cell);
+    let words: usize = topic
+        .beats
+        .iter()
+        .map(|beat| beat.say.split_whitespace().count())
+        .sum();
+    view.script.append(&named(
+        dim(&format!(
+            "Script \u{00b7} {words} words \u{00b7} {}",
+            crate::sources::length_face(f64::from(plan::topic_seconds(topic)))
+        )),
+        "plan-script-head",
+    ));
+    let paragraphs = topic.beats.len();
+    let brolls_at = |after: usize| {
+        topic
+            .brolls
+            .iter()
+            .enumerate()
+            .filter(move |(_, broll)| broll.after.min(paragraphs) == after)
+            .map(|(place, broll)| broll_block(view, at, place, broll))
+            .collect::<Vec<_>>()
+    };
+    for block in brolls_at(0) {
+        view.script.append(&block);
+    }
+    for (place, beat) in topic.beats.iter().enumerate() {
+        let say = text_box(
+            view,
+            &format!("plan-say-{at}-{place}"),
+            &beat.say,
+            move |episode, text| {
+                if let Some(beat) = episode
+                    .topics
+                    .get_mut(at)
+                    .and_then(|topic| topic.beats.get_mut(place))
+                {
+                    beat.say = text.to_string();
+                }
+            },
+        );
+        say.set_hexpand(true);
+        if beat.changed {
+            say.add_css_class("plan-changed");
         }
-        Show::Broll(name, seconds) => {
-            let clip = gtk::Label::new(Some(&format!(
-                "\u{25b6} B-roll \u{00b7} {name} \u{00b7} {}",
-                crate::sources::length_face(f64::from(*seconds))
-            )));
-            clip.add_css_class("plan-slide");
-            cell.append(&clip);
-            remove(&cell);
+        // The paragraph the cursor is in is what the chat is about, and what an answer may change.
+        let focus = gtk::EventControllerFocus::new();
+        {
+            let view = view.clone();
+            focus.connect_enter(move |focus| {
+                view.state.borrow_mut().scope = Scope::Beat(at, place);
+                if let Some(widget) = focus.widget() {
+                    widget.remove_css_class("plan-changed");
+                }
+            });
         }
-        Show::Nothing => {
-            let add = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            let slide = flat("+ Slide", &format!("plan-add-slide-{at}-{place}"));
-            {
-                let view = view.clone();
-                slide.connect_clicked(move |_| put(&view, Show::Slide("Title\n- ".to_string())));
-            }
-            let broll = flat("+ B-roll", &format!("plan-add-broll-{at}-{place}"));
-            {
-                let view = view.clone();
-                broll.connect_clicked(move |_| {
-                    put(&view, Show::Broll("animation".to_string(), 12));
-                });
-            }
-            add.append(&slide);
-            add.append(&broll);
-            add.add_css_class("dim-label");
-            cell.append(&add);
+        say.add_controller(focus);
+        let frame = gtk::Frame::new(None);
+        frame.set_child(Some(&say));
+        // One click puts a piece of B-roll after this paragraph.
+        let mark = icon(
+            "insert-image-symbolic",
+            &format!("plan-add-broll-{place}"),
+            "Add B-roll after this paragraph",
+        );
+        mark.set_valign(gtk::Align::Start);
+        {
+            let view = view.clone();
+            mark.connect_clicked(move |_| {
+                step(&view, None);
+                if let Some(topic) = view.state.borrow_mut().episode.topics.get_mut(at) {
+                    topic.brolls.push(plan::Broll {
+                        after: place + 1,
+                        ..Default::default()
+                    });
+                }
+                redraw(&view);
+            });
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        frame.set_hexpand(true);
+        row.append(&frame);
+        row.append(&mark);
+        view.script.append(&row);
+        for block in brolls_at(place + 1) {
+            view.script.append(&block);
         }
     }
-    cell.upcast()
+    let add = flat("+ Paragraph", "plan-add-paragraph");
+    add.set_halign(gtk::Align::Start);
+    {
+        let view = view.clone();
+        add.connect_clicked(move |_| {
+            step(&view, None);
+            if let Some(topic) = view.state.borrow_mut().episode.topics.get_mut(at) {
+                topic.beats.push(plan::Beat::default());
+            }
+            redraw(&view);
+        });
+    }
+    view.script.append(&add);
+}
+
+/// A piece of B-roll where it stands in the script: what it shows, in the person's words, and the card once drawn.
+fn broll_block(view: &View, at: usize, place: usize, broll: &plan::Broll) -> gtk::Widget {
+    let block = named(
+        gtk::Box::new(gtk::Orientation::Horizontal, 8),
+        &format!("plan-broll-{place}"),
+    );
+    block.add_css_class("plan-broll");
+    let mark = gtk::Label::new(Some("B-ROLL"));
+    mark.add_css_class("caption-heading");
+    mark.set_valign(gtk::Align::Start);
+    block.append(&mark);
+    let about = text_box(
+        view,
+        &format!("plan-broll-about-{place}"),
+        &broll.about,
+        move |episode, text| {
+            if let Some(broll) = episode
+                .topics
+                .get_mut(at)
+                .and_then(|topic| topic.brolls.get_mut(place))
+            {
+                broll.about = text.to_string();
+                // Described anew, it is drawn anew.
+                broll.file.clear();
+                broll.seconds = 0.0;
+            }
+        },
+    );
+    about.set_tooltip_text(Some("What it shows. \u{25b6} draws it as an animated card."));
+    about.set_hexpand(true);
+    about.set_valign(gtk::Align::Start);
+    block.append(&about);
+    if !broll.file.is_empty() {
+        // The card as it ends, which is what its file shows when nothing plays it.
+        if let Ok(still) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&broll.file, 128, 72, true) {
+            let picture = gtk::Picture::for_paintable(&gtk::gdk::Texture::for_pixbuf(&still));
+            picture.set_size_request(128, 72);
+            picture.set_can_shrink(false);
+            picture.set_valign(gtk::Align::Start);
+            picture.set_tooltip_text(Some(&format!(
+                "{} \u{00b7} {}",
+                broll.file,
+                crate::sources::length_face(broll.seconds)
+            )));
+            block.append(&picture);
+        }
+    }
+    let gone = icon(
+        "user-trash-symbolic",
+        &format!("plan-broll-remove-{place}"),
+        "Take it out of the script; a drawn card stays in the assets folder",
+    );
+    gone.set_valign(gtk::Align::Start);
+    {
+        let view = view.clone();
+        gone.connect_clicked(move |_| {
+            step(&view, None);
+            if let Some(topic) = view.state.borrow_mut().episode.topics.get_mut(at) {
+                if place < topic.brolls.len() {
+                    topic.brolls.remove(place);
+                }
+            }
+            redraw(&view);
+        });
+    }
+    block.append(&gone);
+    block.upcast()
 }
 
 fn chat(view: &View) {
@@ -708,6 +758,7 @@ fn chat(view: &View) {
                 said.set_xalign(0.0);
                 said.set_selectable(true);
                 said.add_css_class(if mine { "plan-me" } else { "plan-model" });
+                said.set_widget_name(&format!("plan-said-{at}"));
                 said.set_halign(if mine {
                     gtk::Align::End
                 } else {
@@ -748,26 +799,22 @@ fn chat(view: &View) {
         spinner.start();
         row.append(&spinner);
         let waiting = state.queue.len();
+        let doing = if state.progress.is_empty() {
+            "working\u{2026}".to_string()
+        } else {
+            state.progress.clone()
+        };
         let said = named(
             dim(&if waiting == 0 {
-                "working\u{2026}".to_string()
+                doing
             } else {
-                format!("working\u{2026} {waiting} waiting")
+                format!("{doing} \u{00b7} {waiting} waiting")
             }),
             "plan-working",
         );
+        said.set_max_width_chars(30);
         said.set_hexpand(true);
         row.append(&said);
-        let stop = flat("Stop", "plan-stop");
-        {
-            let view = view.clone();
-            stop.connect_clicked(move |_| {
-                let mut state = view.state.borrow_mut();
-                state.stopped = true;
-                state.queue.clear();
-            });
-        }
-        row.append(&stop);
         view.chat.append(&row);
     }
     drop(state);
@@ -786,6 +833,7 @@ fn undo_one(view: &View) {
             return;
         };
         state.episode = before;
+        state.dirty = true;
         if state
             .open
             .is_some_and(|topic| topic >= state.episode.topics.len())
@@ -830,6 +878,8 @@ fn redraw(view: &View) {
     }
     // One level up each time: a topic's detail, the episode's overview, the series.
     view.back.set_visible(!above);
+    // The profile is the episode's: chosen on its overview, not from inside one of its topics or the series.
+    view.profile.set_visible(!above && open.is_none());
     view.back.set_label(if open.is_some() {
         "\u{2190} Overview"
     } else {
@@ -840,7 +890,7 @@ fn redraw(view: &View) {
         (false, Some(topic)) => detail(view, topic),
         (false, None) => overview(view),
     }
-    say_about(view);
+    script_pane(view);
     chat(view);
 }
 
@@ -871,6 +921,16 @@ fn work(view: &View) {
         let mut state = view.state.borrow_mut();
         state.working = true;
         state.stopped = false;
+        state.progress.clear();
+        state.stop = Arc::new(AtomicBool::new(false));
+    }
+    // Inside a topic, a step's name or a change in the person's words is the model's; the rest is the app's own.
+    let job = scope
+        .topic()
+        .and_then(|topic| plan::step_of(&asked).map(|step| (topic, step)));
+    if let Some((topic, step)) = job {
+        ask_model(view, scope, topic, step);
+        return;
     }
     chat(view);
     let view = view.clone();
@@ -886,6 +946,7 @@ fn work(view: &View) {
                 let reply = plan::answer(&mut state.episode, scope, &asked);
                 state.chat.push(Line::Model(reply.said));
                 if let Some(change) = reply.change {
+                    state.dirty = true;
                     state.history.push(before);
                     state.chat.push(Line::Change(change, depth, scope.topic()));
                 }
@@ -894,6 +955,237 @@ fn work(view: &View) {
         redraw(&view);
         work(&view);
     });
+}
+
+/// The steps still queued for a topic, dropped: one that could not run leaves the next nothing to work from.
+fn drop_rest(view: &View, at: usize) {
+    view.state
+        .borrow_mut()
+        .queue
+        .retain(|(_, scope)| scope.topic() != Some(at));
+}
+
+/// A line of the chat from the app, and the next job.
+fn finish_job(view: &View, said: Option<String>) {
+    {
+        let mut state = view.state.borrow_mut();
+        state.working = false;
+        state.progress.clear();
+        if let Some(said) = said {
+            say_status(&said);
+            state.chat.push(Line::Model(said));
+        }
+    }
+    redraw(view);
+    paint_bar();
+    work(view);
+}
+
+/// One step of a topic asked of the model, on a thread of its own; the window looks for what it says.
+fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
+    let (episode, dir, stop) = {
+        let state = view.state.borrow();
+        (state.episode.clone(), state.dir.clone(), state.stop.clone())
+    };
+    let Some(topic) = episode.topics.get(at).cloned() else {
+        return finish_job(view, None);
+    };
+    if let Some(why) = plan::not_ready(&topic, &step) {
+        drop_rest(view, at);
+        return finish_job(view, Some(why.to_string()));
+    }
+    let conf = crate::settings::from_environment()
+        .and_then(|paths| crate::settings::read(&paths).ok())
+        .unwrap_or_default();
+    let context = plan::context_without_script(&view.session.borrow().context);
+    // A change asked with the cursor in a paragraph is about that paragraph.
+    let step = match (step, scope) {
+        (Step::Revise(asked), Scope::Beat(_, beat)) => {
+            Step::Revise(format!("(about paragraph {} of the script) {asked}", beat + 1))
+        }
+        (step, _) => step,
+    };
+    let doing = format!(
+        "{} \u{00b7} {}\u{2026}",
+        step.name(),
+        plan::topic_name(&episode, at)
+    );
+    say_status(&doing);
+    view.state.borrow_mut().progress = doing;
+    chat(view);
+    paint_bar();
+    let (tell, told) = std::sync::mpsc::channel::<Told>();
+    {
+        let episode = episode.clone();
+        std::thread::spawn(move || {
+            let style = plan::style_of(&dir);
+            let ask = crate::plan_ask::Ask {
+                episode: &episode,
+                at,
+                step: &step,
+                context: &context,
+                style: &style,
+            };
+            let lines = tell.clone();
+            let done = crate::plan_ask::run(
+                &dir,
+                &conf,
+                &ask,
+                &|| stop.load(Ordering::Relaxed),
+                &|line| {
+                    let _ = lines.send(Told::Line(line.to_string()));
+                },
+            );
+            let _ = tell.send(Told::Done(done));
+        });
+    }
+    let view = view.clone();
+    glib::timeout_add_local(Duration::from_millis(POLL_MS), move || {
+        let mut ended = None;
+        let mut gone = false;
+        loop {
+            let said = match told.try_recv() {
+                Ok(said) => said,
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    gone = true;
+                    break;
+                }
+            };
+            match said {
+                Told::Line(line) => {
+                    // ">>> plan: read https://…" is shown as "read https://…".
+                    let line = line
+                        .trim_start_matches(">>> ")
+                        .trim_start_matches(crate::plan_ask::STEP)
+                        .trim_start_matches(": ")
+                        .to_string();
+                    // In the window's log and on its status line, as every step's web reads are.
+                    crate::ui::window::log_line(&format!(">>> {}: {line}", crate::plan_ask::STEP));
+                    say_status(&line);
+                    view.state.borrow_mut().progress = line;
+                }
+                Told::Done(done) => ended = Some(done),
+            }
+        }
+        // The ask's thread ended without an answer (it panicked): said, rather than "working…" for ever.
+        if ended.is_none() && gone {
+            ended = Some(Err("the step stopped without an answer".to_string()));
+        }
+        let Some(done) = ended else {
+            if view.state.borrow().working {
+                chat(&view);
+            }
+            return glib::ControlFlow::Continue;
+        };
+        let stopped = view.state.borrow().stopped;
+        let said = match done {
+            _ if stopped => Some("Stopped.".to_string()),
+            Err(why) => {
+                drop_rest(&view, at);
+                Some(format!("That did not work: {why}"))
+            }
+            Ok(done) => {
+                let mut state = view.state.borrow_mut();
+                // The topic as it was when asked: one moved or removed meanwhile is left alone. What the step
+                // wrote is put on the topic as it is NOW, so what was typed while it ran stays.
+                let same = state.episode.topics.get(at).map(|held| &held.title) == Some(&topic.title);
+                let merged = same.then(|| {
+                    let mut merged = state.episode.topics[at].clone();
+                    plan::take_answer(&mut merged, &topic, &done.topic);
+                    merged
+                });
+                let change = merged
+                    .as_ref()
+                    .and_then(|merged| crate::plan_ask::change(&state.episode.topics[at], merged));
+                match (change, merged) {
+                    (Some(change), Some(merged)) => {
+                        let before = state.episode.clone();
+                        let depth = state.history.len();
+                        state.history.push(before);
+                        state.episode.topics[at] = merged;
+                        state.dirty = true;
+                        if !done.said.is_empty() {
+                            state.chat.push(Line::Model(done.said));
+                        }
+                        say_status(&change);
+                        state.chat.push(Line::Change(change, depth, Some(at)));
+                        None
+                    }
+                    _ if done.said.is_empty() => Some("Nothing was changed.".to_string()),
+                    _ => Some(done.said),
+                }
+            }
+        };
+        keep(&view);
+        finish_job(&view, said);
+        glib::ControlFlow::Break
+    });
+}
+
+/// Whatever is changed and not written yet, written now: the window closing, the tab left.
+pub fn flush() {
+    if let Some(view) = view_shown() {
+        keep(&view);
+    }
+}
+
+/// The plan written into the project, where it changed.
+fn keep(view: &View) {
+    let mut state = view.state.borrow_mut();
+    if !state.dirty {
+        return;
+    }
+    state.dirty = false;
+    let dir = state.dir.clone();
+    match plan::save(&dir, &state.episode) {
+        // From here the plan is what the tab reads, so it is not read anew over what is on screen.
+        Ok(()) => {
+            state.read_from = dir.display().to_string();
+            drop(state);
+            follow_into_profile(view);
+            return;
+        }
+        Err(why) => state
+            .chat
+            .push(Line::Model(format!("The plan could not be saved: {why}"))),
+    }
+}
+
+/// The profiles to choose from, and the project's own shown as chosen.
+fn paint_profile(view: &View) {
+    view.painting.set(true);
+    let names = crate::ui::profile_form::names();
+    let mut faces: Vec<&str> = vec![NO_PROFILE];
+    faces.extend(names.iter().map(String::as_str));
+    view.profile
+        .set_model(Some(&gtk::StringList::new(&faces)));
+    let chosen = crate::ui::profile_form::chosen();
+    let at = chosen
+        .and_then(|name| names.iter().position(|held| *held == name))
+        .map_or(0, |at| at + 1);
+    view.profile.set_selected(at as u32);
+    view.painting.set(false);
+}
+
+/// The plan's script in the profile's Script field, where Prepare and Cut read it, whenever it changes: there is
+/// no step to hand it on. A plan with no script yet leaves a pasted one alone; a profile with no Script field,
+/// or none, has nowhere to take it.
+fn follow_into_profile(view: &View) {
+    let script = plan::script_text(&view.state.borrow().episode);
+    if script.trim().is_empty() {
+        return;
+    }
+    let held = view
+        .session
+        .borrow()
+        .profile
+        .as_ref()
+        .and_then(|used| used.values.get("script").cloned());
+    if held.as_deref() == Some(script.as_str()) {
+        return;
+    }
+    let _ = crate::ui::profile_form::put_value("script", script);
 }
 
 /// The open project's script, as it is pasted into the profile's Script field today.
@@ -906,28 +1198,166 @@ fn script_of(session: &RefCell<crate::project::Project>) -> String {
         .unwrap_or_default()
 }
 
-/// The episode the tab shows: the script cut into topics; with no script, a sample.
-fn episode_of(script: &str) -> Episode {
-    if script.trim().is_empty() {
-        return plan::sample();
+/// The episode the tab shows: the project's plan; with none, its script cut into topics.
+fn episode_of(dir: &std::path::Path, script: &str) -> Episode {
+    if let Some(kept) = plan::load(dir) {
+        return kept;
     }
-    let title = crate::startup::open_dir_if_set()
-        .and_then(|dir| {
-            dir.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        })
+    let title = dir
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Episode".to_string());
     plan::from_script(&title, script)
+}
+
+/// What the episode on screen was read from: another project, or a script pasted since with no plan kept, is
+/// read anew.
+fn read_key(dir: &std::path::Path, script: &str) -> String {
+    if dir.join(plan::PLAN_FILE).exists() {
+        dir.display().to_string()
+    } else {
+        format!("{}\n{script}", dir.display())
+    }
+}
+
+thread_local! {
+    /// The page's view: the window's ▶ and ⏹ reach it here, and a snapshot opens a topic on it.
+    static SHOWN: RefCell<Option<View>> = const { RefCell::new(None) };
+    /// The window's run bar, as [`wire_tab`] was handed it.
+    static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) };
+    static ON_PLAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct Bar {
+    play: gtk::Button,
+    stop: gtk::Button,
+    status: gtk::Label,
+}
+
+pub const RUN_TIP: &str = "Run the step of the topic that is open; on the overview, every topic's next step";
+pub const BUSY_ELSEWHERE: &str = "Plan is still working \u{2014} stop it on its tab first (\u{23f9})";
+pub const NOTHING_TO_RUN: &str = "nothing to run \u{2014} clear an outline to have it and its script written anew";
+
+fn view_shown() -> Option<View> {
+    SHOWN.with(|shown| shown.borrow().clone())
+}
+
+fn say_status(text: &str) {
+    BAR.with(|bar| {
+        if let Some(bar) = bar.borrow().as_ref() {
+            bar.status.set_text(text);
+        }
+    });
+}
+
+/// The run bar as Plan draws it while its tab shows: ▶ starts a step, ⏹ is live while one runs.
+fn paint_bar() {
+    if !ON_PLAN.with(std::cell::Cell::get) {
+        return;
+    }
+    let working = view_shown().is_some_and(|view| view.state.borrow().working);
+    BAR.with(|bar| {
+        if let Some(bar) = bar.borrow().as_ref() {
+            bar.play.set_icon_name(crate::run::PLAY_ICON);
+            bar.play.set_tooltip_text(Some(RUN_TIP));
+            bar.play.set_sensitive(!working);
+            bar.stop.set_sensitive(working);
+            // ↺ Reset takes a step's files away: none of them are Plan's, so it rests here.
+            if let Some(reset) = bar.stop.next_sibling() {
+                reset.set_sensitive(false);
+            }
+        }
+    });
+}
+
+/// The window's ▶, asked first: on Plan it runs Plan's step and the shell's own press is not made; on another
+/// tab it is refused while Plan still works, since one model serves both.
+pub fn takes_run() -> bool {
+    let Some(view) = view_shown() else {
+        return false;
+    };
+    if !ON_PLAN.with(std::cell::Cell::get) {
+        let busy = view.state.borrow().working;
+        if busy {
+            say_status(BUSY_ELSEWHERE);
+        }
+        return busy;
+    }
+    press_run(&view);
+    true
+}
+
+/// The window's ⏹, asked first: on Plan it stops Plan's step.
+pub fn takes_stop() -> bool {
+    let Some(view) = view_shown() else {
+        return false;
+    };
+    if !ON_PLAN.with(std::cell::Cell::get) {
+        return false;
+    }
+    {
+        let mut state = view.state.borrow_mut();
+        state.stopped = true;
+        state.stop.store(true, Ordering::Relaxed);
+        state.queue.clear();
+    }
+    say_status("stopping\u{2026}");
+    true
+}
+
+/// ▶ on Plan: research, outline and script, and the B-roll described, for the topic that is open; on the
+/// overview for every topic, in their order. Only what is still to do ([`plan::steps_to_run`]).
+fn press_run(view: &View) {
+    let jobs: Vec<(usize, Step)> = {
+        let state = view.state.borrow();
+        if state.working {
+            return;
+        }
+        let topics: Vec<usize> = match state.open {
+            Some(at) => vec![at],
+            None => (0..state.episode.topics.len())
+                .filter(|at| state.episode.topics[*at].part == plan::Part::Topic)
+                .collect(),
+        };
+        topics
+            .into_iter()
+            .flat_map(|at| {
+                plan::steps_to_run(&state.episode.topics[at])
+                    .into_iter()
+                    .map(move |step| (at, step))
+            })
+            .collect()
+    };
+    if jobs.is_empty() {
+        say_status(NOTHING_TO_RUN);
+        return;
+    }
+    {
+        let mut state = view.state.borrow_mut();
+        for (at, step) in jobs {
+            // A piece of B-roll is asked for by its place: "B-roll 2".
+            let asked = match step {
+                Step::Broll(place) => format!("{} {}", step.name(), place + 1),
+                _ => step.name().to_string(),
+            };
+            state.queue.push_back((asked, Scope::Topic(at)));
+        }
+    }
+    work(view);
+}
+
+/// A snapshot's staging: a topic opened.
+pub fn stage_for_shot(topic: usize) {
+    let Some(view) = SHOWN.with(|shown| shown.borrow().clone()) else {
+        return;
+    };
+    show_topic(&view, topic);
 }
 
 /// The tab's page, and what to do each time it is shown: read the script again where it is another one.
 pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<dyn Fn()>) {
     style();
     let all = named(gtk::Box::new(gtk::Orientation::Vertical, 0), "plan-page");
-    let notice = named(gtk::Label::new(Some(plan::NOTICE)), "plan-notice");
-    notice.add_css_class("plan-notice");
-    notice.set_xalign(0.0);
-    all.append(&notice);
 
     let panes = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     panes.set_vexpand(true);
@@ -946,6 +1376,12 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
     title.set_hexpand(true);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     bar.append(&title);
+    let profile = named(gtk::DropDown::from_strings(&[NO_PROFILE]), "plan-profile");
+    profile.set_tooltip_text(Some(
+        "The profile this episode is made with: who watches, how it is said, how numbers are written. The same \
+         choice as on Prepare.",
+    ));
+    bar.append(&profile);
     let undo = icon(
         "edit-undo-symbolic",
         "plan-undo",
@@ -961,55 +1397,60 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
 
     let right = named(gtk::Box::new(gtk::Orientation::Vertical, 6), "plan-chat");
     // A width of its own: the lines in it must not take the episode's room as they arrive.
-    right.set_size_request(400, -1);
+    right.set_size_request(460, -1);
     right.set_hexpand(false);
     right.set_margin_top(8);
     right.set_margin_bottom(8);
     right.set_margin_start(10);
     right.set_margin_end(10);
-    let about = named(gtk::Label::new(None), "plan-about");
-    about.add_css_class("dim-label");
-    about.set_xalign(0.0);
-    about.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    about.set_tooltip_text(Some(
-        "What the chat is about: what is open, or the paragraph the cursor is in. An answer changes nothing else.",
-    ));
-    right.append(&about);
+    // The upper half is the script, the product of what is worked on at the left; the lower half the chat.
+    let script_box = named(gtk::Box::new(gtk::Orientation::Vertical, 6), "plan-script");
+    let script_scroll = gtk::ScrolledWindow::new();
+    script_scroll.set_vexpand(true);
+    script_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    script_scroll.set_child(Some(&script_box));
+    right.append(&script_scroll);
+    right.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let lines = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let chat_scroll = gtk::ScrolledWindow::new();
     chat_scroll.set_vexpand(true);
     chat_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     chat_scroll.set_child(Some(&lines));
     right.append(&chat_scroll);
-    let asks = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    right.append(&asks);
     let entry = named(gtk::Entry::new(), "plan-chat-entry");
-    entry.set_placeholder_text(Some("Say what to change, ask, or paste a link"));
+    entry.set_placeholder_text(Some("Say what to change in what is open"));
     right.append(&entry);
     panes.append(&right);
     all.append(&panes);
 
     let script = script_of(session);
+    let dir = crate::startup::open_dir();
     let view = View {
+        session: Rc::clone(session),
+        profile: profile.clone(),
+        painting: Rc::new(std::cell::Cell::new(false)),
         state: Rc::new(RefCell::new(State {
-            episode: episode_of(&script),
+            episode: episode_of(&dir, &script),
             history: Vec::new(),
             scope: Scope::Episode,
             open: None,
             series: false,
-            research: false,
+            progress: String::new(),
+            stop: Arc::new(AtomicBool::new(false)),
+            dirty: false,
             chat: Vec::new(),
             queue: VecDeque::new(),
             working: false,
             stopped: false,
             typing: None,
-            read_from: script,
+            read_from: read_key(&dir, &script),
+            dir,
         })),
         main,
         title,
         back: back.clone(),
         undo: undo.clone(),
-        about,
+        script: script_box,
         chat: lines,
         chat_scroll,
     };
@@ -1031,12 +1472,29 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         let view = view.clone();
         undo.connect_clicked(move |_| undo_one(&view));
     }
-    // The usual requests are the same messages, written for the person.
-    for ask in plan::ASKS {
-        let button = named(gtk::Button::with_label(ask), &format!("plan-ask-{ask}"));
+    {
         let view = view.clone();
-        button.connect_clicked(move |_| send(&view, ask));
-        asks.append(&button);
+        profile.connect_selected_notify(move |picker| {
+            if view.painting.get() {
+                return;
+            }
+            let at = picker.selected() as usize;
+            let name = (at > 0)
+                .then(|| crate::ui::profile_form::names().get(at - 1).cloned())
+                .flatten();
+            if name != crate::ui::profile_form::chosen() {
+                crate::ui::profile_form::choose_named(name.as_deref());
+            }
+        });
+    }
+    paint_profile(&view);
+    // What was typed is written a moment later, not at every key.
+    {
+        let view = view.clone();
+        glib::timeout_add_seconds_local(1, move || {
+            keep(&view);
+            glib::ControlFlow::Continue
+        });
     }
     {
         let view = view.clone();
@@ -1046,17 +1504,23 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         });
     }
     redraw(&view);
+    SHOWN.with(|shown| *shown.borrow_mut() = Some(view.clone()));
 
     let session = Rc::clone(session);
     let shown: Rc<dyn Fn()> = Rc::new(move || {
+        paint_profile(&view);
         let script = script_of(&session);
-        if view.state.borrow().read_from == script {
+        let dir = crate::startup::open_dir();
+        let key = read_key(&dir, &script);
+        if view.state.borrow().read_from == key {
             return;
         }
+        keep(&view);
         {
             let mut state = view.state.borrow_mut();
-            state.episode = episode_of(&script);
-            state.read_from = script;
+            state.episode = episode_of(&dir, &script);
+            state.read_from = key;
+            state.dir = dir;
             state.history.clear();
             state.chat.clear();
             state.open = None;
@@ -1068,16 +1532,29 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
 }
 
 /// The tab among the steps. Showing it leaves the step that was open the shell's own way (through Prepare, whose
-/// switch flushes what Cut and Narrate hold), and the run bar's rows, which run a step, are put away while it shows.
+/// switch flushes what Cut and Narrate hold). The run bar stays: its ▶ and ⏹ are Plan's while the tab shows
+/// ([`takes_run`], [`takes_stop`]); only the readouts, which count a step's files, are put away.
 pub fn wire_tab(
     stack: &adw::ViewStack,
     shell: &Rc<RefCell<crate::shell::Shell>>,
     shown: Rc<dyn Fn()>,
-    run_rows: Vec<gtk::Widget>,
+    readouts: Vec<gtk::Widget>,
+    play: &gtk::Button,
+    stop: &gtk::Button,
+    status: &gtk::Label,
 ) {
+    BAR.with(|bar| {
+        *bar.borrow_mut() = Some(Bar {
+            play: play.clone(),
+            stop: stop.clone(),
+            status: status.clone(),
+        })
+    });
+    ON_PLAN.with(|on| on.set(false));
     let shell = Rc::clone(shell);
     let leaving = Rc::new(std::cell::Cell::new(false));
     let were: Rc<RefCell<Option<Vec<bool>>>> = Rc::new(RefCell::new(None));
+    let play = play.clone();
     stack.connect_visible_child_name_notify(move |stack| {
         let on_plan = stack.visible_child_name().as_deref() == Some(TAB);
         if on_plan && !leaving.get() && shell.borrow().page != crate::shell::Page::START {
@@ -1087,18 +1564,24 @@ pub fn wire_tab(
             leaving.set(false);
             return;
         }
+        ON_PLAN.with(|on| on.set(on_plan));
         if on_plan {
             if were.borrow().is_none() {
-                *were.borrow_mut() = Some(run_rows.iter().map(|row| row.is_visible()).collect());
+                *were.borrow_mut() = Some(readouts.iter().map(|row| row.is_visible()).collect());
             }
-            for row in &run_rows {
+            for row in &readouts {
                 row.set_visible(false);
             }
             shown();
+            paint_bar();
         } else if let Some(were) = were.borrow_mut().take() {
-            for (row, was) in run_rows.iter().zip(were) {
+            flush();
+            for (row, was) in readouts.iter().zip(were) {
                 row.set_visible(was);
             }
+            // The bar is the step's again, drawn its own way.
+            play.set_sensitive(true);
+            crate::ui::window_bench::repaint_run_bar(&crate::ui::window::main_window());
         }
     });
 }

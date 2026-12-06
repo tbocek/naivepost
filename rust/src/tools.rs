@@ -51,6 +51,12 @@ pub enum Tool {
     JudgeText,
     // 3.13 Who is who
     NameSpeakers,
+    // 3.14 Plan
+    ReadSource,
+    NoteSource,
+    SetOutline,
+    SetScript,
+    WriteCard,
 }
 
 impl Tool {
@@ -88,6 +94,11 @@ impl Tool {
             Self::SetPolicy => "set_policy",
             Self::JudgeText => "judge_text",
             Self::NameSpeakers => "name_speakers",
+            Self::ReadSource => "read_source",
+            Self::NoteSource => "note_source",
+            Self::SetOutline => "set_outline",
+            Self::SetScript => "set_script",
+            Self::WriteCard => "write_card",
         }
     }
 }
@@ -292,9 +303,62 @@ impl Tool {
                 )}}),
                 &["people"],
             ),
+            Self::ReadSource => schema(json!({"url": text()}), &["url"]),
+            Self::NoteSource => schema(
+                json!({
+                    "link": text(),
+                    "title": text(),
+                    "facts": {"type": "array", "description": crate::plan_ask::FACTS_SAY, "items": text()},
+                }),
+                &["link", "title", "facts"],
+            ),
+            Self::SetOutline => schema(
+                json!({"bullets": {"type": "array", "items": schema(
+                    json!({
+                        "text": text(),
+                        "sub": {"type": "array", "description": crate::plan_ask::SUB_SAYS, "items": text()},
+                    }),
+                    &["text"],
+                )}}),
+                &["bullets"],
+            ),
+            Self::SetScript => schema(
+                json!({"paragraphs": {"type": "array", "items": text()}}),
+                &["paragraphs"],
+            ),
+            Self::WriteCard => schema(json!({"svg": text()}), &["svg"]),
         }
     }
 }
+
+/// §3.14: what each step of Plan is offered. Research reads and keeps; an outline and a script are one call each;
+/// a change asked in the person's words may do any of it.
+pub fn plan_tools(step: &crate::plan_proto::Step) -> Vec<Tool> {
+    use crate::plan_proto::Step;
+    match step {
+        Step::Research => vec![
+            Tool::ReadSource,
+            Tool::WebSearch,
+            Tool::NoteSource,
+            Tool::Finish,
+        ],
+        Step::Outline => vec![Tool::SetOutline],
+        Step::Script => vec![Tool::SetScript],
+        // The card is checked as it is written, so the model may write it again before it finishes.
+        Step::Broll(_) => vec![Tool::WriteCard, Tool::Finish],
+        Step::Revise(_) => vec![
+            Tool::ReadSource,
+            Tool::WebSearch,
+            Tool::NoteSource,
+            Tool::SetOutline,
+            Tool::SetScript,
+            Tool::Finish,
+        ],
+    }
+}
+
+/// A source's story as `read_source` returns it, in bytes: a whole article, where `web_read` is a fact looked up.
+pub const READ_SOURCE_MAX_BYTES: usize = 16_000;
 
 pub fn who_tools() -> Vec<Tool> {
     vec![Tool::NameSpeakers]

@@ -1,8 +1,13 @@
-//! Plan (prototype, 2026-11-28): what a person plans before Prepare — an episode as topics, each with research, the
-//! script read from the teleprompter and what is shown while it is read. A prototype of the screen: nothing is
-//! saved, and no model is asked; [`answer`] stands in for one, so the way a change arrives can be seen.
+//! Plan: what a person plans before Prepare — an episode as topics, each with its sources and what they say, an
+//! outline, the script read from the teleprompter and what is shown while it is read. The plan is kept in the
+//! project's `plan.json`; research, outline and script are asked of the model by [`crate::plan_ask`], and
+//! B-roll is drawn there too, as an animated card; [`answer`] is the app's own part of the chat (a rule kept, a
+//! link added).
 
-#[derive(Debug, Clone, PartialEq, Default)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Episode {
     pub title: String,
     pub topics: Vec<Topic>,
@@ -13,7 +18,7 @@ pub struct Episode {
 }
 
 /// What a stretch of the script is: the few words every episode opens and closes with are no topic of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Part {
     Opening,
     #[default]
@@ -21,38 +26,72 @@ pub enum Part {
     Closing,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Topic {
     pub part: Part,
     pub title: String,
-    pub notes: String,
+    /// The person's own input: what the topic is about, what they think of it, and its links, all in one text.
+    /// It outranks what the links say.
+    pub brief: String,
     pub sources: Vec<Source>,
+    /// The points in the order they will be said.
+    pub outline: Vec<Bullet>,
     pub beats: Vec<Beat>,
+    pub brolls: Vec<Broll>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Source {
     pub link: String,
     pub used: bool,
+    /// Not one of the input's links: a page research found, or a link the script held. It stays when the input
+    /// is edited.
+    pub kept: bool,
+    /// What research read there: the page's own title and the facts kept from it.
+    pub title: String,
+    pub facts: Vec<String>,
 }
 
-/// A paragraph to say, and what is on screen from there on.
-#[derive(Debug, Clone, PartialEq, Default)]
+impl Source {
+    pub fn of(link: String) -> Source {
+        Source {
+            link,
+            used: true,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bullet {
+    pub text: String,
+    pub sub: Vec<String>,
+}
+
+/// A paragraph to say.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Beat {
     pub say: String,
-    pub show: Show,
     /// Changed by the last answer and not looked at yet.
+    #[serde(skip)]
     pub changed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
-pub enum Show {
-    #[default]
-    Nothing,
-    /// A slide as text: its title, then a line a bullet ("- …").
-    Slide(String),
-    /// An animation, by name, with its length in seconds.
-    Broll(String, u32),
+/// A piece of B-roll, placed in the script: what the person says it shows, and the animated card drawn from that.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Broll {
+    /// How many of the script's paragraphs come before it: it shows from there on.
+    pub after: usize,
+    pub about: String,
+    /// The card's file in the assets folder, where Cut's insert finds it; empty until it is drawn.
+    pub file: String,
+    /// The card's own length, its last moving moment; 0 for one that does not move.
+    pub seconds: f64,
 }
 
 /// What the chat is about: it follows what is selected, and an answer changes nothing outside it.
@@ -73,14 +112,309 @@ impl Scope {
     }
 }
 
-pub const NOTICE: &str =
-    "Prototype \u{2014} nothing is saved and no model is asked; the answers show how a change would arrive.";
 pub const ABOUT: &str = "about:";
 pub const WORDS_A_MINUTE: f64 = 150.0;
 /// A first or last stretch of at most this many words is the opening or the closing, not a topic (the news
 /// episodes open on 34 words and close on 11; their shortest topic is 52).
 pub const ASIDE_WORDS: usize = 40;
-pub const ASKS: [&str; 4] = ["Research", "Draft", "Slides", "B-roll"];
+/// A topic of the script with nothing to measure it by is asked for at this length.
+pub const TOPIC_WORDS: usize = 200;
+pub const PLAN_FILE: &str = "plan.json";
+/// The line between two topics in the script a profile's Script field holds.
+pub const DIVIDER: &str = "================";
+
+/// The three steps a topic goes through, each started by the person and checked before the next; and a change
+/// asked for in the person's own words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Research,
+    Outline,
+    Script,
+    /// One piece of B-roll, by its place among the topic's.
+    Broll(usize),
+    Revise(String),
+}
+
+impl Step {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Step::Research => "Research",
+            Step::Outline => "Outline",
+            Step::Script => "Script",
+            Step::Broll(_) => "B-roll",
+            Step::Revise(_) => "Change",
+        }
+    }
+
+    /// What the step does, after "▶ " and its name.
+    pub fn does(&self) -> &'static str {
+        match self {
+            Step::Research => "reads every link in your input and keeps its facts under it.",
+            Step::Outline => "writes the points in the order they will be said, from the facts and your input.",
+            Step::Script => "writes the words to read, following the outline, in the voice of your last episode.",
+            Step::Broll(_) => "draws every piece described here as an animated card.",
+            Step::Revise(_) => "",
+        }
+    }
+}
+
+/// What a chat message asks of the model, inside a topic: one of the three steps by its name, else a change in
+/// the person's words. `None` for what the app does itself ([`answer`]).
+pub fn step_of(asked: &str) -> Option<Step> {
+    let asked = asked.trim();
+    let lower = asked.to_lowercase();
+    let pasted = links(asked);
+    let own = lower.starts_with("remember")
+        || asked.is_empty()
+        || (!pasted.is_empty() && pasted.len() == asked.split_whitespace().count());
+    if own {
+        return None;
+    }
+    // "B-roll 2" is the second piece; "B-roll" alone the first.
+    if let Some(place) = lower.strip_prefix("b-roll") {
+        let place: usize = place.trim().parse().unwrap_or(1);
+        return Some(Step::Broll(place.saturating_sub(1)));
+    }
+    Some(
+        [Step::Research, Step::Outline, Step::Script]
+            .into_iter()
+            .find(|step| step.name().to_lowercase() == lower)
+            .unwrap_or_else(|| Step::Revise(asked.to_string())),
+    )
+}
+
+/// Why a step cannot start on this topic yet, in the words the chat says; `None` when it can.
+pub fn not_ready(topic: &Topic, step: &Step) -> Option<&'static str> {
+    let facts = topic.sources.iter().any(|source| !source.facts.is_empty());
+    match step {
+        Step::Research if !topic.sources.iter().any(|source| source.used) => {
+            Some("Research reads the links in your input: paste a link there first.")
+        }
+        Step::Outline if !facts && brief_words(&topic.brief).is_empty() => {
+            Some("An outline is made from the research or your input: run Research or write the input first.")
+        }
+        Step::Script if topic.outline.is_empty() => {
+            Some("The script follows the outline: run Outline first.")
+        }
+        Step::Broll(place)
+            if topic
+                .brolls
+                .get(*place)
+                .is_none_or(|broll| broll.about.trim().is_empty()) =>
+        {
+            Some("A piece of B-roll is drawn from its description: write what it shows first.")
+        }
+        _ => None,
+    }
+}
+
+/// What a step answered (`answered`, the topic as it was asked `asked` and then worked on) put on the topic as it
+/// is now (`held`): only what the step writes, and only where it changed it. The input, the title and the ticks
+/// are the person's and stay as they are now, typed while the step ran or not.
+pub fn take_answer(held: &mut Topic, asked: &Topic, answered: &Topic) {
+    for source in &answered.sources {
+        let was = asked.sources.iter().find(|old| old.link == source.link);
+        if was == Some(source) {
+            continue;
+        }
+        match held.sources.iter_mut().find(|now| now.link == source.link) {
+            Some(now) => {
+                now.title = source.title.clone();
+                now.facts = source.facts.clone();
+            }
+            // A page research found; a link taken out of the input meanwhile is not brought back.
+            None if source.kept => held.sources.push(source.clone()),
+            None => {}
+        }
+    }
+    if answered.outline != asked.outline {
+        held.outline = answered.outline.clone();
+    }
+    if answered.beats != asked.beats {
+        held.beats = answered.beats.clone();
+    }
+    for (place, broll) in answered.brolls.iter().enumerate() {
+        if asked.brolls.get(place) != Some(broll) {
+            if let Some(now) = held.brolls.get_mut(place) {
+                now.file = broll.file.clone();
+                now.seconds = broll.seconds;
+            }
+        }
+    }
+}
+
+/// The step a topic is at: the first of the three it holds nothing from yet; `None` once it has its script.
+pub fn next_step(topic: &Topic) -> Option<Step> {
+    if topic.beats.iter().any(|beat| !beat.say.trim().is_empty()) {
+        None
+    } else if !topic.outline.is_empty() {
+        Some(Step::Script)
+    } else if topic.sources.iter().any(|source| !source.facts.is_empty()) {
+        Some(Step::Outline)
+    } else if topic.sources.iter().any(|source| source.used) {
+        Some(Step::Research)
+    } else {
+        // No link: the outline comes from the input alone, where there is one.
+        Some(Step::Outline)
+    }
+}
+
+/// The outline as text a person edits: a line a bullet ("- "), a sub-bullet two spaces in.
+pub fn outline_text(outline: &[Bullet]) -> String {
+    let mut out = String::new();
+    for bullet in outline {
+        out.push_str(&format!("- {}\n", bullet.text));
+        for sub in &bullet.sub {
+            out.push_str(&format!("  - {sub}\n"));
+        }
+    }
+    out
+}
+
+pub fn outline_from(text: &str) -> Vec<Bullet> {
+    let mut outline: Vec<Bullet> = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let indented = line.starts_with([' ', '\t']);
+        let words = line.trim().trim_start_matches(['-', '*']).trim().to_string();
+        match outline.last_mut() {
+            Some(bullet) if indented => bullet.sub.push(words),
+            _ => outline.push(Bullet {
+                text: words,
+                sub: Vec::new(),
+            }),
+        }
+    }
+    outline
+}
+
+fn words_of(topic: &Topic) -> usize {
+    topic
+        .beats
+        .iter()
+        .map(|beat| beat.say.split_whitespace().count())
+        .sum()
+}
+
+/// How long a topic's script is asked for: as long as the episode's other topics are, to the ten; with none
+/// written, as long as the topics of `style` (the last episode's script); else [`TOPIC_WORDS`].
+pub fn target_words(episode: &Episode, at: usize, style: &str) -> usize {
+    let mean = |topics: Vec<usize>| {
+        let written: Vec<usize> = topics.into_iter().filter(|words| *words > 0).collect();
+        (!written.is_empty()).then(|| written.iter().sum::<usize>() / written.len())
+    };
+    let of = |episode: &Episode, but: Option<usize>| {
+        mean(
+            episode
+                .topics
+                .iter()
+                .enumerate()
+                .filter(|(place, topic)| Some(*place) != but && topic.part == Part::Topic)
+                .map(|(_, topic)| words_of(topic))
+                .collect(),
+        )
+    };
+    let words = of(episode, Some(at))
+        .or_else(|| of(&from_script("", style), None))
+        .unwrap_or(TOPIC_WORDS);
+    (words + 5) / 10 * 10
+}
+
+/// A piece of B-roll as the script marks it, as the person marks a screencast ("[SCREENCAST]").
+pub fn broll_mark(broll: &Broll) -> String {
+    let about = broll.about.split_whitespace().collect::<Vec<_>>().join(" ");
+    if about.is_empty() {
+        "[B-ROLL]".to_string()
+    } else {
+        format!("[B-ROLL: {about}]")
+    }
+}
+
+/// A topic's script as it is read: its paragraphs an empty line apart, each piece of B-roll marked where it is.
+pub fn topic_script(topic: &Topic) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let marks = |after: usize, parts: &mut Vec<String>| {
+        for broll in topic.brolls.iter().filter(|broll| broll.after.min(topic.beats.len()) == after) {
+            parts.push(broll_mark(broll));
+        }
+    };
+    marks(0, &mut parts);
+    for (place, beat) in topic.beats.iter().enumerate() {
+        if !beat.say.trim().is_empty() {
+            parts.push(beat.say.trim().to_string());
+        }
+        marks(place + 1, &mut parts);
+    }
+    parts.join("\n\n")
+}
+
+/// The episode as the script a profile's Script field holds: the topics a [`DIVIDER`] apart, as [`from_script`]
+/// reads it back.
+pub fn script_text(episode: &Episode) -> String {
+    episode
+        .topics
+        .iter()
+        .filter(|topic| !topic.beats.is_empty())
+        .map(topic_script)
+        .collect::<Vec<_>>()
+        .join(&format!("\n{DIVIDER}\n"))
+}
+
+/// What ▶ does for a topic, in order: research while a link of the input is unread, the outline while there is
+/// none, the script while there is none (or the outline is written anew), then every piece of B-roll described
+/// and not drawn. Empty when there is nothing left to do.
+pub fn steps_to_run(topic: &Topic) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if topic
+        .sources
+        .iter()
+        .any(|source| source.used && !source.kept && source.facts.is_empty())
+    {
+        steps.push(Step::Research);
+    }
+    if !steps.is_empty() || topic.outline.is_empty() {
+        steps.push(Step::Outline);
+    }
+    if !steps.is_empty() || topic.beats.iter().all(|beat| beat.say.trim().is_empty()) {
+        steps.push(Step::Script);
+    }
+    for (place, broll) in topic.brolls.iter().enumerate() {
+        if broll.file.is_empty() && !broll.about.trim().is_empty() {
+            steps.push(Step::Broll(place));
+        }
+    }
+    steps
+}
+
+/// The plan kept in the project; `None` where the project has none (or one that cannot be read).
+pub fn load(dir: &std::path::Path) -> Option<Episode> {
+    let mut episode: Episode =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(PLAN_FILE)).ok()?).ok()?;
+    // A plan from the day links had a box of their own (2026-12-03): each link moves into the input, where the
+    // sources are read from now, or the first word typed there would drop it.
+    for topic in &mut episode.topics {
+        let apart: Vec<String> = topic
+            .sources
+            .iter()
+            .filter(|source| !source.kept && !topic.brief.contains(&source.link))
+            .map(|source| source.link.clone())
+            .collect();
+        for link in apart {
+            if !topic.brief.is_empty() && !topic.brief.ends_with('\n') {
+                topic.brief.push('\n');
+            }
+            topic.brief.push_str(&link);
+        }
+    }
+    Some(episode)
+}
+
+pub fn save(dir: &std::path::Path, episode: &Episode) -> Result<(), String> {
+    let file = dir.join(PLAN_FILE);
+    let text = serde_json::to_string_pretty(episode).map_err(|why| why.to_string())?;
+    // A session not saved yet has no folder: the plan is the first thing in it.
+    std::fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
+    std::fs::write(&file, text).map_err(|why| format!("{}: {why}", file.display()))
+}
 
 /// A line of five or more `=` and nothing else: where a script of several topics is divided.
 fn divides(line: &str) -> bool {
@@ -133,7 +467,10 @@ pub fn from_script(title: &str, script: &str) -> Episode {
                 title: named_after(chunk.trim()),
                 sources: links(chunk)
                     .into_iter()
-                    .map(|link| Source { link, used: true })
+                    .map(|link| Source {
+                        kept: true,
+                        ..Source::of(link)
+                    })
                     .collect(),
                 beats,
                 ..Default::default()
@@ -193,29 +530,6 @@ fn topic_count(episode: &Episode) -> usize {
         .count()
 }
 
-/// What the window opens on with no script to read: three topics at three stages of work.
-pub fn sample() -> Episode {
-    let mut episode = from_script(
-        "Blockchain #9 \u{00b7} Lecture \u{00b7} DAO",
-        "A DAO is an organisation whose rules are a smart contract. Nobody can change them alone.\n\n\
-         Members hold tokens, and the tokens are the membership.\n\
-         =====\n\
-         Members vote with their tokens. A proposal needs a quorum before it counts.\n\n\
-         Compound asks for four percent of all tokens: https://compound.finance/governance\n\
-         =====\n",
-    );
-    episode.topics[0].title = "What is a DAO".into();
-    episode.topics[1].title = "Voting".into();
-    episode.topics[0].beats[0].show =
-        Show::Slide("What is a DAO?\n- Rules are code\n- Nobody decides alone".into());
-    episode.topics[0].notes = "A DAO's rules are enforced by a contract, not by a board.".into();
-    episode.topics.push(Topic {
-        title: "The 2016 hack".into(),
-        ..Default::default()
-    });
-    episode
-}
-
 pub fn speaking_seconds(text: &str) -> u32 {
     (text.split_whitespace().count() as f64 / WORDS_A_MINUTE * 60.0).round() as u32
 }
@@ -232,31 +546,18 @@ fn counted(count: usize, one: &str) -> Option<String> {
     (count > 0).then(|| format!("{count} {one}{}", if count == 1 { "" } else { "s" }))
 }
 
-fn slides(topic: &Topic) -> usize {
-    topic
-        .beats
-        .iter()
-        .filter(|beat| matches!(beat.show, Show::Slide(_)))
-        .count()
-}
-
-fn brolls(topic: &Topic) -> usize {
-    topic
-        .beats
-        .iter()
-        .filter(|beat| matches!(beat.show, Show::Broll(..)))
-        .count()
-}
-
 /// What a topic holds, on its card: only what is there, and "empty" for a topic that is a name so far.
 pub fn topic_face(topic: &Topic) -> String {
     let seconds = topic_seconds(topic);
     let parts: Vec<String> = [
         (seconds > 0).then(|| crate::sources::length_face(f64::from(seconds))),
-        counted(slides(topic), "slide"),
-        (brolls(topic) > 0).then(|| format!("{} B-roll", brolls(topic))),
+        (!topic.brolls.is_empty()).then(|| format!("{} B-roll", topic.brolls.len())),
         counted(topic.sources.len(), "source"),
-        (!topic.notes.trim().is_empty()).then(|| "notes".to_string()),
+        counted(
+            topic.sources.iter().map(|source| source.facts.len()).sum(),
+            "fact",
+        ),
+        counted(topic.outline.len(), "bullet"),
     ]
     .into_iter()
     .flatten()
@@ -270,13 +571,11 @@ pub fn topic_face(topic: &Topic) -> String {
 
 pub fn totals(episode: &Episode) -> String {
     let seconds: u32 = episode.topics.iter().map(topic_seconds).sum();
-    let slides: usize = episode.topics.iter().map(slides).sum();
-    let brolls: usize = episode.topics.iter().map(brolls).sum();
+    let brolls: usize = episode.topics.iter().map(|topic| topic.brolls.len()).sum();
     let mut parts = vec![
         counted(topic_count(episode), "topic").unwrap_or_else(|| "no topics".to_string()),
         crate::sources::length_face(f64::from(seconds)),
     ];
-    parts.extend(counted(slides, "slide"));
     if brolls > 0 {
         parts.push(format!("{brolls} B-roll"));
     }
@@ -363,164 +662,28 @@ pub fn answer(episode: &mut Episode, scope: Scope, asked: &str) -> Reply {
             return no_topic("A source");
         };
         let before = topic.sources.len();
+        // Into the input, where every link of the topic stands.
         for link in pasted {
-            if !topic.sources.iter().any(|held| held.link == link) {
-                topic.sources.push(Source { link, used: true });
+            if !topic.brief.contains(&link) {
+                if !topic.brief.is_empty() && !topic.brief.ends_with('\n') {
+                    topic.brief.push('\n');
+                }
+                topic.brief.push_str(&link);
             }
         }
+        sync_links(topic);
         let added = topic.sources.len() - before;
         return Reply {
-            said: "Added to this topic's sources. A model would read it now.".to_string(),
+            said: "Added to this topic's input. Research reads it.".to_string(),
             change: Some(format!("Research: {added} source(s) added")),
         };
     }
-    match lower.as_str() {
-        "research" => {
-            let Some(topic) = scope.topic().and_then(|at| episode.topics.get_mut(at)) else {
-                return no_topic("Research");
-            };
-            topic.notes = format!(
-                "(prototype) Notes on \"{}\" would stand here: what the sources say, each fact with its source.",
-                topic.title
-            );
-            if topic.sources.is_empty() {
-                topic.sources.push(Source {
-                    link: "https://example.org/a-source-the-model-read".to_string(),
-                    used: true,
-                });
-            }
-            Reply {
-                said: "Read the sources and wrote notes.".to_string(),
-                change: Some(format!(
-                    "Research: notes written, {} source(s)",
-                    topic.sources.len()
-                )),
-            }
-        }
-        "draft" => {
-            let Some(topic) = scope.topic().and_then(|at| episode.topics.get_mut(at)) else {
-                return no_topic("A draft");
-            };
-            if !topic.beats.is_empty() {
-                return Reply {
-                    said: "This topic has a script. Say what to change in it.".to_string(),
-                    change: None,
-                };
-            }
-            topic.beats = [
-                format!("(prototype) An opening paragraph on \"{}\".", topic.title),
-                "(prototype) The main point, from the notes.".to_string(),
-                "(prototype) A closing sentence that leads to the next topic.".to_string(),
-            ]
-            .into_iter()
-            .map(|say| Beat {
-                say,
-                changed: true,
-                ..Default::default()
-            })
-            .collect();
-            Reply {
-                said: "Drafted from the notes and the series context.".to_string(),
-                change: Some("Script: 3 paragraphs added".to_string()),
-            }
-        }
-        "slides" => {
-            let Some(topic) = scope.topic().and_then(|at| episode.topics.get_mut(at)) else {
-                return no_topic("Slides");
-            };
-            let bullets: Vec<String> = topic
-                .beats
-                .iter()
-                .take(4)
-                .map(|beat| {
-                    let words: Vec<&str> = beat.say.split_whitespace().take(5).collect();
-                    format!("- {}", words.join(" ").trim_end_matches(['.', ',']))
-                })
-                .collect();
-            let Some(first) = topic.beats.first_mut() else {
-                return Reply {
-                    said: "No script to make slides from yet.".to_string(),
-                    change: None,
-                };
-            };
-            first.show = Show::Slide(format!("{}\n{}", topic.title, bullets.join("\n")));
-            first.changed = true;
-            Reply {
-                said: "One slide, a bullet a paragraph.".to_string(),
-                change: Some("Slides: 1 written".to_string()),
-            }
-        }
-        "b-roll" => {
-            let Some(topic) = scope.topic().and_then(|at| episode.topics.get_mut(at)) else {
-                return no_topic("B-roll");
-            };
-            // Over the paragraph the cursor is in, else the first one with nothing shown yet.
-            let beat = match scope {
-                Scope::Beat(_, beat) => beat,
-                _ => topic
-                    .beats
-                    .iter()
-                    .position(|beat| beat.show == Show::Nothing)
-                    .unwrap_or(0),
-            };
-            let Some(beat) = topic.beats.get_mut(beat) else {
-                return Reply {
-                    said: "No paragraph to show it over yet.".to_string(),
-                    change: None,
-                };
-            };
-            beat.show = Show::Broll("animation".to_string(), 12);
-            beat.changed = true;
-            Reply {
-                said: "An animation for this paragraph, 12 seconds.".to_string(),
-                change: Some("B-roll: 1 clip added".to_string()),
-            }
-        }
-        _ if ["short", "k\u{00fc}rz", "cut"]
-            .iter()
-            .any(|word| lower.contains(word)) =>
-        {
-            let before: u32 = episode.topics.iter().map(topic_seconds).sum();
-            let within = |topic: usize, beat: usize| match scope {
-                Scope::Series => false,
-                Scope::Episode => true,
-                Scope::Topic(held) => held == topic,
-                Scope::Beat(held, at) => held == topic && at == beat,
-            };
-            let mut touched = 0;
-            for (at, topic) in episode.topics.iter_mut().enumerate() {
-                for (place, beat) in topic.beats.iter_mut().enumerate() {
-                    let shorter = first_sentence(&beat.say);
-                    if within(at, place) && shorter != beat.say {
-                        beat.say = shorter;
-                        beat.changed = true;
-                        touched += 1;
-                    }
-                }
-            }
-            let after: u32 = episode.topics.iter().map(topic_seconds).sum();
-            if touched == 0 {
-                return Reply {
-                    said: "Nothing here to shorten.".to_string(),
-                    change: None,
-                };
-            }
-            Reply {
-                said: "Kept the first sentence of each paragraph.".to_string(),
-                change: Some(format!(
-                    "Script: {touched} paragraph(s) shortened, {} shorter",
-                    crate::sources::length_face(f64::from(before.saturating_sub(after)))
-                )),
-            }
-        }
-        _ => Reply {
-            said: format!(
-                "(prototype) A model would answer this about {}. Try \"shorter\", \"remember \u{2026}\", a link, or \
-                 the buttons below.",
-                scope_face(episode, scope)
-            ),
-            change: None,
-        },
+    Reply {
+        said: format!(
+            "Open a topic to ask for a change in {}: Research, Outline, Script and B-roll work on one topic.",
+            scope_face(episode, scope)
+        ),
+        change: None,
     }
 }
 
@@ -563,19 +726,27 @@ pub fn move_topic(episode: &mut Episode, topic: usize, down: bool) -> bool {
     true
 }
 
-/// By hand: a link put on a topic as one of its sources; `false` for what is no link, or one it has.
-pub fn add_link(episode: &mut Episode, topic: usize, typed: &str) -> bool {
-    let (Some(link), Some(topic)) = (
-        links(typed).into_iter().next(),
-        episode.topics.get_mut(topic),
-    ) else {
-        return false;
-    };
-    if topic.sources.iter().any(|held| held.link == link) {
-        return false;
+/// The input's own words, its links left out: what a card shows, and what an outline can be made from alone.
+pub fn brief_words(brief: &str) -> String {
+    brief
+        .split_whitespace()
+        .filter(|word| !word.starts_with("http://") && !word.starts_with("https://"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The topic's sources follow the links in its input: a link written there is a source, one taken out is none
+/// any more (and what was read from it goes with it); a page research found stays.
+pub fn sync_links(topic: &mut Topic) {
+    let written = links(&topic.brief);
+    topic
+        .sources
+        .retain(|source| source.kept || written.contains(&source.link));
+    for link in written {
+        if !topic.sources.iter().any(|held| held.link == link) {
+            topic.sources.push(Source::of(link));
+        }
     }
-    topic.sources.push(Source { link, used: true });
-    true
 }
 
 /// The series an episode is of, as the folders beside it say today: its context, and every episode with its
@@ -624,6 +795,18 @@ pub fn context_of(template: &str) -> String {
         .to_string()
 }
 
+/// A User Context as it is sent, without the script it carries: Plan writes the script, it does not read last
+/// week's as this week's.
+pub fn context_without_script(context: &str) -> String {
+    context
+        .lines()
+        .take_while(|line| !line.contains("SCRIPT START"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
 pub fn listed(name: &str, open: bool, episode: &Episode) -> Listed {
     Listed {
         name: name.to_string(),
@@ -639,28 +822,62 @@ pub fn listed(name: &str, open: bool, episode: &Episode) -> Listed {
 
 /// Read off the folders beside the open project, each project's file as it stands and nothing written: the
 /// projects of the same kind by their names, in their order.
-pub fn series_of(open: &std::path::Path) -> Series {
-    let script_and_profile = |dir: &std::path::Path| -> (String, String, String) {
-        let read = std::fs::read_to_string(dir.join(crate::project::PROJECT_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-        let profile = read.as_ref().map(|held| &held["profile"]);
-        let text = |held: Option<&serde_json::Value>| {
-            held.and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        (
-            text(profile.map(|profile| &profile["values"]["script"])),
-            text(profile.map(|profile| &profile["name"])),
-            text(profile.map(|profile| &profile["template"])),
-        )
-    };
-    let folder = |dir: &std::path::Path| {
-        dir.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+fn script_and_profile(dir: &std::path::Path) -> (String, String, String) {
+    let read = std::fs::read_to_string(dir.join(crate::project::PROJECT_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let profile = read.as_ref().map(|held| &held["profile"]);
+    let text = |held: Option<&serde_json::Value>| {
+        held.and_then(serde_json::Value::as_str)
             .unwrap_or_default()
+            .to_string()
     };
+    (
+        text(profile.map(|profile| &profile["values"]["script"])),
+        text(profile.map(|profile| &profile["name"])),
+        text(profile.map(|profile| &profile["template"])),
+    )
+}
+
+fn folder(dir: &std::path::Path) -> String {
+    dir.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// How the person writes: the script of the last episode of the same kind before this one, read off the folders
+/// beside it. Empty where there is none.
+pub fn style_of(open: &std::path::Path) -> String {
+    let name = folder(open);
+    let Some(kind) = kind_of(&name) else {
+        return String::new();
+    };
+    let mut beside: Vec<std::path::PathBuf> = open
+        .parent()
+        .and_then(|parent| std::fs::read_dir(parent).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path != open && kind_of(&folder(path)) == Some(kind))
+        .collect();
+    beside.sort();
+    let scripts: Vec<(bool, String)> = beside
+        .iter()
+        .map(|dir| (dir.as_path() < open, script_and_profile(dir).0))
+        .filter(|(_, script)| !script.trim().is_empty())
+        .collect();
+    // The one just before this episode; an episode with none before it takes the nearest after.
+    scripts
+        .iter()
+        .rev()
+        .find(|(before, _)| *before)
+        .or_else(|| scripts.first())
+        .map(|(_, script)| script.clone())
+        .unwrap_or_default()
+}
+
+pub fn series_of(open: &std::path::Path) -> Series {
     let name = folder(open);
     let (_, profile, template) = script_and_profile(open);
     let Some(kind) = kind_of(&name) else {

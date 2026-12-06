@@ -1,11 +1,18 @@
-//! Plan (prototype): the episode read off a script, what its cards say, the chat's stand-in for a model, which
-//! changes nothing outside what is selected, and the window with its two panes.
+//! Plan: the episode read off a script, what its cards say, the chat's own answers, which change nothing outside
+//! what is selected, which messages are the model's, and the window with its two panes.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::common;
-use naivepost::plan_proto::{self as plan, Scope, Show};
+use naivepost::plan_proto::{self as plan, Scope};
+
+const DAO: &str = "A DAO is an organisation whose rules are a smart contract. Nobody can change them alone.\n\n\
+Members hold tokens, and the tokens are the membership.\n\
+=====\n\
+Members vote with their tokens. A proposal needs a quorum before it counts.\n\n\
+Compound asks for four percent of all tokens: https://compound.finance/governance\n\
+=====\n";
 
 const SCRIPT: &str = "This is a weekly segment. Today: two stories.\n\
 ==========\n\
@@ -69,32 +76,34 @@ fn plan_proto_an_episode_is_read_off_the_script_as_it_is_pasted_today() {
         plan::scope_face(&episode, Scope::Beat(1, 0)),
         "1 Last week, we saw why self-hosting \u{00b7} paragraph 1"
     );
-    assert_eq!(plan::sample().topics.len(), 3, "no script: a sample");
 }
 
 /// An answer changes what is selected and nothing else, and the change is counted by the app.
 #[test]
 fn plan_proto_an_answer_changes_nothing_outside_what_is_selected() {
     let mut episode = plan::from_script("10-news", SCRIPT);
-    let untouched = episode.topics[0].clone();
-    let reply = plan::answer(&mut episode, Scope::Beat(1, 0), "shorter please");
-    assert_eq!(
-        reply.change.as_deref(),
-        Some("Script: 1 paragraph(s) shortened, 0:02 shorter")
-    );
-    assert_eq!(
-        episode.topics[1].beats[0].say,
-        "Last week, we saw why self-hosting matters."
-    );
-    assert!(episode.topics[1].beats[0].changed, "marked until looked at");
-    assert_eq!(episode.topics[0], untouched, "another topic is not touched");
 
-    // A question changes nothing, and says no change.
+    // The three steps by their names and a change in the person's words are the model's; a rule, a link and
+    // what is not built yet are the app's own.
+    assert_eq!(plan::step_of("Research"), Some(plan::Step::Research));
+    assert_eq!(plan::step_of("outline"), Some(plan::Step::Outline));
+    assert_eq!(plan::step_of(" Script "), Some(plan::Step::Script));
+    assert_eq!(
+        plan::step_of("shorter please"),
+        Some(plan::Step::Revise("shorter please".to_string()))
+    );
+    // A piece of B-roll is asked for by its place among the topic's.
+    assert_eq!(plan::step_of("B-roll"), Some(plan::Step::Broll(0)));
+    assert_eq!(plan::step_of("b-roll 3"), Some(plan::Step::Broll(2)));
+    for own in ["remember: no jargon", "https://example.org/a", ""] {
+        assert_eq!(plan::step_of(own), None, "{own:?} is the app's");
+    }
+
+    // Outside a topic a change has nothing to work on: said, and nothing changed.
     let before = episode.clone();
-    let reply = plan::answer(&mut episode, Scope::Topic(1), "is this accurate?");
+    let reply = plan::answer(&mut episode, Scope::Episode, "shorter please");
     assert_eq!(reply.change, None);
-    assert!(!episode.topics[1].beats[0].changed, "the last mark is gone");
-    episode.topics[1].beats[0].changed = before.topics[1].beats[0].changed;
+    assert!(reply.said.starts_with("Open a topic"));
     assert_eq!(episode, before);
 
     // A pasted link is a source of the open topic; with no topic open it has nowhere to go.
@@ -121,54 +130,56 @@ fn plan_proto_an_answer_changes_nothing_outside_what_is_selected() {
         Some("Series context: 1 rule added (1)")
     );
     assert_eq!(episode.series_rules, ["open with last week"]);
+    // The links are part of the input: one written there is a source, once; one taken out is none any more,
+    // and what was read from it goes with it. The link the script held, and a page research found, stay.
+    assert_eq!(episode.topics[2].brief, "https://example.org/shaders", "pasted in the chat, it is in the input");
+    assert_eq!(episode.topics[1].sources.len(), 1, "the link the script held");
+    episode.topics[1].brief = "My view.\nhttps://example.org/a https://example.org/b, https://example.org/a".to_string();
+    plan::sync_links(&mut episode.topics[1]);
+    let links = |topic: &plan::Topic| -> Vec<String> {
+        topic.sources.iter().map(|source| source.link.clone()).collect()
+    };
     assert_eq!(
-        plan::answer(&mut episode, Scope::Series, "shorter").change,
-        None,
-        "nothing of an episode is changed from the series"
+        links(&episode.topics[1]),
+        ["https://example.org/self-hosting", "https://example.org/a", "https://example.org/b"]
     );
-    // A link by hand, with no model: a source of its topic, once.
-    assert!(plan::add_link(&mut episode, 1, "see https://example.org/a"));
-    assert!(!plan::add_link(&mut episode, 1, "https://example.org/a"));
-    assert!(!plan::add_link(&mut episode, 1, "not a link"));
-    assert_eq!(episode.topics[1].sources.len(), 2);
+    episode.topics[1].sources[1].facts = vec!["A fact.".to_string()];
+    episode.topics[1].brief = "My view. https://example.org/b".to_string();
+    plan::sync_links(&mut episode.topics[1]);
+    assert_eq!(
+        links(&episode.topics[1]),
+        ["https://example.org/self-hosting", "https://example.org/b"]
+    );
+    assert_eq!(plan::brief_words(&episode.topics[1].brief), "My view.");
 
-    // The usual requests, each a topic's.
-    assert_eq!(
-        plan::answer(&mut episode, Scope::Topic(2), "Slides")
-            .change
-            .as_deref(),
-        Some("Slides: 1 written")
-    );
-    assert!(matches!(episode.topics[2].beats[0].show, Show::Slide(_)));
-    assert_eq!(
-        plan::answer(&mut episode, Scope::Beat(1, 1), "B-roll")
-            .change
-            .as_deref(),
-        Some("B-roll: 1 clip added")
-    );
-    assert_eq!(
-        episode.topics[1].beats[1].show,
-        Show::Broll("animation".into(), 12)
-    );
     let at = plan::add_topic(&mut episode);
     assert_eq!(at, 3, "before the closing");
+    // Each step waits for the one before it, and says what is missing.
+    let empty = episode.topics[at].clone();
     assert_eq!(
-        plan::answer(&mut episode, Scope::Topic(at), "Draft")
-            .change
-            .as_deref(),
-        Some("Script: 3 paragraphs added")
+        plan::not_ready(&empty, &plan::Step::Research),
+        Some("Research reads the links in your input: paste a link there first.")
     );
+    assert!(plan::not_ready(&empty, &plan::Step::Outline).is_some());
+    assert!(plan::not_ready(&empty, &plan::Step::Script).is_some());
+    let mut written = empty.clone();
+    written.brief = "My own view of it.".to_string();
+    assert_eq!(plan::not_ready(&written, &plan::Step::Outline), None, "from the input alone");
+    // A piece of B-roll is drawn from its description, and waits for one.
     assert_eq!(
-        plan::answer(&mut episode, Scope::Topic(at), "Research")
-            .change
-            .as_deref(),
-        Some("Research: notes written, 1 source(s)")
+        plan::not_ready(&written, &plan::Step::Broll(0)),
+        Some("A piece of B-roll is drawn from its description: write what it shows first.")
     );
-    assert_eq!(
-        plan::answer(&mut episode, Scope::Episode, "Draft").change,
-        None,
-        "a draft is a topic's"
-    );
+    written.brolls.push(plan::Broll::default());
+    assert!(plan::not_ready(&written, &plan::Step::Broll(0)).is_some());
+    written.brolls[0].about = "A timeline.".to_string();
+    assert_eq!(plan::not_ready(&written, &plan::Step::Broll(0)), None);
+    assert_eq!(plan::topic_face(&written), "1 B-roll");
+    written.outline = plan::outline_from("- One\n  - a detail\n- Two\n");
+    assert_eq!(plan::not_ready(&written, &plan::Step::Script), None);
+    assert_eq!(written.outline.len(), 2);
+    assert_eq!(written.outline[0].sub, ["a detail"]);
+    assert_eq!(plan::outline_text(&written.outline), "- One\n  - a detail\n- Two\n");
     // By hand, with no model: moved and removed.
     assert!(plan::move_topic(&mut episode, at, false));
     assert!(!plan::move_topic(&mut episode, 0, false), "the first stays");
@@ -253,7 +264,16 @@ fn plan_proto_the_tab_stands_before_prepare_and_a_chat_change_can_be_undone() {
 
     common::pin_private_cwd();
     common::one_app_round(|app| {
-        let window = ui::build_window(app, &naivepost::project::Project::default(), "");
+        // A project whose profile holds this week's script, as it is pasted today.
+        let project = naivepost::project::Project {
+            profile: Some(naivepost::project::ProfileUse {
+                name: "Talk".to_string(),
+                values: [("script".to_string(), DAO.to_string())].into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let window = ui::build_window(app, &project, "");
         window.present();
         common::settle();
         let find = |name: &str| common::find_named(&window, name);
@@ -333,72 +353,117 @@ fn plan_proto_the_tab_stands_before_prepare_and_a_chat_change_can_be_undone() {
             "the tab says what it is"
         );
 
-        // On Plan the run bar, which runs a step, is put away; the shell is still on Prepare.
+        // On Plan the run bar stays, as on every tab; the shell is still on Prepare.
         stack.set_visible_child_name(ui::plan_proto_window::TAB);
         common::settle();
-        assert!(!run_bar.is_visible());
+        assert!(run_bar.is_visible());
         assert_eq!(ui::state(&window).page, naivepost::shell::Page::Prepare);
 
-        // No script in the project: the sample, as an overview of three cards, the chat about the episode.
-        assert_eq!(text("plan-notice"), plan::NOTICE);
-        for card in 0..3 {
+        // The script's two topics as an overview of two cards, and no bar, no hand-over button over the page.
+        assert!(find("plan-notice").is_none() && find("plan-to-prepare").is_none() && find("plan-about").is_none());
+        // The upper right is the script: the episode's, every topic's in a row.
+        assert_eq!(text("plan-script-head"), "Script \u{00b7} 47 words \u{00b7} 0:19");
+        assert!(text("plan-script-whole").starts_with("A DAO is an organisation"));
+        for card in 0..2 {
             assert!(find(&format!("plan-topic-{card}")).is_some());
         }
-        assert_eq!(text("plan-topic-face-2"), "empty");
-        assert_eq!(text("plan-about"), "about: the episode");
+        assert!(find("plan-topic-2").is_none());
+        assert!(find("plan-profile").is_some(), "the profile is chosen here too");
 
         // One level up is the series: what it is, and every episode of it with its topics.
         let back = || -> gtk::Button { find("plan-back").unwrap().downcast().unwrap() };
         assert_eq!(back().label().as_deref(), Some("\u{2190} Series"));
         press("plan-back");
         assert!(!back().is_visible(), "nothing is above the series");
-        assert_eq!(text("plan-about"), "about: the series");
         assert_eq!(
             text("plan-series-context"),
             "No profile says what this series is yet."
         );
-        assert!(
-            find("plan-episode-0").is_some(),
-            "the open episode is listed"
-        );
-        assert_eq!(
-            text("plan-series-totals"),
-            "1 episode(s) \u{00b7} 3 topic(s)"
-        );
+        assert!(find("plan-episode-0").is_some(), "the open episode is listed");
+        assert_eq!(text("plan-series-totals"), "1 episode(s) \u{00b7} 2 topic(s)");
         press("plan-episode-open");
-        assert_eq!(text("plan-about"), "about: the episode");
 
-        // A link by hand, on the topic's card: a source of it.
-        let link: gtk::Entry = find("plan-link-1").unwrap().downcast().unwrap();
-        link.set_text("https://example.org/voting");
-        link.emit_activate();
-        common::settle();
-        assert_eq!(text("plan-topic-face-1"), "0:09 \u{00b7} 2 sources");
+        // A card shows, short: what it holds, and nothing to edit.
+        assert_eq!(text("plan-topic-face-1"), "0:09 \u{00b7} 1 source");
+        assert!(find("plan-topic-input-1").is_none(), "no words of the person's yet");
 
-        // A card opens its topic: the script beside what is shown, and the chat follows.
+        // A topic is one page, no tabs: its input, its outline; the script at the upper right.
         press("plan-open-1");
         assert_eq!(back().label().as_deref(), Some("\u{2190} Overview"));
-        assert_eq!(text("plan-about"), "about: 2 Voting");
+        assert!(!find("plan-profile").unwrap().is_visible(), "the profile is chosen on the overview only");
+        for gone in ["plan-tab-research", "plan-tab-outline", "plan-tab-broll", "plan-run-outline-says"] {
+            assert!(find(gone).is_none(), "{gone}");
+        }
+        assert_eq!(said("plan-brief"), "");
+        assert_eq!(said("plan-outline"), "", "no outline yet");
+        assert_eq!(text("plan-script-head"), "Script \u{00b7} 22 words \u{00b7} 0:09");
         let whole = said("plan-say-1-0");
         assert_eq!(
             whole,
             "Members vote with their tokens. A proposal needs a quorum before it counts."
         );
-        assert!(find("plan-add-slide-1-0").is_some(), "nothing shown yet");
 
-        // A message: one job, then the change the app counted, the text changed and marked.
+        // The window's own \u{25b6} runs Plan, as it runs every tab's step: the bar stays, with ↺ at rest.
+        let button = |name: &str| -> gtk::Button { find(name).unwrap().downcast().unwrap() };
+        assert!(run_bar.is_visible());
+        assert!(button("play-button").is_sensitive());
+        assert_eq!(
+            button("play-button").tooltip_text().as_deref(),
+            Some(ui::plan_proto_window::RUN_TIP)
+        );
+        assert!(!button("stop-button").is_sensitive());
+        // It runs what is still to do, in order; the first that has nothing to work from asks no model, says
+        // why, and the rest wait: this topic has a link but nothing read and no words of the person's.
+        button("play-button").emit_clicked();
+        wait();
+        assert!(find("plan-working").is_none());
+        let lines: Vec<String> = (0..12)
+            .filter(|at| find(&format!("plan-said-{at}")).is_some())
+            .map(|at| text(&format!("plan-said-{at}")))
+            .collect();
+        assert_eq!(
+            lines,
+            ["An outline is made from the research or your input: run Research or write the input first."]
+        );
+        assert!(find("plan-ask-Research").is_none(), "no buttons under the chat");
+        // The input is the words and the links together.
+        let brief: gtk::TextView = find("plan-brief").unwrap().downcast().unwrap();
+        brief
+            .buffer()
+            .set_text("Voting is the point.\nhttps://example.org/voting https://example.org/quorum");
+        common::settle();
+
+        // One click on a paragraph puts a piece of B-roll after it, described in the person's words.
+        assert!(find("plan-broll-0").is_none());
+        press("plan-add-broll-0");
+        assert!(find("plan-broll-0").is_some());
+        assert_eq!(said("plan-broll-about-0"), "");
+        let about: gtk::TextView = find("plan-broll-about-0").unwrap().downcast().unwrap();
+        about.buffer().set_text("A bar that fills to four percent.");
+        common::settle();
+        assert!(
+            text("plan-script-head").starts_with("Script \u{00b7} 22 words"),
+            "a B-ROLL mark is not said"
+        );
+
+        // A message of the app's own: one job, then the change the app counted, and it is kept in the project.
         let entry: gtk::Entry = find("plan-chat-entry").unwrap().downcast().unwrap();
-        entry.set_text("shorter");
+        entry.set_text("remember: no jargon");
         entry.emit_activate();
         assert!(find("plan-working").is_some(), "one job at a time, said");
         wait();
         assert!(find("plan-working").is_none());
-        assert_eq!(
-            said("plan-say-1-0"),
-            "Members vote with their tokens.",
-            "the answer changed the open topic"
-        );
-        assert!(find("plan-say-1-0").unwrap().has_css_class("plan-changed"));
+        common::real_input::drain(Duration::from_millis(1500), Duration::from_secs(5));
+        let kept = plan::load(&naivepost::startup::open_dir()).expect("the plan is in the project");
+        assert_eq!(kept.topics.len(), 2);
+        assert_eq!(kept.rules, ["no jargon"]);
+        assert_eq!(kept.topics[1].brolls[0].about, "A bar that fills to four percent.");
+        assert_eq!(kept.topics[1].brolls[0].after, 1, "after the first paragraph");
+        assert_eq!(kept.topics[1].sources.len(), 3, "the script's link and the two written in the input");
+        assert!(kept.topics[1].brief.starts_with("Voting is the point."));
+        assert!(plan::script_text(&kept).contains(
+            "before it counts.\n\n[B-ROLL: A bar that fills to four percent.]\n\nCompound asks"
+        ));
         let change = (0..12)
             .find(|at| find(&format!("plan-change-{at}")).is_some())
             .expect("the chat names the change");
@@ -406,18 +471,11 @@ fn plan_proto_the_tab_stands_before_prepare_and_a_chat_change_can_be_undone() {
         press(&format!("plan-change-undo-{change}"));
         assert_eq!(said("plan-say-1-0"), whole);
 
-        // A usual request is the same message, written for the person.
-        press("plan-ask-Slides");
-        wait();
-        assert!(said("plan-slide-1-0").starts_with("Voting\n- Members vote"));
-        press("plan-undo");
-        assert!(find("plan-slide-1-0").is_none());
-
         // Back to the overview, where a topic is added by hand, with no model.
         press("plan-back");
-        assert_eq!(text("plan-about"), "about: the episode");
+        assert!(find("plan-profile").unwrap().is_visible());
         press("plan-add-topic");
-        assert_eq!(text("plan-about"), "about: 4 New topic");
+        assert!(text("plan-title").ends_with("3 New topic"));
 
         // Back on Prepare: the run bar is there again, and what was planned is still on its tab.
         stack.set_visible_child_name("Prepare");
@@ -426,7 +484,7 @@ fn plan_proto_the_tab_stands_before_prepare_and_a_chat_change_can_be_undone() {
         assert_eq!(ui::state(&window).page, naivepost::shell::Page::Prepare);
         stack.set_visible_child_name(ui::plan_proto_window::TAB);
         common::settle();
-        assert_eq!(text("plan-about"), "about: 4 New topic");
+        assert!(text("plan-title").ends_with("3 New topic"));
         window.close();
         RAN.store(true, Ordering::SeqCst);
     });

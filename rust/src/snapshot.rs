@@ -17,6 +17,8 @@ use crate::ui;
 
 fn screen_page(screen: &str) -> Option<&'static str> {
     match screen {
+        // The Plan tab is no page of the shell: the window opens on Prepare and the tab is shown over it.
+        "02-plan" | "02-plan-new" | "02-plan-topic" => Some("Prepare"),
         "03-window" | "03-settings" | "03-sources" | "03-new-confirm" | "03-profiles" => {
             Some("Prepare")
         }
@@ -100,6 +102,9 @@ pub fn run(
                 model.clone()
             };
         let window = ui::build_window(app, &staged_model, page);
+        if crate::snapshot_plan::is_plan(&screen) {
+            crate::snapshot_plan::stage(&window, &screen);
+        }
         if let Some(loaded) = layout::Tree::new(&dir).ok().and_then(|tree| cut::load(&tree).ok()) {
             ui::seed_review_cut( &loaded);
             // `build_window` drew the camera rows before the seed landed.
