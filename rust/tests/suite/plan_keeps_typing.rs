@@ -96,3 +96,28 @@ fn sec_03_shell_plan_s5_an_answer_leaves_what_was_typed_while_it_ran() {
     assert_eq!(links, ["https://example.org/a", "https://example.org/found"]);
     assert_eq!(now.sources[0].facts, ["A fact of a."]);
 }
+
+/// A card drawn lands on the piece it was drawn for, found by its words: a piece taken out meanwhile moves the
+/// rest (first build: the card went to whichever piece was at its place by then, here none).
+#[test]
+fn sec_03_shell_plan_s5_a_card_lands_on_its_piece_when_another_is_taken_out() {
+    let piece = |about: &str| plan::Broll {
+        after: 1,
+        about: about.to_string(),
+        ..Default::default()
+    };
+    let asked = Topic {
+        brolls: vec![piece("A map."), piece("A timeline.")],
+        ..Default::default()
+    };
+    let mut answered = asked.clone();
+    answered.brolls[1].file = "/p/assets/13-news-topic-2.svg".to_string();
+    answered.brolls[1].seconds = 8.0;
+    let mut now = asked.clone();
+    now.brolls.remove(0);
+    plan::take_answer(&mut now, &asked, &answered);
+    assert_eq!(now.brolls.len(), 1);
+    assert_eq!(now.brolls[0].about, "A timeline.");
+    assert_eq!(now.brolls[0].file, "/p/assets/13-news-topic-2.svg");
+    assert_eq!(now.brolls[0].seconds, 8.0);
+}

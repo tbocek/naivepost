@@ -18,6 +18,8 @@ fn window_round() {
         RAN_LIVE.store(true, std::sync::atomic::Ordering::SeqCst);
         check_rename_moves_the_window_too(app);
         RAN_RENAME.store(true, std::sync::atomic::Ordering::SeqCst);
+        check_plan_follows_a_rename(app);
+        RAN_PLAN.store(true, std::sync::atomic::Ordering::SeqCst);
         check_refused_move_leaves_the_folder_alone(app);
         RAN_REFUSED_MOVE.store(true, std::sync::atomic::Ordering::SeqCst);
         check_button_refused_during_a_run(app);
@@ -27,6 +29,7 @@ fn window_round() {
 
 static RAN_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RAN_PLAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_REFUSED_MOVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAN_BUTTON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -190,6 +193,48 @@ fn check_rename_moves_the_window_too(app: &adw::Application) {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// Plan follows a rename too: typed on Plan, saved under a new name while it shows, typed on, the plan is written
+/// into the renamed folder and the old one is not made anew for it (first build: Plan kept the old folder).
+fn check_plan_follows_a_rename(app: &adw::Application) {
+    let root = temp_dir("f10-plan");
+    let mar = plant(&naivepost::startup::session_dir(&root));
+    let (window, _open) = window_at(app, &root);
+    let session = ui::session_handle();
+    let stack: adw::ViewStack = common::find_named(&window, "plan-page")
+        .and_then(|page| page.ancestor(adw::ViewStack::static_type()))
+        .and_then(|stack| stack.downcast().ok())
+        .expect("Plan is a tab of the window");
+    stack.set_visible_child_name(ui::plan_proto_window::TAB);
+    common::settle();
+    common::find_named(&window, "plan-add-topic")
+        .and_then(|add| add.downcast::<gtk::Button>().ok())
+        .expect("+ Topic on the overview")
+        .emit_clicked();
+    common::settle();
+    let input = || -> gtk::TextView {
+        common::find_named(&window, "plan-brief")
+            .expect("the topic's input")
+            .downcast()
+            .unwrap()
+    };
+    input().buffer().set_text("Typed before the Save.");
+
+    let apr = root.join("apr.naivepost");
+    ui::save_apply::save_named(&session, &status(&window), &mar, "apr").expect("a free name renames");
+    input().buffer().set_text("Typed after the Save.");
+    // Leaving the tab writes what is owed.
+    stack.set_visible_child_name("Prepare");
+    common::settle();
+    let plan = std::fs::read_to_string(apr.join(naivepost::plan_proto::PLAN_FILE)).unwrap_or_default();
+    assert!(
+        plan.contains("Typed after the Save."),
+        "the plan is written into the renamed folder: {plan:?}"
+    );
+    assert!(!mar.exists(), "and the old folder is not made anew for it");
+    window.close();
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// The window keeps the original folder as the open one: a move that did not happen must not re-point the session.
 fn check_refused_move_leaves_the_folder_alone(app: &adw::Application) {
     let root = temp_dir("f10-refused");
@@ -294,6 +339,12 @@ fn f0_10_s4_a_save_writes_the_live_session_not_the_one_the_window_opened_with() 
 fn f0_10_s3_a_rename_moves_the_folder_and_the_window_follows_it() {
     window_round();
     assert!(ran(&RAN_RENAME), "the rename check never ran");
+}
+
+#[test]
+fn f0_10_s3_plan_typed_after_a_rename_is_kept_in_the_renamed_folder() {
+    window_round();
+    assert!(ran(&RAN_PLAN), "the Plan rename check never ran");
 }
 
 #[test]

@@ -298,7 +298,7 @@ S1 Folds cover stretches **the cut drops** (holes between kept clips; each filme
 flowchart TD
   A(["Insert"]) --> W{"a line or a selection?"}
   W -- no --> R["“click the timeline where the insert goes first”"]:::refuse
-  W -- yes --> CH["chooser, opening in ‹root›/assets"]
+  W -- yes --> CH["chooser, opening in the project's assets/"]
   CH --> F["placed at once with its defaults (one ↶) — the live form opens on it: card fields · BETWEEN / OVER (not a still) / FULL FRAME (a still) / ON THE PICTURE · sound tick · Seconds<br/>a still opens on ON THE PICTURE when see-through, else on FULL FRAME; every change re-places it"]
   F --> K{"which mode?"}
   K -- "BETWEEN" --> SP["spliced: s = e, its own dur · costs no session time"]:::done

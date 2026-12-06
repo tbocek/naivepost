@@ -386,6 +386,7 @@ mod p_machine_briefmaxchars;
 mod p_machine_describe_frame_width;
 mod p_machine_promptmaxchars;
 mod f0_6_reopens_on_its_tab;
+mod plan_answers_follow_their_topic;
 mod plan_ask;
 mod plan_profile_in_sync;
 mod plan_keeps_typing;
