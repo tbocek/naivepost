@@ -24,6 +24,8 @@ fn every_offered() -> Vec<Tool> {
         .chain(tools::policy_tools())
         .chain(tools::text_gate_tools())
         .chain(tools::who_tools())
+        .chain(tools::plan_tools(&naivepost::plan_proto::Step::Revise(String::new())))
+        .chain(tools::plan_tools(&naivepost::plan_proto::Step::Broll(0)))
     {
         if !all.contains(&tool) {
             all.push(tool);
@@ -81,8 +83,14 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s1_the_names_are_the_spe
         "judge_text",
         // 3.13 who is who
         "name_speakers",
+        // 3.14 plan
+        "read_source",
+        "note_source",
+        "set_outline",
+        "set_script",
+        "write_card",
     ];
-    assert_eq!(names.len(), 32);
+    assert_eq!(names.len(), 37);
 
     // The array above and the offered tools are the same set: no name twice, none missing.
     let all = names

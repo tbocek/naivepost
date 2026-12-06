@@ -125,6 +125,7 @@ pub mod narrate_tts;
 pub mod narration;
 pub mod new_project;
 pub mod open_project;
+pub mod plan_ask;
 pub mod plan_proto;
 pub mod play_back;
 /// F2.1's built-in player: the recording played inside the preview, a playbin into the GTK4 sink.
@@ -221,6 +222,7 @@ pub mod snapshot_prompt_picker;
 pub mod snapshot_ready;
 pub mod snapshot_rows;
 pub mod snapshot_settings;
+pub mod snapshot_plan;
 pub mod snapshot_sources;
 pub mod snapshot_subjects;
 pub mod snapshot_suggest;

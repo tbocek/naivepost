@@ -171,6 +171,48 @@ pub fn forget_template(name: &str) {
     }
 }
 
+/// Plan's picker (03-shell, Plan): the profiles on this machine, and the open project's.
+pub fn names() -> Vec<String> {
+    crate::settings::from_environment()
+        .map(|paths| profile::list(&paths))
+        .unwrap_or_default()
+}
+
+pub fn chosen() -> Option<String> {
+    let form = FORMS.with(|forms| forms.borrow().first().cloned())?;
+    let name = form
+        .session
+        .borrow()
+        .profile
+        .as_ref()
+        .map(|used| used.name.clone());
+    name
+}
+
+/// The profile chosen from Plan: the same choice as Prepare's picker makes, which follows it.
+pub fn choose_named(name: Option<&str>) {
+    if let Some(form) = FORMS.with(|forms| forms.borrow().first().cloned()) {
+        choose(&form, name);
+    }
+}
+
+/// A field of the open project's profile written from outside the form (Plan's script), as typing it would.
+pub fn put_value(field: &str, value: String) -> Result<(), String> {
+    let form = FORMS
+        .with(|forms| forms.borrow().first().cloned())
+        .ok_or("no project is open")?;
+    let name = chosen().ok_or("choose a profile first: the script goes into its Script field")?;
+    let template = template_of(&name)?;
+    let field = template
+        .fields
+        .iter()
+        .find(|held| held.name == field)
+        .ok_or(format!("the profile {name} has no {field} field"))?;
+    set_value(&form, field, value);
+    paint(&form);
+    Ok(())
+}
+
 pub fn refresh_all() {
     let forms: Vec<Rc<Form>> = FORMS.with(|forms| forms.borrow().clone());
     for form in forms {

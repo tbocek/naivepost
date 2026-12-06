@@ -210,7 +210,7 @@ pub fn build_window_at(
             prepare_add = Some(add_);
         }
     }
-    // Named, since the first tab is Plan now: a project opens on Prepare, as ever.
+    // Named, since the first tab is Plan: the window is built on Prepare, and `reopen_on_its_tab` moves on from there.
     stack.set_visible_child_name(if page.is_empty() {
         Page::START.label()
     } else {
@@ -496,11 +496,10 @@ the Produce settings",
         &stack,
         &shell,
         plan_shown,
-        vec![
-            run_row.clone().upcast(),
-            readout_row.clone().upcast(),
-            log.clone().upcast(),
-        ],
+        vec![readout_row.clone().upcast()],
+        &play,
+        &stop_,
+        &status,
     );
 
     super::margins::install_once();
@@ -631,6 +630,8 @@ the Produce settings",
             let pending = glib::MainContext::default();
             while pending.iteration(false) {}
             flush_line_on_close();
+            // Plan's typing, which its timer writes a second late.
+            crate::ui::plan_proto_window::flush();
             crate::ui::narrate_text::flush_owed(&closing);
             // Also the window's own held record: `flush_owed` reads the last refreshed Narrate page's state.
             crate::ui::window_close::flush_held_narration();
@@ -745,7 +746,30 @@ the Produce settings",
             crate::ui::cut_picture::refresh(&window);
         }
     }
+    reopen_on_its_tab(&stack, &session, project, page);
     window
+}
+
+/// 03 F0.6: a project opens on the tab it was last worked on, any of the five, and every switch is kept in the
+/// project. The switch is the tab's own, once the window is up, so a tab that cannot be entered bounces as it
+/// does under a click.
+fn reopen_on_its_tab(
+    stack: &adw::ViewStack,
+    session: &Rc<RefCell<Project>>,
+    project: &Project,
+    asked: &str,
+) {
+    let was = project.tab.clone();
+    if asked.is_empty() && !was.is_empty() && stack.child_by_name(&was).is_some() {
+        let stack = stack.clone();
+        glib::idle_add_local_once(move || stack.set_visible_child_name(&was));
+    }
+    let session = Rc::clone(session);
+    stack.connect_visible_child_name_notify(move |stack| {
+        if let Some(shown) = stack.visible_child_name() {
+            session.borrow_mut().tab = shown.to_string();
+        }
+    });
 }
 
 fn wire_fold_all(window: &adw::ApplicationWindow) {

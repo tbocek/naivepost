@@ -12,6 +12,7 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
 <root>/assets/                     SVG cards and other inserts, shared by every project under the root (a card is reused across sessions); CARDS.md guide; the two built-ins written when the insert chooser is first opened
 <name>.naivepost/
   naivepost.json                     the project (§2)
+  plan.json                          the Plan tab's episode: its topics, each with the person's input (its links in it), sources (link, ticked, kept when not from the input, title, facts), outline, script and B-roll (the description, the card's file and its seconds) ([03 Plan](03-shell.md#5b-profiles-new)); absent until the plan is changed
   naivepost.log                      every log line with its time, while Settings' log-file tick is on (03 §6)
   sources/                           copies of added files (every added file is copied in, an unclosed recording mended on the way: 03 F0.12 S2, S2b); <name>.part while a copy is in flight; .before-smooth/<file> the recording as it was before smoothing replaced its picture (04 F1.17)
   stems/                             voice-separation products: <base>.split-voice.wav, <base>.split-novoice.wav|.mkv
@@ -75,6 +76,7 @@ Paths written into any project file follow one rule: inside the project → `pro
 | folded_groups | (new, written only when not empty) the groups folded shut in the sources list, by name ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) Groups) | [] |
 | group_starts | (new, 2026-11-28, written only when not empty) the time each group was given in its header's ⋯, by group name, written "2026-11-27 14:59:17": where the group's files with no time in their names start ([03 §4](03-shell.md#4-sources-list-lives-on-prepare-specified-here-because-the-shell-snapshots-it) When a group starts) | {} |
 | group_after | (new, 2026-11-28, written only when not empty) for each video with no time in its name that stands in a group, by stored path: the whole seconds after its group's start at which it begins, given once when the lengths of the videos before it were known, and kept | {} |
+| tab | (new, 2026-12-03, written only when not empty) the tab that was open, one of Plan, Prepare, Cut, Narrate, Produce: the project opens on it again ([03 F0.6](03-shell.md#f06-open-at-start) S6) |
 | interval | gone with Freq: ignored on load, never written (first rewrite: Freq, seconds between the frames sent to the describe model, 0.25 to 5; prototype: the extraction interval, 0 = every frame) | |
 | frame_scale | prototype only: the Frame size preset; ignored on load, never written (frames are stored at the video's own size, [F1.7](04-prepare.md#f17-describe-per-footage-source-chunks-of-pmachinedescribeframesperreq--4) S1) | — |
 | run_steps | prototype only: the chain's ticked pages; ignored on load, never written (the run bar has no step picker, [03 §2](03-shell.md#2-the-run-bar)) | — |

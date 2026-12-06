@@ -57,6 +57,11 @@ pub fn description(tool: &Tool) -> Option<&'static str> {
         Tool::FixLine => Some(crate::tools::fix::FIX_LINE_SAYS),
         Tool::RemoveAtJoin => Some(crate::tools::textedit::REMOVE_AT_JOIN_SAYS),
         Tool::NameSpeakers => Some(crate::who::NAME_SPEAKERS_SAYS),
+        Tool::ReadSource => Some(crate::plan_ask::READ_SOURCE_SAYS),
+        Tool::NoteSource => Some(crate::plan_ask::NOTE_SOURCE_SAYS),
+        Tool::SetOutline => Some(crate::plan_ask::SET_OUTLINE_SAYS),
+        Tool::SetScript => Some(crate::plan_ask::SET_SCRIPT_SAYS),
+        Tool::WriteCard => Some(crate::plan_ask::WRITE_CARD_SAYS),
         _ => None,
     }
 }
@@ -221,10 +226,14 @@ pub fn bot_wall_issue(wall: &str) -> String {
 }
 
 pub fn clip_page(text: &str) -> String {
-    if text.len() <= tools::WEB_READ_MAX_BYTES {
+    clip_to(text, tools::WEB_READ_MAX_BYTES)
+}
+
+pub fn clip_to(text: &str, bytes: usize) -> String {
+    if text.len() <= bytes {
         return text.to_string();
     }
-    let mut cut = tools::WEB_READ_MAX_BYTES;
+    let mut cut = bytes;
     while cut > 0 && !text.is_char_boundary(cut) {
         cut -= 1;
     }
@@ -233,11 +242,16 @@ pub fn clip_page(text: &str) -> String {
 
 /// One page as the model sees it; every problem is `web_read failed: <reason>` (§2), an answer (S6).
 pub fn read(url: &str, fetch: &ReadPage) -> String {
+    read_within(url, fetch, tools::WEB_READ_MAX_BYTES)
+}
+
+/// [`read`] with the length a caller reads to: Plan's `read_source` takes a whole story (§3.14).
+pub fn read_within(url: &str, fetch: &ReadPage, bytes: usize) -> String {
     match fetch(url) {
         Err(problem) => format!("web_read failed: {problem}"),
         Ok(text) => match page_issue(&text) {
             Some(reason) => format!("web_read failed: {reason}"),
-            None => clip_page(&text),
+            None => clip_to(&text, bytes),
         },
     }
 }
@@ -323,11 +337,20 @@ pub fn search(step: &str, args: &str, ask: &Query) -> (String, Option<String>) {
 }
 
 pub fn read_call(step: &str, args: &str, fetch: &ReadPage) -> (String, Option<String>) {
+    read_call_within(step, args, fetch, tools::WEB_READ_MAX_BYTES)
+}
+
+pub fn read_call_within(
+    step: &str,
+    args: &str,
+    fetch: &ReadPage,
+    bytes: usize,
+) -> (String, Option<String>) {
     let url = match read_url(args) {
         Ok(url) => url,
         Err(problem) => return (problem, None),
     };
-    let page = read(&url, fetch);
+    let page = read_within(&url, fetch, bytes);
     let log = read_log(step, &url, page.chars().count());
     (page, Some(log))
 }

@@ -54,6 +54,10 @@ pub(crate) fn wire_play(
     let queue = queue.clone();
     let exchange_log = exchange_log.clone();
     play.connect_clicked(move |play| {
+        // On Plan, ▶ is Plan's; elsewhere it waits while Plan still works (03-shell, Plan).
+        if crate::ui::plan_proto_window::takes_run() {
+            return;
+        }
         // ↺ Reset is deleting what a step made: nothing starts on files going away under it (F0.15).
         if crate::ui::window_reset::removing() {
             status.set_text(crate::ui::window_reset::REMOVING);
@@ -529,6 +533,9 @@ pub(crate) fn wire_stop(
     let log_view = log_view.clone();
     let queue = queue.clone();
     stop_.connect_clicked(move |stop_| {
+        if crate::ui::plan_proto_window::takes_stop() {
+            return;
+        }
         // F4.5 S6: while the Narrate preview runs, ⏹ belongs to the preview: it stops both players.
         if crate::ui::narrate_page::narrate_preview_playing() {
             let said =
