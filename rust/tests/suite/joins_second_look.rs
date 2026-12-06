@@ -204,6 +204,35 @@ fn f1_10_the_words_said_again_where_after_opens_go_from_inside_before_through_th
     ));
 }
 
+/// 11-cloud 95:53: AFTER says the sentence again with a word more ("was genau passiert ist"); the quote of its first
+/// saying still goes with all after it up to [CUT].
+#[test]
+fn f1_10_words_said_again_with_one_word_more_go_from_inside_before_through_the_cut() {
+    let before = split(
+        "Das sind die Stellen, an denen man später wissen will, was passiert ist. Und was dazwischen in einer Funktion \
+         geschieht, das gehört meistens ins Log-Level Debug. Und das wird eben, wie gesagt, hier beschrieben.",
+    );
+    let after = split(
+        "Das sind die Stellen, an denen man später wissen will, was genau passiert ist und was der Zustand bei diesem \
+         Übergang entsprechend war.",
+    );
+    let quote = r#"{"drop_before":"Das sind die Stellen, an denen man später wissen will, was passiert ist.","drop_after":""}"#;
+    assert_eq!(
+        answer(&before, &after, quote),
+        Outcome::Applied {
+            before: before.len(),
+            after: 0,
+            leave: 0
+        }
+    );
+    // Two words more is another sentence, not the same one said again.
+    let reworded = split("Das sind die Stellen, an denen man später sicher wissen will, was genau passiert ist.");
+    assert!(matches!(
+        answer(&before, &reworded, quote),
+        Outcome::Refused(why) if why.contains("is not how BEFORE ends")
+    ));
+}
+
 #[test]
 fn f1_10_a_second_look_is_marked_in_the_reply_it_is_filed_as() {
     let reply = r#"{"drop_before":"","drop_after":""}"#;
@@ -233,4 +262,67 @@ fn f1_10_a_stretch_from_inside_before_leaves_the_words_after_it_standing() {
     let mut same = vec![true; 6];
     naivepost::join_ask::take_off_end_leaving(&mut same, 6, 2, 0);
     assert_eq!(plain, same, "leave 0 is take_off_end");
+}
+
+/// 10-htlc 48:07: BEFORE breaks off in the sentence AFTER says whole; the model took both sayings.
+fn topf_join() -> (Vec<String>, Vec<String>) {
+    (
+        split(
+            "Vergleichen wir die Ansätze: HTLCs haben zwei große Vorteile. Man muss keiner dritten Partei vertrauen \
+             und es gibt keinen großen Topf mit Coins, der den",
+        ),
+        split(
+            "Und es gibt keinen großen Topf mit Coins, den man angreifen kann. Den ein Angreifer stehlen kann. Jeder \
+             Swap sperrt nur die Coins der beiden Beteiligten.",
+        ),
+    )
+}
+
+#[test]
+fn f1_10_both_sayings_removed_is_asked_about_with_after_s_kept() {
+    let (before, after) = topf_join();
+    let gone = "und es gibt keinen großen Topf mit Coins, der den";
+    let taken = "Und es gibt keinen großen Topf mit Coins, den man angreifen kann.";
+    let first = answer(
+        &before,
+        &after,
+        &format!(r#"{{"drop_before":"{gone}","drop_after":"{taken}"}}"#),
+    );
+    let (reason, choices) = choices_of(&first);
+    assert_eq!(
+        choices,
+        [way(10, 12, 0, gone, taken), way(10, 0, 0, gone, "")],
+        "the answer as given first"
+    );
+    assert!(
+        reason.starts_with(&joins::both_sayings_head(gone, taken)),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("Partei vertrauen Den ein Angreifer stehlen kann.")
+            && reason.contains("Partei vertrauen Und es gibt keinen großen Topf mit Coins, den man angreifen kann."),
+        "each way as it reads: {reason}"
+    );
+    assert_eq!(
+        answer(&before, &after, &second(&choices[1].reply)),
+        choices[1].outcome
+    );
+    assert_eq!(
+        answer(&before, &after, &second(&choices[0].reply)),
+        choices[0].outcome
+    );
+    let restart = answer(
+        &before,
+        &after,
+        &format!(r#"{{"drop_before":"{gone}","drop_after":""}}"#),
+    );
+    assert_eq!(
+        restart,
+        Outcome::Applied {
+            before: 10,
+            after: 0,
+            leave: 0
+        },
+        "AFTER's saying kept: no question"
+    );
 }

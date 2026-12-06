@@ -62,6 +62,13 @@ pub const BEFORE_WORDS: usize = 25;
 
 pub const CUT: &str = "[CUT]";
 
+/// P.machine.seamReachBackWords: how far BEFORE looks for an earlier take's start; where one is that close, BEFORE shows this many words with it
+/// marked, and [`REACH_NOTE`] is asked (13-news 04:15: the restart two takes back, 8 of 8 asks; in the system
+/// prompt the same rule found restarts that were not there, 11-cloud 59:35 and 12-admin 54:09).
+pub const BEFORE_REACH_WORDS: usize = 40;
+
+pub const REACH_NOTE: &str = "BEFORE runs back past [another take starts] into the take before. Find where AFTER starts again: look back from [CUT] for AFTER's first words, or nearly them (a plural, a number spelled differently, a word swapped) -- in the interrupted take, and when not there, past [another take starts] in the take before. Where AFTER starts again from there, remove from there through [CUT], all of it, even what AFTER does not say again: the speaker went back to there, and everything said since was given up. drop_before then holds more than one take: copy it without [another take starts].";
+
 /// Marks another join in the wide view, so the model does not take it for its own.
 pub const OTHER_TAKE: &str = "[another take starts]";
 
@@ -89,14 +96,21 @@ pub fn request(
         before[before.len().saturating_sub(CLOSE_WORDS)..].join(" "),
         after[..after.len().min(CLOSE_WORDS)].join(" ")
     );
+    // BEFORE reaching back past an earlier take's start shows it, and asks for a restart from the take before.
+    let reaching = before_shown(wide, BEFORE_REACH_WORDS);
+    let (shown_before, reach_note) = if reaching.contains(OTHER_TAKE) {
+        (reaching, format!("{REACH_NOTE}\n\n"))
+    } else {
+        (before[before.len().saturating_sub(BEFORE_WORDS)..].join(" "), String::new())
+    };
     let mut material = format!(
         "JOIN {k} of {n}.\n\nWIDE VIEW (this join is at {CUT}; every {OTHER_TAKE} is another join, not yours):\n{wide}\n\n\
          CLOSE TO THE CUT:\n{close}\n\n\
-         BEFORE (the end of the take that was interrupted):\n...{}\n\n\
+         BEFORE (the end of the take that was interrupted):\n...{shown_before}\n\n\
          AFTER (the whole take that follows, up to where the next one starts):\n{}\n\n\
+         {reach_note}\
          Answer {{\"drop_before\":\"...\",\"drop_after\":\"...\"}} and nothing else: the last words of BEFORE and the \
          first words of AFTER that go, copied exactly, or empty.",
-        before[before.len().saturating_sub(BEFORE_WORDS)..].join(" "),
         after.join(" "),
     );
     if let Some(reason) = refused {
@@ -105,6 +119,32 @@ pub fn request(
         ));
     }
     prompt_assembly::user_message(context, KEY, &material)
+}
+
+/// The wide view's last `count` words before [`CUT`], with its [`OTHER_TAKE`] marks (none leading).
+fn before_shown(wide: &str, count: usize) -> String {
+    let left = wide.split(CUT).next().unwrap_or_default();
+    let mut items: Vec<&str> = Vec::new();
+    for (at, part) in left.split(OTHER_TAKE).enumerate() {
+        if at > 0 {
+            items.push(OTHER_TAKE);
+        }
+        items.extend(part.split_whitespace());
+    }
+    let mut shown: Vec<&str> = Vec::new();
+    let mut words = 0usize;
+    for item in items.into_iter().rev() {
+        if words == count {
+            break;
+        }
+        words += usize::from(item != OTHER_TAKE);
+        shown.push(item);
+    }
+    while shown.last() == Some(&OTHER_TAKE) {
+        shown.pop();
+    }
+    shown.reverse();
+    shown.join(" ")
 }
 
 /// Up to `reach` standing words either side, [`CUT`] at `seam` and [`OTHER_TAKE`] at every other seam.
@@ -137,8 +177,9 @@ pub fn wide_view(
     shown.join(" ")
 }
 
-/// `P.machine.joinTemperature`: under the 1.0 of other thinking jobs, since a join has one right answer.
-pub const JOIN_TEMPERATURE: f64 = 0.6;
+/// `P.machine.joinTemperature`: 0, as the transcript fixer, under the 1.0 of other thinking jobs: a join has one right
+/// answer, and at 0.6 the same join still came back differently from run to run.
+pub const JOIN_TEMPERATURE: f64 = 0.0;
 
 pub fn thinking_on() -> bool {
     prompts::thinking(KEY)
@@ -220,6 +261,7 @@ pub fn answer_join(
     };
     let second_look = looked_again(reply);
     // BEFORE's last words, or, only where AFTER opens with those words again, a stretch from inside BEFORE.
+    let quote_before = quote_before.replace(OTHER_TAKE, " ");
     let (drop_before, leave) = match quoted_tail(&quote_before, shown_before) {
         Some(count) => (count, 0),
         // Said again inside BEFORE: from there through [CUT], never the middle alone, which would leave what followed
@@ -346,7 +388,44 @@ pub fn answer_join(
             }
         }
     }
+    // Both sayings removed: right where AFTER gives its own up too (11-cloud 107:36 "ein Incident ist kein" / "ein
+    // Incident ist nicht ein Entscheidend ist"), the point lost where AFTER finishes it (09-account 13:11, 10-htlc
+    // 48:07); which is a reading, so asked, the answer as given first.
+    let gone = &shown_before[shown_before.len() - drop_before..];
+    let (taken, rest) = shown_after.split_at(drop_after.min(shown_after.len()));
+    if leave == 0 && !second_look && both_sayings_gone(gone, taken, rest) {
+        if let Some(asked) = offer(
+            vec![(drop_before, drop_after, 0), (drop_before, 0, 0)],
+            both_sayings_head(&gone.join(" "), &taken.join(" ")),
+        ) {
+            return asked;
+        }
+    }
     applied
+}
+
+pub fn both_sayings_head(gone: &str, taken: &str) -> String {
+    format!(
+        "it removed \"{gone}\" from BEFORE and \"{taken}\" from AFTER, the same words said twice, so neither saying \
+         stays; AFTER's stays where AFTER finishes it."
+    )
+}
+
+/// What goes from BEFORE and from AFTER opens with the same [`RESTART_MATCH_WORDS`] words, and AFTER does not say them
+/// again within [`FRAGMENT_WORDS`] after its removal ("Ist die erste Eigenschaft entscheidend? Ist die erste
+/// Eigenschaft entscheidend: Nur wer …", 10-htlc 28:14).
+fn both_sayings_gone(gone: &[String], taken: &[String], rest: &[String]) -> bool {
+    let (gone, taken, rest) = (bare_words(gone), bare_words(taken), bare_words(rest));
+    let opens = |words: &[String]| {
+        taken.len() >= RESTART_MATCH_WORDS
+            && words.len() >= RESTART_MATCH_WORDS
+            && words
+                .iter()
+                .zip(&taken)
+                .take(RESTART_MATCH_WORDS)
+                .all(|(a, b)| crate::prepare_decisions::same_word(a, b))
+    };
+    opens(&gone) && !(0..rest.len().min(FRAGMENT_WORDS)).any(|at| opens(&rest[at..]))
 }
 
 fn quoted_answer(drop_before: &str, drop_after: &str) -> String {
@@ -600,17 +679,21 @@ pub fn later_take_keeps_repeat(
 
 pub const SAID_TWICE_MIN_WORDS: usize = 3;
 
-/// The same first word and at most one other different: two sayings are transcribed apart ("des"/"der").
-fn says_again(words: &[String], opening: &[String]) -> bool {
-    words.len() >= SAID_TWICE_MIN_WORDS
-        && words.len() == opening.len()
-        && crate::prepare_decisions::same_word(&words[0], &opening[0])
-        && words
-            .iter()
-            .zip(opening)
-            .filter(|(a, b)| !crate::prepare_decisions::same_word(a, b))
-            .count()
-            <= 1
+/// The same first word and at most one other word changed, added or left out: two sayings transcribed apart
+/// ("des"/"der"), or said again with a word more ("was passiert ist" / "was genau passiert ist", 11-cloud 95:53).
+fn says_again(words: &[String], other: &[String]) -> bool {
+    use crate::prepare_decisions::same_word;
+    if words.len() < SAID_TWICE_MIN_WORDS || other.is_empty() || !same_word(&words[0], &other[0]) {
+        return false;
+    }
+    let (long, short) = if words.len() >= other.len() { (words, other) } else { (other, words) };
+    match long.len() - short.len() {
+        0 => long.iter().zip(short).filter(|(a, b)| !same_word(a, b)).count() <= 1,
+        1 => (1..long.len()).any(|skip| {
+            long[..skip].iter().chain(&long[skip + 1..]).zip(short).all(|(a, b)| same_word(a, b))
+        }),
+        _ => false,
+    }
 }
 
 /// A `drop_before` quote from inside BEFORE, taken only when AFTER opens with those words again: `(stretch, leave)`.
@@ -621,8 +704,11 @@ pub fn said_again_inside(
     after: &[String],
 ) -> Option<(usize, usize)> {
     let wanted = bare_words(&[quote.to_string()]);
-    let opening: Vec<String> = bare_words(after).into_iter().take(wanted.len()).collect();
-    if !says_again(&wanted, &opening) {
+    let opening = bare_words(after);
+    let opens_again = (wanted.len().saturating_sub(1)..=wanted.len() + 1)
+        .filter(|n| *n <= opening.len())
+        .any(|n| says_again(&wanted, &opening[..n]));
+    if !opens_again {
         return None;
     }
     (1..shown.len()).find_map(|leave| {

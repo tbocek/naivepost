@@ -310,6 +310,37 @@ fn f1_10_s3_the_wide_view_marks_this_join_and_the_others() {
     );
 }
 
+/// 13-news 04:15: the restart was two takes back, and BEFORE ended at the take between; where an earlier take
+/// starts within reach, BEFORE shows it marked and the request asks for a restart from there, elsewhere neither.
+#[test]
+fn f1_10_s3_before_reaching_an_earlier_take_shows_it_and_asks_for_a_restart_from_there() {
+    let words = three_takes();
+    let seams = joins::seams(&words);
+    let kept = vec![true; words.len()];
+    let shown = |seam: usize| {
+        let wide = joins::wide_view(&words, &kept, seam, &seams, 60);
+        let before = naivepost::join_ask::window_before(&words, &kept, seam);
+        let after = naivepost::join_ask::window_after(&words, &kept, seam, words.len());
+        joins::request("", 1, 2, &wide, &before, &after, None)
+    };
+    let second = shown(seams[1]);
+    assert!(
+        second.contains("BEFORE (the end of the take that was interrupted):\n...one two three four [another take starts] and five six\n"),
+        "BEFORE shows where take-b started: {second}"
+    );
+    let note = second.find(joins::REACH_NOTE).expect("the reach note is asked");
+    assert!(
+        note > second.find("AFTER (").unwrap() && note < second.find("Answer {").unwrap(),
+        "the note stands after AFTER, before the answer line: {second}"
+    );
+    let first = shown(seams[0]);
+    assert!(
+        first.contains("BEFORE (the end of the take that was interrupted):\n...one two three four\n")
+            && !first.contains(joins::REACH_NOTE),
+        "no earlier take within reach: BEFORE as before, no note: {first}"
+    );
+}
+
 #[test]
 fn f1_10_s3_thinking_is_on_for_this_job() {
     // P.machine.textEditThinking: measured 15/29 joins right without thinking, 20/29 with.
@@ -318,14 +349,14 @@ fn f1_10_s3_thinking_is_on_for_this_job() {
 
 #[test]
 fn f1_10_s3_a_join_is_asked_at_the_lower_temperature() {
-    // P.machine.joinTemperature: a join has one right answer; at 1.0 it came back differently run to run.
+    // P.machine.joinTemperature: a join has one right answer; at 1.0 and at 0.6 it came back differently run to run.
     let body: serde_json::Value = serde_json::from_str(&naivepost::join_ask::body_for_test(&[
         "a".into(),
         "b".into(),
     ]))
     .expect("a JSON body");
-    assert_eq!(body["temperature"], serde_json::json!(0.6));
-    assert_eq!(joins::JOIN_TEMPERATURE, 0.6);
+    assert_eq!(body["temperature"], serde_json::json!(0.0));
+    assert_eq!(joins::JOIN_TEMPERATURE, 0.0);
     assert_eq!(
         body["enable_thinking"],
         serde_json::json!(true),
@@ -336,7 +367,7 @@ fn f1_10_s3_a_join_is_asked_at_the_lower_temperature() {
         "{:?}",
         naivepost::join_ask::seam_parts("system", "user", "model", 0)
     );
-    assert!(parts.contains("temperature 0.6"), "{parts}");
+    assert!(parts.contains(r#"temperature 0")"#), "{parts}");
 }
 
 /// The ETH join-23 shape: BEFORE ends mid-sentence, AFTER restarts it.
@@ -1030,7 +1061,8 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
     let words =
         |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
     let before = words("zu finden, die denselben Hashwert ergeben. Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt, kann das Secret");
-    let after = words("Ist die erste Eigenschaft entscheidend?");
+    // 10-htlc 28:14: AFTER, seen past the fragment take, says it a third time.
+    let after = words("Ist die erste Eigenschaft entscheidend? Ist die erste Eigenschaft entscheidend: Nur wer den Hash kennt, kann das Secret nicht berechnen.");
     let mut join = naivepost::tools::textedit::Join::new(
         &before.iter().map(String::as_str).collect::<Vec<_>>(),
         &after.iter().map(String::as_str).collect::<Vec<_>>(),
