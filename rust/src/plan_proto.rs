@@ -29,6 +29,11 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Topic {
+    /// Which topic it is while the window holds it, whatever its place or its title: a step's answer lands on the
+    /// topic it was asked of, though topics were moved, removed or renamed meanwhile ([`tell_apart`]). Not kept in
+    /// the file.
+    #[serde(skip)]
+    pub id: u64,
     pub part: Part,
     pub title: String,
     /// The person's own input: what the topic is about, what they think of it, and its links, all in one text.
@@ -52,6 +57,10 @@ pub struct Source {
     /// What research read there: the page's own title and the facts kept from it.
     pub title: String,
     pub facts: Vec<String>,
+    /// Research tried it and could not read it: ▶ does not try again, nor write the outline and the script anew for
+    /// it, until it is read (first build: one dead link made every ▶ rewrite both). Typing "Research" tries again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 impl Source {
@@ -112,7 +121,6 @@ impl Scope {
     }
 }
 
-pub const ABOUT: &str = "about:";
 pub const WORDS_A_MINUTE: f64 = 150.0;
 /// A first or last stretch of at most this many words is the opening or the closing, not a topic (the news
 /// episodes open on 34 words and close on 11; their shortest topic is 52).
@@ -123,8 +131,8 @@ pub const PLAN_FILE: &str = "plan.json";
 /// The line between two topics in the script a profile's Script field holds.
 pub const DIVIDER: &str = "================";
 
-/// The three steps a topic goes through, each started by the person and checked before the next; and a change
-/// asked for in the person's own words.
+/// What is asked of the model for a topic: research, the outline and the script, which ▶ runs in that order where
+/// they are still to do ([`steps_to_run`]); a piece of B-roll; and a change in the person's own words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Research,
@@ -143,17 +151,6 @@ impl Step {
             Step::Script => "Script",
             Step::Broll(_) => "B-roll",
             Step::Revise(_) => "Change",
-        }
-    }
-
-    /// What the step does, after "▶ " and its name.
-    pub fn does(&self) -> &'static str {
-        match self {
-            Step::Research => "reads every link in your input and keeps its facts under it.",
-            Step::Outline => "writes the points in the order they will be said, from the facts and your input.",
-            Step::Script => "writes the words to read, following the outline, in the voice of your last episode.",
-            Step::Broll(_) => "draws every piece described here as an animated card.",
-            Step::Revise(_) => "",
         }
     }
 }
@@ -221,6 +218,7 @@ pub fn take_answer(held: &mut Topic, asked: &Topic, answered: &Topic) {
             Some(now) => {
                 now.title = source.title.clone();
                 now.facts = source.facts.clone();
+                now.unread = source.unread;
             }
             // A page research found; a link taken out of the input meanwhile is not brought back.
             None if source.kept => held.sources.push(source.clone()),
@@ -234,28 +232,20 @@ pub fn take_answer(held: &mut Topic, asked: &Topic, answered: &Topic) {
         held.beats = answered.beats.clone();
     }
     for (place, broll) in answered.brolls.iter().enumerate() {
-        if asked.brolls.get(place) != Some(broll) {
-            if let Some(now) = held.brolls.get_mut(place) {
-                now.file = broll.file.clone();
-                now.seconds = broll.seconds;
-            }
+        let Some(was) = asked.brolls.get(place).filter(|was| *was != broll) else {
+            continue;
+        };
+        // The piece drawn is found by its words, not its place: one taken out or put in meanwhile moves the rest
+        // (first build: the card went to whichever piece was at its place by then). One described anew waits to
+        // be drawn from its new words.
+        if let Some(now) = held
+            .brolls
+            .iter_mut()
+            .find(|now| now.about == was.about && now.file == was.file)
+        {
+            now.file = broll.file.clone();
+            now.seconds = broll.seconds;
         }
-    }
-}
-
-/// The step a topic is at: the first of the three it holds nothing from yet; `None` once it has its script.
-pub fn next_step(topic: &Topic) -> Option<Step> {
-    if topic.beats.iter().any(|beat| !beat.say.trim().is_empty()) {
-        None
-    } else if !topic.outline.is_empty() {
-        Some(Step::Script)
-    } else if topic.sources.iter().any(|source| !source.facts.is_empty()) {
-        Some(Step::Outline)
-    } else if topic.sources.iter().any(|source| source.used) {
-        Some(Step::Research)
-    } else {
-        // No link: the outline comes from the input alone, where there is one.
-        Some(Step::Outline)
     }
 }
 
@@ -359,15 +349,15 @@ pub fn script_text(episode: &Episode) -> String {
         .join(&format!("\n{DIVIDER}\n"))
 }
 
-/// What ▶ does for a topic, in order: research while a link of the input is unread, the outline while there is
-/// none, the script while there is none (or the outline is written anew), then every piece of B-roll described
-/// and not drawn. Empty when there is nothing left to do.
+/// What ▶ does for a topic, in order: research while a link of the input is not read yet (one research could not
+/// read waits), the outline while there is none, the script while there is none (or the outline is written
+/// anew), then every piece of B-roll described and not drawn. Empty when there is nothing left to do.
 pub fn steps_to_run(topic: &Topic) -> Vec<Step> {
     let mut steps = Vec::new();
     if topic
         .sources
         .iter()
-        .any(|source| source.used && !source.kept && source.facts.is_empty())
+        .any(|source| source.used && !source.kept && source.facts.is_empty() && !source.unread)
     {
         steps.push(Step::Research);
     }
@@ -383,6 +373,15 @@ pub fn steps_to_run(topic: &Topic) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// Every topic told apart ([`Topic::id`]): one with no id yet gets the next number free.
+pub fn tell_apart(episode: &mut Episode) {
+    let mut next = episode.topics.iter().map(|topic| topic.id).max().unwrap_or(0);
+    for topic in episode.topics.iter_mut().filter(|topic| topic.id == 0) {
+        next += 1;
+        topic.id = next;
+    }
 }
 
 /// The plan kept in the project; `None` where the project has none (or one that cannot be read).
@@ -756,6 +755,9 @@ pub struct Series {
     pub name: String,
     pub context: String,
     pub episodes: Vec<Listed>,
+    /// What "remember …" kept about the series in its other episodes, each once: a rule of the series holds for
+    /// every episode of it, though it is kept in the one it was said in.
+    pub rules: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -884,7 +886,7 @@ pub fn series_of(open: &std::path::Path) -> Series {
         return Series {
             name: profile,
             context: context_of(&template),
-            episodes: Vec::new(),
+            ..Default::default()
         };
     };
     let mut beside: Vec<std::path::PathBuf> = open
@@ -897,6 +899,17 @@ pub fn series_of(open: &std::path::Path) -> Series {
         .filter(|path| kind_of(&folder(path)) == Some(kind))
         .collect();
     beside.sort();
+    let mut rules: Vec<String> = Vec::new();
+    for rule in beside
+        .iter()
+        .filter(|dir| dir.as_path() != open)
+        .filter_map(|dir| load(dir))
+        .flat_map(|episode| episode.series_rules)
+    {
+        if !rules.contains(&rule) {
+            rules.push(rule);
+        }
+    }
     Series {
         name: if profile.is_empty() {
             kind.to_string()
@@ -912,5 +925,6 @@ pub fn series_of(open: &std::path::Path) -> Series {
                 listed(&stem, dir == open, &from_script(&stem, &script))
             })
             .collect(),
+        rules,
     }
 }

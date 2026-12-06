@@ -1,8 +1,5 @@
 //! `02-plan*` snapshots: a plan kept in the fixture, the Plan tab shown, and a topic opened on one of its steps.
 
-use adw::prelude::*;
-use gtk4 as gtk;
-
 use crate::plan_proto::{self as plan, Beat, Bullet, Episode, Source, Topic};
 
 pub fn is_plan(screen: &str) -> bool {
@@ -17,6 +14,7 @@ fn seed(dir: &std::path::Path) {
         kept: false,
         title: title.to_string(),
         facts: facts.iter().map(|fact| fact.to_string()).collect(),
+        unread: false,
     };
     let episode = Episode {
         title: "13-news".to_string(),
@@ -89,24 +87,10 @@ fn seed(dir: &std::path::Path) {
     plan::save(dir, &episode).expect("the fixture's copy takes a plan");
 }
 
-fn stack(widget: &gtk::Widget) -> Option<adw::ViewStack> {
-    if let Some(stack) = widget.downcast_ref::<adw::ViewStack>() {
-        return Some(stack.clone());
-    }
-    let mut child = widget.first_child();
-    while let Some(each) = child {
-        if let Some(found) = stack(&each) {
-            return Some(found);
-        }
-        child = each.next_sibling();
-    }
-    None
-}
-
 pub fn stage(window: &adw::ApplicationWindow, screen: &str) {
     // Into the folder the window opened (its working copy of the fixture): the tab reads the plan as it is shown.
     seed(&crate::startup::open_dir());
-    if let Some(stack) = stack(window.upcast_ref()) {
+    if let Some(stack) = crate::ui::view_stack(window) {
         stack.set_visible_child_name(crate::ui::plan_proto_window::TAB);
     }
     match screen {

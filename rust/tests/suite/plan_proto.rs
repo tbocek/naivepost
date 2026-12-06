@@ -249,6 +249,17 @@ fn plan_proto_the_series_is_read_off_the_folders_beside_the_episode() {
         before,
         "read, never written"
     );
+    assert_eq!(series.rules, Vec::<String>::new(), "no rule of the series kept yet");
+
+    // "remember …" about the series, said in last week's episode, holds for this one too: the series gathers the
+    // rules its other episodes keep, each once (first build: the rule held only where it was said).
+    let mut last_week = plan::from_script("11-news", SCRIPT);
+    last_week.series_rules = vec!["Say BTC, never bitcoin.".to_string()];
+    plan::save(&root.join("11-news.naivepost"), &last_week).unwrap();
+    let mut other_kind = plan::from_script("12-dao", "Another series entirely.");
+    other_kind.series_rules = vec!["Not ours.".to_string()];
+    plan::save(&root.join("12-dao.naivepost"), &other_kind).unwrap();
+    assert_eq!(plan::series_of(&open).rules, ["Say BTC, never bitcoin."]);
 }
 
 static RAN: AtomicBool = AtomicBool::new(false);

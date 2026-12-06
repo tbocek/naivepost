@@ -9,11 +9,11 @@ A project is a folder ending in `.naivepost`. The folder **is** the output folde
 ## 1. Layout
 
 ```text
-<root>/assets/                     SVG cards and other inserts, shared by every project under the root (a card is reused across sessions); CARDS.md guide; the two built-ins written when the insert chooser is first opened
 <name>.naivepost/
   naivepost.json                     the project (§2)
-  plan.json                          the Plan tab's episode: its topics, each with the person's input (its links in it), sources (link, ticked, kept when not from the input, title, facts), outline, script and B-roll (the description, the card's file and its seconds) ([03 Plan](03-shell.md#5b-profiles-new)); absent until the plan is changed
+  plan.json                          the Plan tab's episode: its title, the rules "remember …" kept (the episode's, and the series' said in it), and its topics, each with its part (opening, topic, closing), title, the person's input (its links in it), sources (link, ticked, kept when not from the input, title, facts, and a mark where research could not read it), outline, script paragraphs and B-roll (the paragraph it follows, the description, the card's file and its seconds) ([03 Plan](03-shell.md#5b-profiles-new)); absent until the plan is changed
   naivepost.log                      every log line with its time, while Settings' log-file tick is on (03 §6)
+  assets/                            the project's own cards and other inserts, where Insert and ▨ Image open and Plan draws its B-roll (05 F2.12, 06 F3.5, 03 Plan); CARDS.md guide; the two built-ins written when the insert chooser is first opened (decided 2026-12-06: the project's own folder, as the code had it, not one shared beside the projects as this line said)
   sources/                           copies of added files (every added file is copied in, an unclosed recording mended on the way: 03 F0.12 S2, S2b); <name>.part while a copy is in flight; .before-smooth/<file> the recording as it was before smoothing replaced its picture (04 F1.17)
   stems/                             voice-separation products: <base>.split-voice.wav, <base>.split-novoice.wav|.mkv
   prepare/
@@ -110,7 +110,7 @@ Autosave: the project is marshalled every 2 s, written only when the bytes diffe
 }
 ```
 
-Segment fields: `s`, `e` session seconds (`s == e` with `dur > 0` = spliced insert); `ins` asset path by the one path rule of [§1](#1-layout) (`project:…` for a file inside the project, root-relative for a card under `<root>/assets`, else absolute; may carry `?key=value&…`; `copy:<seconds>` = a pasted stretch of the session); `dur` (spliced length); `rate` (written only by the render planner); `ss` (start inside an inserted sound); `mute` (spliced: silent; overwriting: the footage's sound stays); `cam` (picture row); `lane` (a laid sound's piece: the recording it was copied from, drawn on the piece); `split` (starts at a Split border; never merged automatically).
+Segment fields: `s`, `e` session seconds (`s == e` with `dur > 0` = spliced insert); `ins` asset path by the one path rule of [§1](#1-layout) (`project:…` for a file inside the project, a card in its `assets/` among them, root-relative for one under the application root, else absolute; may carry `?key=value&…`; `copy:<seconds>` = a pasted stretch of the session); `dur` (spliced length); `rate` (written only by the render planner); `ss` (start inside an inserted sound); `mute` (spliced: silent; overwriting: the footage's sound stays); `cam` (picture row); `lane` (a laid sound's piece: the recording it was copied from, drawn on the piece); `split` (starts at a Split border; never merged automatically).
 
 Effects: see [`06-effects.md` §1](06-effects.md#1-record). `shift`/`rows`: hand corrections of where a recording sits and on which row. `nrows`: floor under the row count. `placed` (new, 2026-11-22): where each clip from elsewhere (`clip` in §2) starts on the session clock, by its base name, written by a drag of its grip on the Cut page ([05 F2.10](05-cut.md#f210-cameras-and-hearing) S5); a clip with no entry starts at 0:00, so an unplaced clip writes none. `folds`: view only, ignored by the render. `lanes`, `quiet` and the legacy `sound` (2026-11-22: the cut's sound lanes are gone, [05 F2.5](05-cut.md#f25-hush-and-mix-what-the-preview-hears)) are read past in an older file and not written again.
 

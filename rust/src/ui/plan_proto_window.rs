@@ -56,13 +56,19 @@ struct State {
     /// Changed since it was last written.
     dirty: bool,
     chat: Vec<Line>,
-    queue: VecDeque<(String, Scope)>,
+    /// What waits its turn: the words asked, what they were about, and the topic by its id ([`plan::Topic::id`]).
+    queue: VecDeque<(String, Scope, Option<u64>)>,
     working: bool,
     stopped: bool,
     /// What is being typed into, so a run of keystrokes is one step of the history.
     typing: Option<String>,
     /// The script the episode was read off, so another project's (or this week's, pasted since) is read anew.
     read_from: String,
+    /// What the profile's Script field held as the plan last put it there (or as the plan was read from it): the
+    /// plan writes over the field only while it still holds that.
+    handed: String,
+    /// The chat has said that the field holds a script of the person's own, which the plan leaves alone.
+    told_apart: bool,
 }
 
 #[derive(Clone)]
@@ -141,7 +147,6 @@ fn step(view: &View, typing: Option<&str>) {
     state.typing = typing.map(str::to_string);
     let held = state.episode.clone();
     state.history.push(held);
-    state.dirty = true;
     drop(state);
     view.undo.set_sensitive(true);
 }
@@ -266,7 +271,12 @@ fn overview(view: &View) {
         let view = view.clone();
         add.connect_clicked(move |_| {
             step(&view, None);
-            let at = plan::add_topic(&mut view.state.borrow_mut().episode);
+            let at = {
+                let mut state = view.state.borrow_mut();
+                let at = plan::add_topic(&mut state.episode);
+                plan::tell_apart(&mut state.episode);
+                at
+            };
             show_topic(&view, at);
         });
     }
@@ -303,7 +313,14 @@ fn series(view: &View) {
         if held.name.is_empty() {
             held.name = "Series".to_string();
         }
-        (held, state.episode.series_rules.clone())
+        // This episode's rules of the series as the tab holds them, then those its other episodes keep.
+        let mut rules = state.episode.series_rules.clone();
+        for rule in &held.rules {
+            if !rules.contains(rule) {
+                rules.push(rule.clone());
+            }
+        }
+        (held, rules)
     };
     view.title.set_text(&held.name);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -527,7 +544,7 @@ fn detail(view: &View, at: usize) {
 }
 
 /// The upper right: the script of what is open. A topic's is written there, paragraph by paragraph; the
-/// episode's is every topic's in a row, as To Prepare hands it on.
+/// episode's is every topic's in a row, as the profile's Script field holds it.
 fn script_pane(view: &View) {
     clear(&view.script);
     let (episode, open, above) = {
@@ -903,8 +920,12 @@ fn send(view: &View, text: &str) {
     {
         let mut state = view.state.borrow_mut();
         let scope = state.scope;
+        let id = scope
+            .topic()
+            .and_then(|at| state.episode.topics.get(at))
+            .map(|topic| topic.id);
         state.chat.push(Line::Me(text.to_string()));
-        state.queue.push_back((text.to_string(), scope));
+        state.queue.push_back((text.to_string(), scope, id));
     }
     if view.state.borrow().working {
         chat(view);
@@ -914,8 +935,27 @@ fn send(view: &View, text: &str) {
 }
 
 fn work(view: &View) {
-    let Some((asked, scope)) = view.state.borrow_mut().queue.pop_front() else {
+    let Some((asked, scope, id)) = view.state.borrow_mut().queue.pop_front() else {
         return;
+    };
+    // A job for a topic finds it by what it is, not where it was: topics may have moved since it was queued, and
+    // one removed takes its jobs with it.
+    let scope = match id {
+        None => scope,
+        Some(id) => {
+            let now = view
+                .state
+                .borrow()
+                .episode
+                .topics
+                .iter()
+                .position(|topic| topic.id == id);
+            match (now, scope) {
+                (None, _) => return work(view),
+                (Some(at), Scope::Beat(_, beat)) => Scope::Beat(at, beat),
+                (Some(at), _) => Scope::Topic(at),
+            }
+        }
     };
     {
         let mut state = view.state.borrow_mut();
@@ -958,11 +998,11 @@ fn work(view: &View) {
 }
 
 /// The steps still queued for a topic, dropped: one that could not run leaves the next nothing to work from.
-fn drop_rest(view: &View, at: usize) {
+fn drop_rest(view: &View, id: u64) {
     view.state
         .borrow_mut()
         .queue
-        .retain(|(_, scope)| scope.topic() != Some(at));
+        .retain(|(_, _, held)| *held != Some(id));
 }
 
 /// A line of the chat from the app, and the next job.
@@ -990,8 +1030,9 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
     let Some(topic) = episode.topics.get(at).cloned() else {
         return finish_job(view, None);
     };
+    let id = topic.id;
     if let Some(why) = plan::not_ready(&topic, &step) {
-        drop_rest(view, at);
+        drop_rest(view, id);
         return finish_job(view, Some(why.to_string()));
     }
     let conf = crate::settings::from_environment()
@@ -1016,9 +1057,15 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
     paint_bar();
     let (tell, told) = std::sync::mpsc::channel::<Told>();
     {
-        let episode = episode.clone();
+        let mut episode = episode.clone();
         std::thread::spawn(move || {
             let style = plan::style_of(&dir);
+            // A rule of the series said in another episode of it holds here too.
+            for rule in plan::series_of(&dir).rules {
+                if !episode.series_rules.contains(&rule) {
+                    episode.series_rules.push(rule);
+                }
+            }
             let ask = crate::plan_ask::Ask {
                 episode: &episode,
                 at,
@@ -1082,34 +1129,36 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
         let said = match done {
             _ if stopped => Some("Stopped.".to_string()),
             Err(why) => {
-                drop_rest(&view, at);
+                drop_rest(&view, id);
                 Some(format!("That did not work: {why}"))
             }
             Ok(done) => {
                 let mut state = view.state.borrow_mut();
-                // The topic as it was when asked: one moved or removed meanwhile is left alone. What the step
-                // wrote is put on the topic as it is NOW, so what was typed while it ran stays.
-                let same = state.episode.topics.get(at).map(|held| &held.title) == Some(&topic.title);
-                let merged = same.then(|| {
-                    let mut merged = state.episode.topics[at].clone();
+                // The topic the step was asked of, wherever it is now: moved or renamed meanwhile, it is still
+                // the one (first build: a topic moved sent the answer to another, one renamed lost it); removed,
+                // it is gone. What the step wrote is put on the topic as it is NOW, so what was typed while it
+                // ran stays.
+                let now = state.episode.topics.iter().position(|held| held.id == id);
+                let merged = now.map(|now| {
+                    let mut merged = state.episode.topics[now].clone();
                     plan::take_answer(&mut merged, &topic, &done.topic);
-                    merged
+                    (now, merged)
                 });
-                let change = merged
-                    .as_ref()
-                    .and_then(|merged| crate::plan_ask::change(&state.episode.topics[at], merged));
+                let change = merged.as_ref().and_then(|(now, merged)| {
+                    crate::plan_ask::change(&state.episode.topics[*now], merged)
+                });
                 match (change, merged) {
-                    (Some(change), Some(merged)) => {
+                    (Some(change), Some((now, merged))) => {
                         let before = state.episode.clone();
                         let depth = state.history.len();
                         state.history.push(before);
-                        state.episode.topics[at] = merged;
+                        state.episode.topics[now] = merged;
                         state.dirty = true;
                         if !done.said.is_empty() {
                             state.chat.push(Line::Model(done.said));
                         }
                         say_status(&change);
-                        state.chat.push(Line::Change(change, depth, Some(at)));
+                        state.chat.push(Line::Change(change, depth, Some(now)));
                         None
                     }
                     _ if done.said.is_empty() => Some("Nothing was changed.".to_string()),
@@ -1121,6 +1170,20 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
         finish_job(&view, said);
         glib::ControlFlow::Break
     });
+}
+
+/// F0.10: a renaming Save moved the project to `dir`. The plan is kept there from now on, what was typed and not
+/// written yet with it, and the tab shown again does not read the moved plan over what is on screen (first
+/// build: the plan kept its old folder, so typing after the Save made that folder anew and was gone from the
+/// project).
+pub fn rehome(dir: &std::path::Path) {
+    let Some(view) = view_shown() else {
+        return;
+    };
+    let script = script_of(&view.session);
+    let mut state = view.state.borrow_mut();
+    state.dir = dir.to_path_buf();
+    state.read_from = read_key(dir, &script);
 }
 
 /// Whatever is changed and not written yet, written now: the window closing, the tab left.
@@ -1144,7 +1207,6 @@ fn keep(view: &View) {
             state.read_from = dir.display().to_string();
             drop(state);
             follow_into_profile(view);
-            return;
         }
         Err(why) => state
             .chat
@@ -1168,24 +1230,50 @@ fn paint_profile(view: &View) {
     view.painting.set(false);
 }
 
+/// What the chat says, once, where the Script field holds a script the person put there, which the plan leaves.
+pub const LEFT_APART: &str =
+    "The Script field on Prepare holds a script written there: Plan leaves it, and keeps its own.";
+
 /// The plan's script in the profile's Script field, where Prepare and Cut read it, whenever it changes: there is
-/// no step to hand it on. A plan with no script yet leaves a pasted one alone; a profile with no Script field,
-/// or none, has nowhere to take it.
+/// no step to hand it on. A plan with no script yet leaves a pasted one alone, and so does a plan whose script the
+/// field no longer holds: a script put there since, on Prepare, is the person's, and the chat says once that the
+/// plan leaves it (first build: the plan wrote over it at its next change). A profile with no Script field, or
+/// none, has nowhere to take it.
 fn follow_into_profile(view: &View) {
     let script = plan::script_text(&view.state.borrow().episode);
     if script.trim().is_empty() {
         return;
     }
-    let held = view
-        .session
-        .borrow()
-        .profile
-        .as_ref()
-        .and_then(|used| used.values.get("script").cloned());
-    if held.as_deref() == Some(script.as_str()) {
+    let held = script_of(&view.session);
+    let mut state = view.state.borrow_mut();
+    if held == script {
+        state.handed = script;
+        state.told_apart = false;
         return;
     }
-    let _ = crate::ui::profile_form::put_value("script", script);
+    if !held.trim().is_empty() && held != state.handed {
+        if !state.told_apart {
+            state.told_apart = true;
+            state.chat.push(Line::Model(LEFT_APART.to_string()));
+            drop(state);
+            chat(view);
+        }
+        return;
+    }
+    drop(state);
+    if crate::ui::profile_form::put_value("script", script.clone()).is_ok() {
+        view.state.borrow_mut().handed = script;
+    }
+}
+
+/// What the Script field holds as the plan put it there: the plan's own script where the project keeps a plan,
+/// else the script the episode was just read from.
+fn handed_of(dir: &std::path::Path, script: &str, episode: &Episode) -> String {
+    if dir.join(plan::PLAN_FILE).exists() {
+        plan::script_text(episode)
+    } else {
+        script.to_string()
+    }
 }
 
 /// The open project's script, as it is pasted into the profile's Script field today.
@@ -1200,14 +1288,15 @@ fn script_of(session: &RefCell<crate::project::Project>) -> String {
 
 /// The episode the tab shows: the project's plan; with none, its script cut into topics.
 fn episode_of(dir: &std::path::Path, script: &str) -> Episode {
-    if let Some(kept) = plan::load(dir) {
-        return kept;
-    }
-    let title = dir
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Episode".to_string());
-    plan::from_script(&title, script)
+    let mut episode = plan::load(dir).unwrap_or_else(|| {
+        let title = dir
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Episode".to_string());
+        plan::from_script(&title, script)
+    });
+    plan::tell_apart(&mut episode);
+    episode
 }
 
 /// What the episode on screen was read from: another project, or a script pasted since with no plan kept, is
@@ -1234,7 +1323,7 @@ struct Bar {
     status: gtk::Label,
 }
 
-pub const RUN_TIP: &str = "Run the step of the topic that is open; on the overview, every topic's next step";
+pub const RUN_TIP: &str = "Run what the open topic still needs; on the overview, every topic's";
 pub const BUSY_ELSEWHERE: &str = "Plan is still working \u{2014} stop it on its tab first (\u{23f9})";
 pub const NOTHING_TO_RUN: &str = "nothing to run \u{2014} clear an outline to have it and its script written anew";
 
@@ -1340,7 +1429,8 @@ fn press_run(view: &View) {
                 Step::Broll(place) => format!("{} {}", step.name(), place + 1),
                 _ => step.name().to_string(),
             };
-            state.queue.push_back((asked, Scope::Topic(at)));
+            let id = state.episode.topics[at].id;
+            state.queue.push_back((asked, Scope::Topic(at), Some(id)));
         }
     }
     work(view);
@@ -1425,12 +1515,15 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
 
     let script = script_of(session);
     let dir = crate::startup::open_dir();
+    let episode = episode_of(&dir, &script);
     let view = View {
         session: Rc::clone(session),
         profile: profile.clone(),
         painting: Rc::new(std::cell::Cell::new(false)),
         state: Rc::new(RefCell::new(State {
-            episode: episode_of(&dir, &script),
+            handed: handed_of(&dir, &script, &episode),
+            told_apart: false,
+            episode,
             history: Vec::new(),
             scope: Scope::Episode,
             open: None,
@@ -1519,6 +1612,8 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         {
             let mut state = view.state.borrow_mut();
             state.episode = episode_of(&dir, &script);
+            state.handed = handed_of(&dir, &script, &state.episode);
+            state.told_apart = false;
             state.read_from = key;
             state.dir = dir;
             state.history.clear();

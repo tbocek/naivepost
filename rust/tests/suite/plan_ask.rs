@@ -282,6 +282,14 @@ fn sec_02_services_3_14_s5_a_piece_of_b_roll_is_a_checked_card() {
         plan_ask::card_file("13-news", "Post-quantum scare, dormant Bitcoin: what now?", 1),
         "13-news-post-quantum-scare-dormant-2.svg"
     );
+    // A card already in the folder is never written over: the next name not taken is (first build: a piece taken
+    // out and another drawn, or two topics of one title, wrote over a card a cut may use).
+    let folder = crate::common::temp_dir_created("plan-cards");
+    let first = plan_ask::write_new_card(&folder, "13-news", "Post-quantum scare", 1, "<svg>one</svg>").unwrap();
+    let second = plan_ask::write_new_card(&folder, "13-news", "Post-quantum scare", 1, "<svg>two</svg>").unwrap();
+    assert_eq!(first, folder.join("13-news-post-quantum-scare-2.svg"));
+    assert_eq!(second, folder.join("13-news-post-quantum-scare-3.svg"));
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "<svg>one</svg>", "the first card is as it was");
     let before = episode.topics[0].clone();
     episode.topics[0].brolls[1].file = "/rec/assets/13-news-post-quantum-2.svg".to_string();
     episode.topics[0].brolls[1].seconds = 8.0;
@@ -332,6 +340,26 @@ fn sec_03_shell_plan_s6_run_does_research_outline_and_script_in_one_press() {
     });
     assert_eq!(plan::steps_to_run(&topic)[0], Step::Outline);
 
+    // A link research could not read waits: ▶ does not read it again, nor write the outline and the script anew
+    // for it (first build: one dead link made every ▶ rewrite both). The mark comes with research's answer.
+    let mut dead = episode().topics.remove(0);
+    dead.outline = plan::outline_from("- One\n");
+    dead.beats = vec![Beat {
+        say: "Said.".to_string(),
+        changed: false,
+    }];
+    assert_eq!(
+        plan::steps_to_run(&dead),
+        [Step::Research, Step::Outline, Step::Script],
+        "its link is not read yet"
+    );
+    let asked = dead.clone();
+    let mut answered = dead.clone();
+    answered.sources[0].unread = true;
+    plan::take_answer(&mut dead, &asked, &answered);
+    assert!(dead.sources[0].unread, "research's mark is kept on the topic");
+    assert_eq!(plan::steps_to_run(&dead), []);
+
     // The script marks each piece where it stands, and a script written anew keeps it within reach.
     topic.beats.push(Beat {
         say: "Second.".to_string(),
@@ -349,24 +377,12 @@ fn sec_03_shell_plan_s6_run_does_research_outline_and_script_in_one_press() {
     assert_eq!(topic.brolls[1].after, 1);
 }
 
-/// The window's ▶ on the overview runs every topic's next step: the first of the three a topic holds nothing
-/// from yet. And a plan from the day links had a box of their own is read with them in the input.
+/// A step with nothing to work from says what it waits for. And a plan from the day links had a box of their own
+/// is read with them in the input.
 #[test]
-fn sec_03_shell_plan_s3_a_topics_next_step_and_an_older_plans_links() {
-    let mut topic = episode().topics.remove(0);
-    assert_eq!(plan::next_step(&topic), Some(Step::Research), "it has a link and nothing read");
-    topic.sources[0].facts = vec!["One.".to_string()];
-    assert_eq!(plan::next_step(&topic), Some(Step::Outline));
-    topic.outline = plan::outline_from("- One\n");
-    assert_eq!(plan::next_step(&topic), Some(Step::Script));
-    topic.beats = vec![Beat {
-        say: "Said.".to_string(),
-        ..Default::default()
-    }];
-    assert_eq!(plan::next_step(&topic), None, "it has its script");
+fn sec_03_shell_plan_s3_what_a_step_waits_for_and_an_older_plans_links() {
     // No link at all: the outline is made from the words alone, and waits for them.
     let bare = Topic::default();
-    assert_eq!(plan::next_step(&bare), Some(Step::Outline));
     assert!(plan::not_ready(&bare, &Step::Outline).is_some());
     let links_only = Topic {
         brief: "https://example.org/a".to_string(),

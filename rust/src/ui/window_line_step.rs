@@ -106,6 +106,7 @@ pub(crate) fn rehome_window(dir: &std::path::Path) {
             }
         },
     );
+    crate::ui::plan_proto_window::rehome(dir);
 }
 
 pub(crate) fn hold_line_at(t: f64) {

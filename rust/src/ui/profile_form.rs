@@ -178,8 +178,14 @@ pub fn names() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The open window's form: File → Open builds a new window and leaves the old one's form in [`FORMS`], so the
+/// newest is the open project's, as every per-window slot is read.
+fn open_form() -> Option<Rc<Form>> {
+    FORMS.with(|forms| forms.borrow().last().cloned())
+}
+
 pub fn chosen() -> Option<String> {
-    let form = FORMS.with(|forms| forms.borrow().first().cloned())?;
+    let form = open_form()?;
     let name = form
         .session
         .borrow()
@@ -191,16 +197,14 @@ pub fn chosen() -> Option<String> {
 
 /// The profile chosen from Plan: the same choice as Prepare's picker makes, which follows it.
 pub fn choose_named(name: Option<&str>) {
-    if let Some(form) = FORMS.with(|forms| forms.borrow().first().cloned()) {
+    if let Some(form) = open_form() {
         choose(&form, name);
     }
 }
 
 /// A field of the open project's profile written from outside the form (Plan's script), as typing it would.
 pub fn put_value(field: &str, value: String) -> Result<(), String> {
-    let form = FORMS
-        .with(|forms| forms.borrow().first().cloned())
-        .ok_or("no project is open")?;
+    let form = open_form().ok_or("no project is open")?;
     let name = chosen().ok_or("choose a profile first: the script goes into its Script field")?;
     let template = template_of(&name)?;
     let field = template

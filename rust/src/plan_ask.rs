@@ -412,9 +412,9 @@ fn without_animations(doc: &str) -> String {
     out
 }
 
-/// The file a topic's piece of B-roll is kept as, in the assets folder: the episode, the topic and its place,
-/// in letters a path takes.
-pub fn card_file(episode: &str, topic: &str, place: usize) -> String {
+/// The file a topic's piece of B-roll is kept as, in the assets folder: the project, the topic and its place, in
+/// letters a path takes.
+pub fn card_file(project: &str, topic: &str, place: usize) -> String {
     let slug = |text: &str, words: usize| -> String {
         text.to_lowercase()
             .split(|each: char| !each.is_alphanumeric())
@@ -423,7 +423,34 @@ pub fn card_file(episode: &str, topic: &str, place: usize) -> String {
             .collect::<Vec<_>>()
             .join("-")
     };
-    format!("{}-{}-{}.svg", slug(episode, 4), slug(topic, 4), place + 1)
+    format!("{}-{}-{}.svg", slug(project, 4), slug(topic, 4), place + 1)
+}
+
+/// `doc` written as a card of its own in `folder`: under the first of its names ([`card_file`], counting on from
+/// its place) that is not taken, so a card already there is never written over (first build: the name was the
+/// episode's title and the piece's place, so a piece taken out and another drawn, two topics still called "New
+/// topic", or next week's episode under the same title, wrote over a card a cut may use).
+pub fn write_new_card(
+    folder: &std::path::Path,
+    project: &str,
+    topic: &str,
+    place: usize,
+    doc: &str,
+) -> Result<std::path::PathBuf, String> {
+    use std::io::Write;
+    let mut place = place;
+    loop {
+        let file = folder.join(card_file(project, topic, place));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&file) {
+            Ok(mut out) => {
+                out.write_all(doc.as_bytes())
+                    .map_err(|why| format!("{}: {why}", file.display()))?;
+                return Ok(file);
+            }
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => place += 1,
+            Err(why) => return Err(format!("{}: {why}", file.display())),
+        }
+    }
 }
 
 /// `finish` refused while a source that was read has no facts kept: the model hears which, and goes on.
@@ -518,23 +545,22 @@ pub fn body(model: &str, messages: &[Message], tools: Option<&[Tool]>) -> Result
     crate::llm_request::body(STEP, model, messages, Mode::Thinking, tools, true)
 }
 
-/// A card that passes [`check_card`] written into the assets folder beside the project, where Cut's insert
-/// offers it, and noted on the topic's piece.
-fn keep_card(
-    dir: &std::path::Path,
-    episode: &Episode,
-    topic: &mut Topic,
-    place: usize,
-    args: &str,
-) -> Result<String, String> {
+/// A card that passes [`check_card`] written into the project's assets folder, where Cut's insert opens (first
+/// build: the folder beside the project, which Insert never shows), and noted on the topic's piece.
+fn keep_card(dir: &std::path::Path, topic: &mut Topic, place: usize, args: &str) -> Result<String, String> {
     let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
     let doc = args.get("svg").and_then(Value::as_str).unwrap_or_default().trim();
     let seconds = check_card(doc)?;
-    let root = dir.parent().unwrap_or(dir);
-    let folder = crate::layout::assets_dir(root);
+    if place >= topic.brolls.len() {
+        return Err("no such piece of B-roll".to_string());
+    }
+    let folder = crate::layout::assets_dir(dir);
     std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-    let file = folder.join(card_file(&episode.title, &topic.title, place));
-    std::fs::write(&file, doc).map_err(|why| format!("{}: {why}", file.display()))?;
+    let project = dir
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let file = write_new_card(&folder, &project, &topic.title, place, doc)?;
     let broll = topic.brolls.get_mut(place).ok_or("no such piece of B-roll")?;
     broll.file = file.display().to_string();
     broll.seconds = seconds;
@@ -606,7 +632,7 @@ pub fn run(
             return heard;
         }
         if let (Step::Broll(place), true) = (ask.step, asked.name == Tool::WriteCard.name()) {
-            return match keep_card(dir, ask.episode, &mut working.borrow_mut(), *place, &asked.args) {
+            return match keep_card(dir, &mut working.borrow_mut(), *place, &asked.args) {
                 Ok(heard) => heard,
                 Err(why) => crate::tools::error(&why),
             };
@@ -658,6 +684,18 @@ pub fn run(
     }
     if let crate::tool_loop::Outcome::Failed(why) = done.outcome {
         return Err(why);
+    }
+    // A link research could not read is marked so, and one it read is not: ▶ leaves the first be.
+    if matches!(ask.step, Step::Research) {
+        let unread = unread.borrow();
+        let failed = |link: &str| {
+            unread
+                .iter()
+                .any(|url| url.trim().trim_end_matches('/') == link.trim().trim_end_matches('/'))
+        };
+        for source in working.borrow_mut().sources.iter_mut().filter(|source| source.used) {
+            source.unread = source.facts.is_empty() && failed(&source.link);
+        }
     }
     Ok(Done {
         topic: working.into_inner(),
