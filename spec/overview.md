@@ -160,6 +160,20 @@ page has written, its folder button naming the three subfolders the count
 covers; pressing it opens the app's own file dialog in the page's output folder,
 and a file picked there opens as a log link does. Both refresh when you switch tabs.
 
+What each step reads and writes. The first four rows are real output from a German lecture; the
+others show each file's shape with made-up content.
+
+| Step | Input | Output |
+|---|---|---|
+| Audio | `2026-11-01 10-58-42.mkv` | `inputs/<source>/voice16k.wav`, 16 kHz mono |
+| Speech to text | that wav | `transcript.tsv`: `1.41  11.41  SPEAKER_00  wikipedia funktioniert im prinzip genauso …` |
+| Alignment | the wav and the heard words | `words.aligned.json`: `{"word":"wikipedia","start_sample":22522,"end_sample":31482}` (22522 / 16000 = 1.41 s) |
+| Text gate | two screenshots | `judge_text({"changed": true, "what": "Terminal now shows \"nano\" typed at the prompt (previously empty)"})` |
+| Describe | the chosen frames, the words heard, the summary so far | `EVENT [+0s]: same`, `EVENT [+1s]: Calm; a new slide on server-side rendering appears.`, `STATE: A lecture on web architecture, now at server-side rendering.` |
+| Fix | `wikipedia funktioniert im prinzip genauso` | `Wikipedia funktioniert im Prinzip genauso.`, with the same times and speaker |
+| Merge | the fixed lines and the events | `session.txt`: `0:01 Wikipedia funktioniert im Prinzip genauso.` |
+| Mark what was said twice | the numbered lines | `retakes.tsv`: the stretches said twice, marked abandoned rather than deleted |
+
 ### Video style
 
 There is no dropdown: the policy fields `markingPass` and `cutMode`, set from the User
@@ -173,8 +187,9 @@ that is what the model is asked about: one join at a time, the last words of
 the take that was interrupted and the first words of the take that follows, as
 they are written. It answers by one tool call, `remove_at_join`, with the words that come off each
 side, quoted (`drop_before`, `drop_after`), so the two run on as one sentence, and
-*nothing* else. Joins are asked one at a time, at temperature 0.6 rather than the 1.0
-other thinking jobs run at, since a join has one right answer. Two empty quotes
+*nothing* else. Joins are asked one at a time, at temperature 0 rather than the 1.0
+other thinking jobs run at, since a join has one right answer: the cut comes out
+closer to the hand-made one and nearly the same every run. Two empty quotes
 are a whole answer: a recording stopped to change a slide is not a stumble. The
 side **before** the join is cut first and as far back as the repetition goes,
 because what was said last is what you meant to keep.
@@ -188,7 +203,9 @@ word there by hand, press Cut, and it is out of the video, with no model asked.
 A join's answer is checked before anything is removed. It must leave out one
 stretch, next to the join: an answer that cuts two separate stretches, or more
 than forty words, or more than sixty percent of what it was shown, is refused
-and the stumble stays in, with the reason on the log. Both limits count words
+and the stumble stays in, with the reason on the log. A take given up whole may
+go past forty words: one the take after says again, most of its words in order,
+or one that opens where the take after starts again and says it shorter. Both limits count words
 that were said: an entry the fixed transcript wrote out of the text is no word
 on either side. A refused join is asked
 once more; if that fails too, nothing is removed there. Where the take after a
@@ -199,7 +216,12 @@ attempt goes, from where those words were first said, and the log says
 model takes the repeat out of the later take instead: the later saying is the one
 kept, and the earlier one goes through to the join. A take of twelve words or fewer
 between two joins is a start given up, so the join before it is shown the take after
-it too, where the speaker really started again. And when a join takes
+it too, where the speaker really started again. Where an earlier take starts within
+the forty words before a join, the model is shown where, and a restart that goes back
+into that take is removed from there through the join. An answer that removes both
+sayings of the same words, at the end of one take and the start of the next, is asked
+about once more, as given or with the take after left whole, since neither saying
+would stay. And when a join takes
 out every word of a recording, that recording is not silently dropped — it is
 flagged yellow on the Cut page as gone whole, worth a look.
 
@@ -699,535 +721,17 @@ half a render.
 
 ---
 
-## What it needs
+## What it needs, and where the rest is
 
-Three HTTP servers and ffmpeg, the servers all local by default — an empty Server box in Settings
-means the loopback address below. The app starts none of them; the writing model's
-default port is
-[halogen-flash-server](https://github.com/peonist-ai/halogen-flash-server)'s own.
+Three HTTP servers and ffmpeg, all local by default; the app starts none of them. The vision model
+has to be able to read images, or Describe is the one job that cannot run.
 
-| what | default | serves |
-|---|---|---|
-| an OpenAI-compatible LLM | `http://127.0.0.1:8731` | every text and vision job |
-| audio.cpp | `http://127.0.0.1:8765` | speech-to-text, alignment, diarization, separation, TTS |
-| sd.cpp | `http://127.0.0.1:1234` | the thumbnail |
-| ffmpeg / ffprobe | on `PATH` | every frame, cut and encode |
-
-Settings are one bash-sourceable file, `~/.config/naivepost/llm.conf`: server
-URLs, API keys, and which model id to ask each server for. Model *weights* are
-never named here — that is the servers' business. An older file's request counts
-(`LLM_SLOTS`, the five audio.cpp `…_SLOTS` and `SD_SLOTS`) are read and dropped: each
-server takes one request at a time, except the LLM's parallel stages, which go by the
-`slots` its `/health` reports. The same file holds an optional `DECISION_MODEL` for the
-text gate, which subtitle languages to offer as a `code:tag:name` list in
-`SUBTITLE_LANGUAGES`, and the projects it remembers. What a value resolves to runs
-dialog box → this file → an old `llm.conf` left beside the videos (picked up once
-into the config folder, its old copy left where it is and never read again) → the
-built-in default; below the box, `NAIVEPOST_TTS_URL` moves the audio server for this
-app alone and `AUDIOCPP_SERVER` for any frontend reading it, and `SD_SERVER` the
-drawing server — while the writing model has no environment override at all, so a
-stale export cannot outrank what the dialog shows. The Writing, Audio and Drawing
-sections of the dialog each keep named server entries in `servers.json` beside it — a
-dropdown, ＋ New to save what the boxes say now under a name, 🗑 to delete one (it asks
-first; the last one stays) — and picking an entry writes its values into `llm.conf`,
-the one file the steps read.
-
-The vision model has to be able to read images, or Describe is the one job that
-cannot run.
-
-Which step calls which server, what waits for what, and what could overlap:
-[SERVICES.md](../SERVICES.md).
-
-## Build and run
-
-```sh
-cd rust && just build && ./target/release/naivepost
-```
-
-Rust, GTK4 with libadwaita, GStreamer for the preview. The prototype in `go/` is not
-what ships.
-
-Among what the app holds, each to its chapter of this spec: the project's file layout and the `cut/cut.json`, `narrate/narration.json`
-and `produce/publish/publish.json`, the machine files of §7, the session clock
-of §8, the text formats of §6 — the transcripts, `session.tsv`, `events.tsv`,
-`retakes.tsv`, `final.txt`, the ASR sidecars, `.frames` and `scenes.tsv`, the
-`AWV4` waveform cache and `requests.tsv` — the Settings dialog of
-[03-shell.md §5](03-shell.md), opened from the header bar's gear: rows for
-the LLM server, key and model with its vision check, the Decision model and Fetch
-models, ffmpeg and firefox, the audio.cpp endpoint with its four model rows and the
-forced aligner, the Timing check, and the sd.cpp server. Each Test button reads what its box holds at
-that moment, marks ✓ or ✗ with the verdict as its tooltip, and mirrors its line into
-the main log as `settings: …`; "Test All" runs all fourteen rows and reports each one
-without stopping at a failure. The three rows that name a port — the LLM, audio.cpp
-and sd.cpp endpoints — dial the address typed in their box over HTTP and leave their
-timed line in `requests.tsv` like any other request; the model rows ask the server
-their section names (the Model, Vision and Decision rows one completion, the audio
-rows its model list), ffmpeg and firefox are run as programs, and a row nothing was
-wired to (a test build's) says `nothing wired to probe <row>` rather than
-showing a check nobody probed for — and the four servers of
-[02-services.md §1](02-services.md): their loopback defaults, what each
-settings box falls back to, which path and timeout every kind of call has, and
-which aligner a server's own model list offers — and the model roles of
-[02-services.md §2](02-services.md): which of the fourteen jobs asks which
-server, thinking on or off, and the numbers that follow (a 60 s ASR chunk for
-the qwen3 family and 300 s elsewhere, halved to 20 s on an out-of-memory answer;
-90 → 45 → 25 s diarization windows; four frames a vision call; three cut
-attempts, the web withdrawn after the first). Its `cut/cut.json` reader and
-writer follow [06-effects.md §1](06-effects.md): one effect record for all
-six kinds, and old files read forward on load — a `view` becomes a zoom, a
-per-effect `mute` becomes `snd: "mute"`, and a whole-cut `sound`, the cut lanes
-and the scenes' `quiet` lists are read past — none of those legacy keys ever written again. Its
-narration file keeps the spoken takes reusable across versions: the cache key
-`25e0.85|[roll#][voice|]text|emotion` names one take, its filename the first 8
-bytes of that key's SHA-1 and its seed the next three, so a line re-speaks
-itself only when the words, the delivery, the voice or a re-roll changed. Its
-publish file is the upload text and the thumbnail state in one record — the
-same one `naivepost.json` embeds — where the first frame is the base the image
-model edits and the rest are references; the file's existence is what "the text
-is written" means, so deleting the folder is how that step is started over. Its
-machine files — `llm.conf` at 0600 with the remembered `PROJECT_<n>_ROOT`/`_FILE`
-pairs sorted so an unchanged save is byte-identical, the legacy `settings.json`
-read once and never written again, the voices folder, an edited prompt kept only
-while it differs from the shipped text — answer in one order everywhere: the
-dialog box, then this file, then the environment, then the built-in default. Its
-session clock places every source by the timestamp its own file name carries —
-the earliest is second zero, an unstamped file sits at the start rather than at
-its mtime and warns, and a frame is named by its exact second
-(`2026-08-08_19-55-15.250`), never by its position in a sorted list. And the
-two tool passes of [02-services.md §3](02-services.md): the model-chosen
-cut (§3.6 — `add_segment`, `remove_segment`, `set_speed`, `cut_status`,
-`finish_cut`) answers with what a segment became rather than with a yes, and
-the clips pass (§3.7 — `add_caption`, `set_clip_speed`, `add_effect`,
-`get_frames`) clamps into the clip's own seconds and reports the fade, the box
-and the rate it actually used; a refusal names the model's own number in mm:ss.
-And what happens when a server is missing ([02-services.md
-§4](02-services.md)): narration still gets its cuts from the waveform when
-the aligner is down, a video whose render or publish was forgotten by the server
-says so instead of hanging, and a forgotten job can be retried while any other
-failure has to start over. And the details §5 confirms against the code: every
-audio path in a request body is one an upload returned, the speech body carries
-the project language rather than a hard-coded `"en"`, sd.cpp's four waits are
-15 s to describe itself, 60 s to submit, 30 s of polling at one ask a second and
-10 s to cancel, and each Settings row — thirteen buttons and "Test All" —
-keeps its own verdict while the file is written 600 ms after the last keystroke
-instead of on a Save button. What those buttons do when pressed
-([F0.13](03-shell.md)): each reads what its box holds at that moment rather
-than the file still catching up, spins, then marks ✓ or ✗ with the verdict as its
-tooltip and mirrors the line into the main log as "settings: …"; "Test All" runs
-every row and reports each, so one failure never hides the rest. The pass rules
-are that strict per server — the LLM test is one completion of sixteen tokens with
-thinking off and quotes the answer and the wait; vision shows a generated 48 px red
-square and only passes if the model says red; ffmpeg is checked as one build holding
-the seven filters and four encoders the steps shell out to, with a missing ffprobe
-reported before a missing filter; firefox "off" is a pass while a live firefox has to
-be driven headless; audio.cpp answers with its health and names the voice it will
-narrate with, and having no aligner is a success because cut points then come off the
-waveform; sd.cpp names its loaded weights, and a port answering only `/v1/models` is
-called out as not sd-server. The model list itself is `GET /v1/models` on a 15 s budget —
-faster than any completion, because a list loads no weights and a slow one means the address
-is wrong rather than the model being cold — and it fills the Model dropdown in the server's
-own order, where Use copies the picked id into the model box entered last (Model, or Decision once the
-person has clicked into it) only if that exact string was listed:
-ids share prefixes between vision and text variants of one base name, so a partial match
-would write an id whose completions fail for a reason nobody can see. And what every model call leaves behind
-([§7](03-shell.md)): one HTML page per run under `llm/`, named
-`MMDD-HHMMSS-<first step>.html` after whatever started the run, each call a
-numbered section carrying the model, whether it was thinking or executing, how
-long it took, the messages with their images inline, the reply, its reasoning
-folded away, the tool calls and their results, and a note when a reply was cut
-off at the model's token limit or never came. While a call is still waiting for
-its answer the page says so — `reply pending` in that line, standing in for the
-duration there is not yet — and it fills in as the streamed reply arrives inside
-an open `<pre>`, so opening the file mid-run shows how far the model has got. A
-run ends at a queue reset: the next call starts a fresh page named after its own
-first step, and a call made with no run open gets a page of its own rather than
-going unrecorded. The log gets two lines per call —
-what went out in kB and images, what came back in how long — plus once per run
-the line naming `llm/<page>`. That one line is the log's only clickable thing:
-activating it opens the page in a browser — GTK's file launcher, `xdg-open` as
-the fallback — and no other path the log names is clickable. Keeping that page
-can never fail the call it records: a problem turns into a log line instead. And no request is ever too big
-([§5](09-llm-and-tools.md)): one prompt may carry at most 120 000 characters
-(`P.machine.promptMaxChars`), counted as characters rather than bytes so a Cyrillic
-transcript isn't charged twice for its encoding; a job with more to say is split up —
-captions five clips per request, subtitle translations 150 lines
-(`P.machine.translateBatch`) — or leaves the rest for the model to read back through
-`get_lines` / `get_events` instead of being uploaded whole. A request over the cap is
-refused before it goes on the wire, and the refusal names both ways out. The size that
-went out is reported in the log only, never on the exchange page. And the details §8 confirms the
-same way ([§8](03-shell.md)): every subprocess is logged quoted, as a shell would
-take it, before it runs, and a failure repeats the command with the last 400 characters of
-its output; opening a `naivepost.json` opens its folder, and a project that used to write
-somewhere else says which folder it writes into now and that the old one is untouched, with
-old numbered step folders moved into the new layout one line per move and anything it cannot
-move left exactly where it was; a cleared voices-folder or model-id box goes back to the
-shipped default while every other setting is written as typed, empty included; the Settings
-dialog's own log stays collapsed until a test fails, which opens it; a missing audio model is
-answered with the catalogue that server does serve, plus the exact install command when the id
-is a shipped default; and a file whose header carries no duration — a recorder killed
-mid-write — is measured by decoding once and remembered. And switching tabs
-([F0.1](03-shell.md)): a locked tab is greyed rather than disabled, so a
-click reaches it and bounces off with the reason on the status line — "Add
-footage on the Prepare step first" — while a page whose prerequisites vanish
-while open goes back to Prepare in silence; arriving flushes the narration's
-400 ms autosave, then refits its lines to the cut, rebuilds the cut if Prepare's
-output moved, or refreshes Produce's readouts and publish panel. Those two rows —
-the page's `Inputs:` count and its `Outputs:` count with the folder button beside
-it — sit under the bottom bar on every tab, not only on Prepare, and they are
-redrawn each time you switch. On Produce the `Inputs:` row carries the answer to
-"what exactly is behind that count" in its tooltip: the cut's own line, the first
-line to be spoken, the voice in use, and whether text leaves the machine — and a
-thing the flows have not published yet contributes no row there rather than a guess. The ⓘ is one button in the title bar, and all it does is
-carry a tooltip naming the tab you are looking at and what is on it. And what one
-means ([F0.2](03-shell.md)): a run under way first, so the same button shows
-⏸ and says "pausing after the current stage…" rather than starting anything; then
-the page's own preview, but only once it has been started — Prepare and Produce
-have none, so their ▶ runs the step while something plays; otherwise the sources
-are snapshotted as they stand and that one step runs, with no "all done" line for
-a single step. The window draws that ▶ at the left of its bottom row, with ⏹
-beside it: one press stops the page's preview and the run together, ending on
-"stopping…", and a subprocess killed by that stop is reported as stopped rather
-than as a failure.
-Every run, whichever button started it, keeps its own bookkeeping
-([F0.5](03-shell.md)): the bar fills while it works and reads
-`‹job› ‹phase›: ‹task› n/m`, the status line carries the same words, the log
-opens by itself when the run starts and stays open after it ends so the last line
-is still there to read, and the audio models are unloaded quietly at the end of
-every run — even one that used no audio.
-And which project a launch
-opens ([F0.6](03-shell.md)): the file the desktop handed over — the first
-only, and even when it cannot be read, since a double-click asks for *that*
-project; else what `llm.conf` remembers for this folder while it is still on
-disk, an unmounted drive falling through without being forgotten; else
-`session.naivepost` beside the folder; else a blank session at that path, which
-writes nothing until the session is first saved. And ＋ New in the header bar
-([F0.8](03-shell.md)): refused while a run works, asking first when the
-session has anything in it — naming what goes back to empty and saying the open
-project stays on disk as it is — then defaulting the name to today's date with
-`-2`, `-3` while taken and `.naivepost` on the end, refusing a name that is a
-project already, and writing only `naivepost.json`: every output of the project
-you left is untouched. And Save ([F0.10](03-shell.md)), refused while a run
-is on: the same name rewrites `naivepost.json`, a new name renames the whole
-folder — never a copy, so the transcripts, frames and renders keep the name —
-and that rename is itself the check, failing onto a folder that already has work
-in it with the files left where they are and the log saying where. And Add source
-files… on Prepare ([F0.12](03-shell.md)): refused while a run works, since a copy is
-a run of its own; offering audio and video only, and copying each pick into the
-project's `sources/` — through a `.part` renamed at the end, so an interrupted copy never
-looks like a finished file, and skipping one that is already there at the same size. There is
-no tick to reference a file where it lies: the project holds everything it is made of, and a
-recording whose recorder was killed before it closed the file (no length in its header) is
-written again on its way in, around the same pictures and sound, so the steps that ask a file
-how long it is get an answer. A video arrives as footage, every new row arrives as voice 1, and the status counts what went in:
-"added 2 source(s)", "added 1 of 3 — the rest were already in", "already in the session —
-nothing added". The copy counts on the run bar as it goes — the bar means how much of the import is
-on disk, so it moves with the bytes rather than with the rows — and each accepted file appears in the
-sources list straight away, beside the rows that were already there. And ⟳ Rescan, at the right end of the header bar
-([F0.11](03-shell.md)): every source whose
-file has gone is dropped from the session and named in the log by the path the row
-shows; the rows left keep their voices, since a voice is shared and nobody's moves
-when another file goes. The cut and narration are then re-read from disk, so
-a file deleted since the last scan reads back empty rather than remembered, and the
-status says "rescanned". Those rows are the sources list (§4): one per source file,
-named by its file name and carrying the stored path as its tooltip. 🎥 footage is
-offered only where there are frames to take, and off means the file is only listened to;
-🎤 cycles the voices 1-4 and back to 1, never to none: every recording is somebody, voice 1
-is the one the narration is spoken in, and every row starts there; ⚠ marks a name with no timestamp in it, since such a file starts where
-the session does; a file holding two or more audio streams gets a track menu whose face
-reads `<on>/<total>`, and the last ticked track cannot be unticked; ✂ is dead on a file
-that is already half of a split; 🗑 takes the row off the session and leaves the file on
-disk. Two files left with one name stop ▶ until one is renamed, and a project hand-edited
-into a contradiction — two rows in one slot, or footage promised out of an audio file — is
-cleaned as it loads, one log line per change. Nothing sits under the list: there is no
-frame cadence to choose, since the text check decides which frames the model sees;
-Language and Style are not in this rewrite, the policy sets them from the User Context;
-and frames are kept at the video's own size.
-
-**The editing policy** ([F0.7](03-shell.md)) is what replaces that missing Style
-dropdown. It has no form and no button: you change it by saying so in the User Context, and the log says what was set and why.
-The model may set seven fields, each stored with who set it and its reason.
-With no User Context written, every field sits at its default — retakes marking, a model-chosen cut, captions, speeds and decorations all on, no target length, English.
-Write some context and the app asks the model (thinking off) to set only the fields your words actually speak to; a valid proposal always stores.
-An empty context stops the derivation entirely rather than inventing a style out of nothing.
-These fields decide which flows run at all: the marking pass picks retakes, join repair or no marking in Prepare; the cut mode picks the words-derived cut or the model-chosen one (left at its default, it follows the marking pass: joins cut from the words); the three pass switches turn captions, speeds and decorations off so those jobs are never asked; the target length is what the cut aims at; the language is what the recogniser is told and the voice speaks.
-Change the marking pass and the marks already made go stale — `retakes.tsv` and `final.txt` hold what the previous pass decided — so Prepare runs the new pass instead of trusting them.
-A new context is derived from on its own: half a second after you stop typing in the User Context, or before ▶ reads the policy; if the model is unreachable nothing changes and the status line says which one was missing.
-
-✂ on a row is a wish, spent by ▶. The recording is decoded to 44.1 kHz stereo and sent to
-the separation model in pieces of at most 300 s, each cut moved to a silence rather than
-into a word; the voice is the `vocals` or `voice` stem and the rest is `instrumental`, or
-every other stem mixed with `amix normalize=0`. Both halves are written to
-`stems/<base>.split-voice.wav` and `<base>.split-novoice.wav` — `.mkv` for a video, its
-picture copied — keeping the timestamp in the name, and the row becomes two: the rest
-keeps 🎥 footage, the voice takes the 🎤 slot, the wish is cleared and the project saved.
-A stem set with no voice, or with no other half, stops the run with the reason; when both
-halves already exist the log says so and nothing is redone. The log also reports the mean
-level of the mix and of each half, warning when the rest sits 10 dB or more under the mix.
-
-Each source is then read once into `prepare/inputs/<source>/`: its audio down to mono
-16 kHz on the file's own clock — a sound track that starts after the picture (OBS writes its
-sound some 20 ms late) keeps that lead as silence, so word times match what ▶ and the render
-play; an older decode made without it is decoded again once and every time made from it moved
-later by the measured lead, with no server asked again — the ASR asked unless `words.json` says it was already done, an aligner used when
-one is served (and a failed one is only a warning where the ASR timed its own words — a
-hard stop naming that model where nothing else can), and diarization asked unless
-`turns.json` exists. Words become segments broken at a speaker change, a pause over 0.7 s
-or 12 s, into `transcript.tsv` for Cut and `transcript.srt` for you. A take under two
-seconds is written up as silence with no server asked, and the log ends "N segments".
-
-Frames come out of a video in two ffmpeg passes. A scene pass reads the whole video at four
-frames a second and calls any frame scoring over 1.0 a change, merging changes nearer than half
-a second into the first and writing `scenes.tsv`; then each scene gives its own first frame plus
-one every quarter second until the next change, so the grid restarts where the picture does and
-the Cut timeline never runs out of pictures. Frames are named by their exact second on the file's
-own clock (`YYYY-MM-DD_HH-MM-SS.mmm.jpg`), kept at the video's own size, and extracted in
-parallel — a quarter of the machine's cores, two to eight workers. The `.frames` marker holds the
-grid and the threshold, so a source whose frames were already made at both is skipped with a line
-saying so; a take shorter than one grid step keeps its first frame alone.
-
-The aligner's pass over that audio takes the ASR's own chunks, each with the text the ASR
-heard in it, when those texts joined are the transcript word for word; otherwise 60 s
-windows cut at silences with the text shared out by how much of each has speech in it. A
-piece with no words in it is not asked about. Each window is trimmed to its sound plus a
-quarter second either side and asked whole up to 100 s; a longer one is split at the
-quietest moment nearest its middle, and a window is halved on an out-of-memory answer or
-the aligner's refusal of a window too long for its model, down to 15 s. A server error on a window is asked once more
-before it counts as failed, and words timed past a split piece's end are carried to the
-next piece rather than dropped. A name in the box is
-obeyed — one not served for alignment skips alignment for the run rather than quietly
-using another model, and cut points then come off the waveform; with the box empty, every
-model declared for `align` is tried and the first to answer serves the rest of the run.
-`words.aligned.json` is written once at the end, and if 10 s or more — and 8 % or more —
-of the talking has no word over it, the log says the times are wrong and the cut will drop
-that footage.
-
-Those words are then cleaned in blocks of 25 lines, each block asked with five seconds on
-either side from every other recording plus this source's own on-screen events as grounding.
-A bad line is refused by name and the model is told so on the second try; out of tries that
-block keeps what the ASR heard and the rest goes on, so one unreadable stretch never costs
-the source. Each source
-leaves `transcript.fixed.tsv` (a recorder's words go to `commentary.fixed.tsv`) with
-`subtitles.srt` over its video, and everything merges onto one clock into `session.tsv` and
-`session.txt` — the marked stretches of an abandoned take folded into one line each, so what
-you open is what the cut reads.
-
-Where a mark's cut actually lands is read off the waveform, not from the aligner's numbers: with word
-times the words fence the edge and the sound picks the quietest moment inside the fence — the last word
-that stays followed up to 0.25 s past its own end for a trailing consonant, then the quietest point
-within 0.4 s; without them the envelope alone places it, reaching back up to 0.8 s and leaving 0.05 s at
-the cut, and a stamp with more than 0.6 s of quiet before it stands where it is rather than
-jumping forward onto the next sound. Where a removed word and a kept one touch in the aligner's times
-there is no gap to search, and the aligner's 80 ms grid can put that boundary a step off: the edge goes to
-the quietest moment between the two within one grid step, and where they meet in an s, z or sch (read off
-`voice16k.wav`'s zero crossings) it goes round the hiss — a shared hiss is cut in its middle, a dropped
-word's left out, a kept word's taken in whole. The envelopes are read from `cache/waves/<take>.wave`, checked
-against that recording's own size and modification time: a cache made before the file was replaced is
-thrown away rather than trusted, and a take with no cache at all falls back to the word times, so a
-missing envelope never fails the run.
-
-The text itself is open to you: `prepare/transcript/final.txt` is edited in any text editor — there is no
-editor in the app — and the next Cut ▶ notices it is newer than the marks and remakes them from what you
-left in it, asking no model. A word you typed that nobody spoke is left out with a warning, since there is
-no sound for it, and an edit that removes more than 40 % of the words is refused as not an edit: nothing
-is marked, the marks that were there stay, and the refusal is what the status line says after the press.
-Either way the remake happens once — the remade `retakes.tsv` is newer than the text from then on, so a
-later ▶ finds no edit to make. The word times this works from are read per source out of
-`prepare/inputs/<base>/words.json`, keyed on the recording's base name without its extension. Join
-marks you leave in the file (`|cut 3|`, `|cut|`) are read as marks, never as words, so leaving them in
-or deleting them gives the same cut; a word nobody spoke counts on top of what you deleted rather than
-standing in for one, so it is dropped with a warning and does not by itself tip the edit past the 40 %
-refusal.
-
-What Prepare leaves behind is the whole record of one read: `prepare/inputs/meta.env` first, whose presence
-is what says the sources were read at all — `INTERVAL` (the quarter-second grid the frames sit on) and `SCALE`, always `native` so frames keep
-the video's own size, plus the footage file with its base name and the same pair for narrator 1, each only
-when it resolves. Alongside it go that source's mono 16 kHz audio, its transcripts in three forms, its word
-times plain and aligned, its diarized turns, its scene list and `.frames` marker, its per-frame rows and
-describe checkpoint, and the scaled frames sent to the model; then the merged `session.tsv`, `session.txt`,
-`offsets.tsv`, `retakes.tsv` and `final.txt`. Folders are 0755 and files 0644, and a source path is stored
-by the one rule everything else uses — inside the project as `project:`, under the root relative to it,
-absolute nowhere else — so a renamed project still finds its sources.
-
-Beside the list is the User Context: one heading row — its title, then **Profile** with a
-dropdown and **View** — over one text box. It is stored on the project and every keystroke is
-stored, so there is no Save button. There are fourteen prompts and no row for them on this page: a
-section in a profile replaces a step's wording for a project using that profile, and with none the
-step reads `prompts/<key>.txt` from the settings folder if this machine holds one, else the shipped
-wording. Two of the fourteen have no step of a tab of their own: `policy`, which drives F0.7's
-derivation of the editing policy from the User Context, and `textgate`, the question F1.6 asks about
-a pair of frames; both are asked with thinking off.
-
-What a model actually reads is not the whole of these files: each request sends the system prompt cut
-to the sections its job can use (`rust/src/prompt_assembly.rs`), then that job's own wording, then
-the precedence rule when the project has a User Context to outrank. A section you add to the system
-prompt under a heading nobody has heard of reaches every job; one added under a heading some jobs are
-not given reaches only those that are.
-
-To ship it, `./release.sh` tags the next version (v0.1, v0.2, ...) and pushes
-the tag; GitHub Actions (`.github/workflows/release.yml`) then runs the tests,
-builds a Flatpak and an AppImage and attaches both to the release. The same
-builds run locally with `./release.sh flatpak` (flatpak-builder needed, from
-`ch.bocek.naivepost.yml`) and `./release.sh appimage` (docker or podman
-needed, built in a Debian testing container); both land in `dist/`. Prefer the
-Flatpak where Flatpak exists: the GNOME runtime already carries GTK4, the GTK4
-video sink, GStreamer and an ffmpeg with h264, so nothing is bundled by hand
-and ffmpeg is inside the sandbox. The three servers are not in either; the app
-reaches them over HTTP wherever you run them. The AppImage carries the Adwaita
-icon theme (every `-symbolic` name the code spells must be in it) and expects
-what any desktop has: GL, the X11/Wayland and text libraries. Inside
-Flatpak the app writes no desktop entry of its own and offers the model no web
-search.
-
-One crate. The pipeline modules in `rust/src` -- transcribe, align, describe, fix, translate,
-the LLM and image clients -- build no widget; the pages are in `rust/src/ui`. They reach it mostly
-for the log (`ui::window::log_line`).
-
-## A project on disk
-
-A project is a **folder** ending in `.naivepost`, holding everything the session
-produced. It can be moved, copied or zipped whole.
-
-```
-<name>.naivepost/
-  naivepost.json                    the project: sources, settings, context, prompts
-  sources/                        the footage, if you asked for it to be copied in
-  stems/                          the two halves of a ✂ voice separation
-  requests.tsv                    one timed line per request that left the machine
-  prepare/
-    inputs/<source>/              voice16k.wav, transcript.{txt,tsv,srt},
-                                  words.json, asrchunks.json,
-                                  words.aligned.json, turns.json
-    word_list.json                  the session's one word list: every word glued onto
-                                  the session clock, with a word put on almost no
-                                  sound moved to the end of the word before it and
-                                  the fix pass's spelling printed over the recogniser's.
-                                  Times never change after this — only how a word is
-                                  written — so retakes, joins, `final.txt` and the
-                                  captions all read the same words. Written once; a
-                                  re-run keeps it rather than rebuilding.
-    inputs/frames/<source>/       one JPEG per interval, named for its second
-    describe/<source>/events.tsv  what was on screen, per few seconds
-    transcript/
-      <source>/transcript.fixed.tsv + subtitles.srt
-      session.tsv / session.txt   everything on one clock — what the cut reads
-      retakes.tsv                 the stretches that were said twice
-      final.txt                   the words of the finished video
-  cache/
-    llm/<step>/                   model answers, keyed by the exact request
-    waves/, edges/                waveform envelopes
-  cut/cut.json                    the segments, in session seconds, plus effects
-  narrate/narration.json          the lines, their voices and their placements
-  produce/
-    clips/                        per-clip encodes, the working .srt, translations,
-                                  and the concat list the join reads
-    final.<container>             the upload
-    final.stamp                   what the video is up to date with
-    final.jpg                     the poster: the thumbnail as a jpeg
-    final.html                    the <video> tag, tracks and all
-    publish/
-      publish.json                the upload text and thumbnail state
-      thumbnail.png               the picture with the words on it
-      thumbnail-plain.png         the picture as drawn
-      description.txt             the description
-  llm/                            a readable transcript of every model call
-```
-
-`cache/llm/<step>/` is keyed on the exact request — the system prompt, the user
-text, the rolling state, the speech and context it was grounded in, the images,
-and which draw of a pooled call this was — so re-running a step whose inputs have
-not changed costs nothing. Change a prompt and the cache for that step misses,
-which is what you want. The key also holds the model id and whether thinking was
-asked for, so switching models in Settings asks again rather than replaying the
-previous model's answers. Only an answer worth keeping is stored: an empty reply,
-a partial translation or a repaired-after-refusal fix never is, and a cache that
-will not write makes the step slower, never fail. These steps use it — the text gate,
-describe, the transcript fixer, joins, retakes, the captions, speed and decoration
-passes, and subtitle translation; the cut, the narration and the upload text do not. A cached answer is served before the
-model's slot is taken and before the exchange page opens, so a resumed run's
-`llm/` page shows only the calls actually made (each hit still gets its own
-`requests.tsv` line, marked `cache`).
-
-Every request that leaves the machine is timed into that same file — the LLM, audio.cpp, the image
-server and the web tools' searches and reads, one line each appended when it ends however it ended:
-`ok`, `cache`, `error <status or reason>`, `stalled` from the stall watch, or `cancelled` by the
-stop button. A retry is a line of its own with the next attempt number, and a cache hit's line has no
-time on the wire at all, which is how the file shows what a re-run saved. Nothing in it is rewritten,
-and the line goes down before the reply is used, so a step that fails on the content afterwards still
-leaves its requests behind. Local work is not in there: ffmpeg and the other subprocesses are logged
-as the commands they ran. At the end of a run the log says it per service — `>>> requests: llm 57 in
-2h 13m on the wire, 4m waiting its turn; audio 38 in 6m 10s; web 3 in 12s` — and that split of
-waiting against working shows whether a server's slots are what a run is waiting on, rather than a guess
-about how loaded a box is.
-
-## Design rules the code holds to
-
-These are the decisions everything else follows from.
-
-- **Models propose; the machine places.** A model is never asked for a
-  timestamp it would have to compute. It answers in words, or line numbers, or
-  clip-relative seconds — and the app turns that into a cut using the aligner's
-  word times. Where a model was given the arithmetic, it got it wrong: one run
-  read the marker `[01:45]` as 145 seconds instead of 105 and removed five
-  seconds of good speech.
-- **Every cut lands on a word edge.** The aligner is accurate to about 20 ms;
-  the audio envelope is only ever allowed to choose *where between two known
-  words* a splice falls, never which words it touches. An envelope cannot tell
-  a breath from a word, and letting it try is what used to clip syllables.
-- **Nothing is deleted, only marked.** A retake, a false start, a stretch the
-  cut drops — the transcript keeps every word, and the marks are a file you can
-  read and edit.
-- **A number lives in one constant.** Every tuning value Prepare reads — the retake and seam family, describe's context sizes, the chunk and silence and diarization bounds, the frame grid and worker counts — is declared once, in the module whose rule uses it, with its `P.*` id from the parameters table in its doc comment. `rust/src/params.rs` lists them all for reading; it holds no numbers itself, so a catalogue row cannot go stale against the code. The project's own tab settings are catalogued the same way by `params::project_settings()`: that page's controls read their defaults from the structs that store them, not from a copy. Directive A sorts those homes into four kinds — editing policy for what the video becomes, the prompts for how a job is worded, machine settings for which servers and binaries run, and engineering constants for how the app looks, waits and caches — and `rust/tests/suite/decision_homes.rs` keeps that split enforced. Around every model call there are five further places a decision can sit — the tool argument, the tool's answer, the `finish` answer, the walk-back after it, and the policy or prompt — separated by what the model is told rather than where the code runs; `rust/src/decision_audit.rs` holds that table, and its rule of thumb is that if the app changes what the model said, the model hears about it: per item in the tool's answer, for the whole cut at `finish`.
-- **A step's output is its resume marker.** Every stage checks whether its own
-  file exists before doing the work, so a run that was stopped, failed or ran
-  out of memory resumes from where it stopped.
-- **Failure is specific and local.** A pass that cannot run says so at the
-  point it failed, naming the model and the reason, and the step carries on
-  where it can. A language that fails to translate costs that language and
-  nothing else.
-- **One place per answer.** A thing you tell the editor is said once, in the
-  context box, and reaches every job from there — rather than in a settings
-  field that can quietly disagree with it.
-
-## Tests
-
-Much of the suite pins *reasons* rather than outputs — the wording a prompt has to
-contain, the order two things happen in, the fact that a particular mistake stayed
-fixed — and needs no network, GPU or servers. Tests need a display, so they run on virtual ones:
-
-```sh
-cd rust && just test    # virtual displays, GSK_RENDERER=cairo
-```
-
-`just snapshot <screen>` renders one screen to `rust/shots/<screen>.png` the
-same way, where `<screen>` is named after a spec image (`03-window`, `03-sources`,
-`04-prepare`, `05-cut`, ...) and the window is built from the fixture project at
-`rust/fixtures/demo.naivepost`. There is no host display in this container, so
-both recipes are how the app is seen here. A screen that is really a dialog —
-`03-new-confirm`, `03-settings`, `08-words` — paints the dialog itself
-rather than the window behind it, matching its spec image; the settings dialog
-shows blank badge cells there but for the ffmpeg row, staged as passed the way the
-spec's picture shows it, because nothing else is probed in a snapshot run.
-Screens with no spec image of their own name themselves after the flow they show:
-`03-log-link` shows the log expander
-open with a run's exchange-page line among the lines above it. `04-prepared`
-shows the shell after a Prepare run ended — bar full, "prepared — N files" on the
-status row, the three folders named in the open log, and the Outputs count moved
-to what the run wrote. The effect screens whose spec image shows a FORM — `06-zoom`,
-`06-speed`, `06-text`, `06-svg`, `06-volume`, `06-label` — render that form by driving
-the same doors the dropdown rows do (a line placed, then the press, and for the drag
-kinds a box drawn on the preview), so each shot is the page with its form open.
-`06-speeds` shows the Cut page after a ⏩ Speeds pass — the speed bar on the effects lane and the pass's
-`>>> speed: N clip(s) run fast` sentence on the status row — driven through the same door the button fires.
-`06-decorations` does the same for a ✨ Decorations pass: a zoom, a stop and a volume bar on the lane beside
-each other, in their own colours, under the `>>> effects: N decoration(s)` sentence.
-
-`just build` (or `cargo build --release`) produces the standalone binary at
-`rust/target/release/naivepost`, and prints the triple it is building for first.
-There is nothing to choose per machine: the libc follows the toolchain, so the same
-recipe links musl on Alpine and glibc on a Debian/Ubuntu host — only the system
-packages differ by name (`gtk4.0-dev libadwaita-dev gstreamer-dev` on Alpine,
-`libgtk-4-dev libadwaita-1-dev libgstreamer1.0-dev` on Debian/Ubuntu). The binary is not static: it
-links that libc plus GTK 4, libadwaita, GStreamer and cairo, so run it on a matching system
-rather than copying it across. Against a real display it opens the project in the
-current folder; inside the container there is nothing to draw to, so use
-`just snapshot` to see it.
+- The servers, their defaults and what each is asked: [02 §1](02-services.md#1-the-servers); which job
+  asks which: [02 §2](02-services.md#2-model-roles-which-job-asks-which-server); what waits for what, what
+  runs side by side, memory and re-runs: [02 §6](02-services.md#6-what-waits-for-what).
+- The Settings dialog and the settings file: [03 §5](03-shell.md#5-settings-dialog) and
+  [03 §6](03-shell.md#6-the-settings-file).
+- A project on disk, every folder, file and format: [01](01-project-and-files.md); the model cache and
+  `requests.tsv`: [09 §6](09-llm-and-tools.md#6-cache) and [09 §10](09-llm-and-tools.md#10-every-request-timed-new).
+- The rules the code holds to: [00 §2](00-principles.md#2-rules-the-prototype-holds-to-keep-them).
+- Building, running, testing and releasing it: [`README.md`](../README.md) at the top of the tree.

@@ -1,8 +1,7 @@
 # naivepost
 
-Desktop video editor for sessions already recorded: local models transcribe, read the
-screen, propose a cut, write and speak a narration and draft the upload text; every
-proposal can be overruled. `spec/` says what to build; this file says how to work here.
+What the app is and how to build, run, snapshot and test it: [`README.md`](README.md).
+`spec/` says what to build; this file says how to work here.
 
 ## Trees
 
@@ -16,7 +15,7 @@ was written from: read it for observed behaviour; new work goes in `rust/`.
   tests and in `just snapshot`, both under Xvfb. No Go toolchain; check `command -v go`
   before proposing a Go command.
 - Heavy work is a request to a local HTTP server (endpoints and model ids in
-  `SERVICES.md`) or an ffmpeg/GStreamer subprocess.
+  `spec/02-services.md`) or an ffmpeg/GStreamer subprocess.
 
 ## Layout
 
@@ -31,13 +30,16 @@ was written from: read it for observed behaviour; new work goes in `rust/`.
   `[[test]]` in Cargo.toml.
 - `rust/fixtures/demo.naivepost`: the project snapshots render from.
 
-## Commands (from `rust/`)
+## Commands
 
-    just build              # release build; the window cannot be shown in this container
-    just test               # all test files side by side; run it once into a file,
-                            # then grep/tail the file instead of running it again
-    just test <part>        # only the test files whose name contains <part>
-    just snapshot <name>    # -> rust/shots/<name>.png, named after its spec/img/<name>.png
+The recipes are in [`README.md`](README.md). Here:
+
+- Run `just test` once into a file, then grep/tail the file instead of running it again;
+  `just test <part>` runs only the test files whose name contains `<part>`.
+- Tests only through `just`: never run the test binary directly. The recipe gives every
+  file its own config, data and cache folders; run bare, it writes the real
+  `~/.config/naivepost/llm.conf`.
+- The window cannot be shown in this container: `just snapshot <name>` renders it.
 
 ## Conventions
 
