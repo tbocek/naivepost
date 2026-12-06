@@ -326,3 +326,35 @@ fn f1_10_both_sayings_removed_is_asked_about_with_after_s_kept() {
         "AFTER's saying kept: no question"
     );
 }
+
+/// 09-account 9:26: a 45-word take given up whole, said again shorter once AFTER's first saying goes. The tool takes AFTER's
+/// words first, so the take passes the 40-word maximum: "… Ein Paymaster kann das Gas schenken, zum Beispiel eine App an
+/// ihre Benutzer, welche …", read as by hand (refused before, so the take and its saying again both stayed).
+#[test]
+fn f1_10_a_take_said_again_shorter_goes_whole_past_the_word_maximum() {
+    let before = split(
+        "Dann zieht der Entry Point die Gaskosten nicht vom Account ab, sondern vom Guthaben des Paymasters ein. Ein \
+         Paymaster kann das Gas schenken, zum Beispiel eine App für ihre Benutzer, welche zum Beispiel eine Transaktion \
+         durchführen möchte, auf den entsprechenden Contract dieser App. Der kann dann von diesem Paymaster eben \
+         finanziert werden. Man kann dann auch mit USDC zum Beispiel zahlen. Das alles hängt natürlich vom Entry Point",
+    );
+    let after = split(
+        "Ein Paymaster kann das Gas auch schenken, zum Beispiel eine App an ihre Benutzer, welche mit einem \
+         spezifischen Smart Contract interagieren, oder er lässt sich es in USDC vom Account bezahlen, das wäre \
+         ebenfalls möglich. Das zu ERC-4337, jetzt zu EIP-7702.",
+    );
+    let take = before[before.len() - 45..].join(" ");
+    assert!(take.starts_with("zum Beispiel eine App für ihre Benutzer, welche"));
+    assert_eq!(
+        answer(
+            &before,
+            &after,
+            &format!(r#"{{"drop_before":"{take}","drop_after":"Ein Paymaster kann das Gas auch schenken,"}}"#),
+        ),
+        Outcome::Applied {
+            before: 45,
+            after: 7,
+            leave: 0
+        }
+    );
+}

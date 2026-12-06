@@ -415,8 +415,9 @@ fn sec_02_services_3_tool_catalogue_rewrite_directive_b_s5_a_drop_is_refused_bef
         .map(|n| if n % 2 == 0 { "x" } else { "y" })
         .collect();
     let before = &words[..60];
-    let after = &words[60..];
-    let mut long = Join::new(before, after);
+    // AFTER says nothing of BEFORE again: opening as BEFORE's removal does, it would be a take given up whole.
+    let after = ["z"; 60];
+    let mut long = Join::new(before, &after);
     assert!(!long.drop_words(Side::Before, 30).contains("error"));
     let body = reason(long.drop_words(Side::Before, 30));
     assert!(body.contains("at most 40"), "{body}");
@@ -526,4 +527,62 @@ fn sec_02_services_3_5_a_take_said_again_whole_goes_past_the_word_maximum() {
             &after.iter().map(|w| w.to_string()).collect::<Vec<_>>()
         ) >= textedit::SEAM_SAID_AGAIN
     );
+}
+
+/// A take given up whole and said again shorter, in other words, opens where the take after the join starts again: it
+/// passes the 40-word maximum however little of it is said again; a removal that does not open so is still refused.
+#[test]
+fn sec_02_services_3_5_a_take_said_again_shorter_goes_past_the_word_maximum() {
+    let split = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let refs = |words: &[String]| -> Vec<String> { words.to_vec() };
+    let ask = |before: &str, after: &str, from_after: usize, from_before: usize| -> (String, f64) {
+        let (before, after) = (split(before), split(after));
+        let b: Vec<&str> = before.iter().map(String::as_str).collect();
+        let a: Vec<&str> = after.iter().map(String::as_str).collect();
+        let mut join = Join::new(&b, &a);
+        if from_after > 0 {
+            assert!(!join.drop_words(Side::After, from_after).contains("error"));
+        }
+        let share = textedit::said_again_share(&refs(&before[before.len() - from_before..]), &after);
+        (join.drop_words(Side::Before, from_before), share)
+    };
+    // 11-cloud 54:24: 57 words, said again from "Ein Beispiel" on, 35 % of them.
+    let (body, share) = ask(
+        "Das ist ein weiterer Punkt, den wir gleich vertiefen. Ein Beispiel für das Problem ohne Migration: Entwickler \
+         A fügt lokal eine Spalte email hinzu, Entwickler B weiss nichts davon und deployt Code, der diese Spalte \
+         erwartet. In der Produktion gibt es die Spalte nicht und die Anwendung stürzt ab mit der Meldung, dass die \
+         Spalte nicht existiert. Und die Einschätzung dazu: Wer alleine an einer kleinen",
+        "Ein Beispiel dazu, eben was schiefgehen kann ohne diese Migration: Ein Entwickler A fügt lokal eine Spalte \
+         \"email\" hinzu, das ist dann entsprechend im Code drin. Und B weiss nichts davon und checkt den Code aus und \
+         sieht, dass es dann",
+        0,
+        57,
+    );
+    assert!(!body.contains("error"), "{body}");
+    assert!(share < textedit::SEAM_SAID_AGAIN, "{share}");
+    // 09-account 9:26: 45 words, said again from "zum Beispiel eine App" once AFTER's first saying goes, 22 % of them.
+    let paymaster = "Dann zieht der Entry Point die Gaskosten nicht vom Account ab, sondern vom Guthaben des Paymasters \
+         ein. Ein Paymaster kann das Gas schenken, zum Beispiel eine App für ihre Benutzer, welche zum Beispiel eine \
+         Transaktion durchführen möchte, auf den entsprechenden Contract dieser App. Der kann dann von diesem \
+         Paymaster eben finanziert werden. Man kann dann auch mit USDC zum Beispiel zahlen. Das alles hängt natürlich \
+         vom Entry Point";
+    let again = "Ein Paymaster kann das Gas auch schenken, zum Beispiel eine App an ihre Benutzer, welche mit einem \
+         spezifischen Smart Contract interagieren, oder er lässt sich es in USDC vom Account bezahlen, das wäre \
+         ebenfalls möglich.";
+    let (body, share) = ask(paymaster, again, 7, 45);
+    assert!(!body.contains("error"), "{body}");
+    assert!(share < textedit::SEAM_SAID_AGAIN, "{share}");
+    let (body, _) = ask(paymaster, again, 0, 45);
+    assert!(body.contains("at most 40"), "AFTER whole does not start there: {body}");
+    // 11-cloud 57:26: the next take goes on to another point; the hand cut keeps all 41 words.
+    let (body, _) = ask(
+        "Die Migration beim Start dann läuft, sobald die erste Der Grund ist, dass Rolling Update läuft. Die \
+         Migration beim Start, dann läuft sie, sobald die erste neue Instanz startet. In diesem Moment laufen noch \
+         drei Altinstanzen mit dem alten Code auf dem neuen Schema, und das muss natürlich koordiniert werden.",
+        "Und es gibt noch eine Entscheidung: Wann läuft die Migration? Die einfache Variante ist beim Start der \
+         Anwendung. In Spring Boot mit Flyway ist das die Standardeinstellung.",
+        0,
+        41,
+    );
+    assert!(body.contains("at most 40"), "{body}");
 }
