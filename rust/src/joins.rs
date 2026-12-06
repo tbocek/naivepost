@@ -388,7 +388,44 @@ pub fn answer_join(
             }
         }
     }
+    // Both sayings removed: right where AFTER gives its own up too (11-cloud 107:36 "ein Incident ist kein" / "ein
+    // Incident ist nicht ein Entscheidend ist"), the point lost where AFTER finishes it (09-account 13:11, 10-htlc
+    // 48:07); which is a reading, so asked, the answer as given first.
+    let gone = &shown_before[shown_before.len() - drop_before..];
+    let (taken, rest) = shown_after.split_at(drop_after.min(shown_after.len()));
+    if leave == 0 && !second_look && both_sayings_gone(gone, taken, rest) {
+        if let Some(asked) = offer(
+            vec![(drop_before, drop_after, 0), (drop_before, 0, 0)],
+            both_sayings_head(&gone.join(" "), &taken.join(" ")),
+        ) {
+            return asked;
+        }
+    }
     applied
+}
+
+pub fn both_sayings_head(gone: &str, taken: &str) -> String {
+    format!(
+        "it removed \"{gone}\" from BEFORE and \"{taken}\" from AFTER, the same words said twice, so neither saying \
+         stays; AFTER's stays where AFTER finishes it."
+    )
+}
+
+/// What goes from BEFORE and from AFTER opens with the same [`RESTART_MATCH_WORDS`] words, and AFTER does not say them
+/// again within [`FRAGMENT_WORDS`] after its removal ("Ist die erste Eigenschaft entscheidend? Ist die erste
+/// Eigenschaft entscheidend: Nur wer …", 10-htlc 28:14).
+fn both_sayings_gone(gone: &[String], taken: &[String], rest: &[String]) -> bool {
+    let (gone, taken, rest) = (bare_words(gone), bare_words(taken), bare_words(rest));
+    let opens = |words: &[String]| {
+        taken.len() >= RESTART_MATCH_WORDS
+            && words.len() >= RESTART_MATCH_WORDS
+            && words
+                .iter()
+                .zip(&taken)
+                .take(RESTART_MATCH_WORDS)
+                .all(|(a, b)| crate::prepare_decisions::same_word(a, b))
+    };
+    opens(&gone) && !(0..rest.len().min(FRAGMENT_WORDS)).any(|at| opens(&rest[at..]))
 }
 
 fn quoted_answer(drop_before: &str, drop_after: &str) -> String {

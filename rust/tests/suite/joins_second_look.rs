@@ -263,3 +263,66 @@ fn f1_10_a_stretch_from_inside_before_leaves_the_words_after_it_standing() {
     naivepost::join_ask::take_off_end_leaving(&mut same, 6, 2, 0);
     assert_eq!(plain, same, "leave 0 is take_off_end");
 }
+
+/// 10-htlc 48:07: BEFORE breaks off in the sentence AFTER says whole; the model took both sayings.
+fn topf_join() -> (Vec<String>, Vec<String>) {
+    (
+        split(
+            "Vergleichen wir die Ansätze: HTLCs haben zwei große Vorteile. Man muss keiner dritten Partei vertrauen \
+             und es gibt keinen großen Topf mit Coins, der den",
+        ),
+        split(
+            "Und es gibt keinen großen Topf mit Coins, den man angreifen kann. Den ein Angreifer stehlen kann. Jeder \
+             Swap sperrt nur die Coins der beiden Beteiligten.",
+        ),
+    )
+}
+
+#[test]
+fn f1_10_both_sayings_removed_is_asked_about_with_after_s_kept() {
+    let (before, after) = topf_join();
+    let gone = "und es gibt keinen großen Topf mit Coins, der den";
+    let taken = "Und es gibt keinen großen Topf mit Coins, den man angreifen kann.";
+    let first = answer(
+        &before,
+        &after,
+        &format!(r#"{{"drop_before":"{gone}","drop_after":"{taken}"}}"#),
+    );
+    let (reason, choices) = choices_of(&first);
+    assert_eq!(
+        choices,
+        [way(10, 12, 0, gone, taken), way(10, 0, 0, gone, "")],
+        "the answer as given first"
+    );
+    assert!(
+        reason.starts_with(&joins::both_sayings_head(gone, taken)),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("Partei vertrauen Den ein Angreifer stehlen kann.")
+            && reason.contains("Partei vertrauen Und es gibt keinen großen Topf mit Coins, den man angreifen kann."),
+        "each way as it reads: {reason}"
+    );
+    assert_eq!(
+        answer(&before, &after, &second(&choices[1].reply)),
+        choices[1].outcome
+    );
+    assert_eq!(
+        answer(&before, &after, &second(&choices[0].reply)),
+        choices[0].outcome
+    );
+    let restart = answer(
+        &before,
+        &after,
+        &format!(r#"{{"drop_before":"{gone}","drop_after":""}}"#),
+    );
+    assert_eq!(
+        restart,
+        Outcome::Applied {
+            before: 10,
+            after: 0,
+            leave: 0
+        },
+        "AFTER's saying kept: no question"
+    );
+}

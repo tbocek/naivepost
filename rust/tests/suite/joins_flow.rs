@@ -1061,7 +1061,8 @@ fn f1_10_s3_words_before_the_restart_were_said_once_and_stay() {
     let words =
         |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
     let before = words("zu finden, die denselben Hashwert ergeben. Und für HTLCs ist die erste Eigenschaft entscheidend. Nur wer den Hash kennt, kann das Secret");
-    let after = words("Ist die erste Eigenschaft entscheidend?");
+    // 10-htlc 28:14: AFTER, seen past the fragment take, says it a third time.
+    let after = words("Ist die erste Eigenschaft entscheidend? Ist die erste Eigenschaft entscheidend: Nur wer den Hash kennt, kann das Secret nicht berechnen.");
     let mut join = naivepost::tools::textedit::Join::new(
         &before.iter().map(String::as_str).collect::<Vec<_>>(),
         &after.iter().map(String::as_str).collect::<Vec<_>>(),
