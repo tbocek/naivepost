@@ -16,9 +16,10 @@ The spec is **UI driven**: each chapter starts from the screen, then its flows a
 
 | File | Contents |
 |---|---|
+| [`overview.md`](overview.md) | What the app does, tab by tab, in prose: the place to start reading |
 | [`00-principles.md`](00-principles.md) | Design rules, the three rewrite directives (no implicit constants; tools-first; components tested alone), the policy object, glossary |
 | [`01-project-and-files.md`](01-project-and-files.md) | The project on disk: every folder, file and format |
-| [`02-services.md`](02-services.md) | The four local servers, endpoints used, and the tool catalogue the app offers the model |
+| [`02-services.md`](02-services.md) | The four local servers, endpoints used, the tool catalogue the app offers the model, and what waits for what (parallelism, memory, re-runs) |
 | [`03-shell.md`](03-shell.md) | Window, tabs, run bar, log, settings, project open/new/save — flows F0.x |
 | [`04-prepare.md`](04-prepare.md) | Prepare tab and pipeline — flows F1.x |
 | [`05-cut.md`](05-cut.md) | Cut tab: timeline, transport, editing, suggest, inserts — flows F2.x |
@@ -31,6 +32,8 @@ The spec is **UI driven**: each chapter starts from the screen, then its flows a
 | [`12-decisions.md`](12-decisions.md) | What the model decides and what the app decides, job by job — the audit behind directive B |
 | [`prompts/*.md`](prompts) | The fourteen shipped prompts, verbatim, and the web tools' wording (`tools.md`) |
 | [`inventory/*.md`](inventory) | Raw inventories extracted from the code (source material; keep for cross-checking) |
+| [`QUESTIONS.md`](QUESTIONS.md) | Questions the /spec loop needs answered, with the answers |
+| [`ideas.md`](ideas.md) | Not specified yet: ideas with what was measured, a code-simplification list, suspected bugs found by reading the code |
 
 ## Conventions
 
@@ -50,6 +53,49 @@ In: everything the app does on its four tabs, the shell, the files it writes, th
 ## Status
 
 Draft for review. Every chapter verified against the code a second time (tab chapters carry "Details confirmed against the code"; 01, 02, 09, 10 had corrections folded in; the fourteen prompts in [`prompts/`](prompts) diff clean against the shipped text). Every change from the prototype is stated as decided, with "Prototype:" saying what the code did and "New" what the code has not got at all. **REVIEW** marks the few decisions still open for the reviewer.
+
+**302 items** are covered by named tests under `rust/tests` (names like `f1_13_s5_…` = flow, step, case). State on 2026-12-06: **768** `test result: ok` lines (the unit tests, then one per test file), **3690 passed**, **0 failed**; on 2026-12-03 `cargo clippy --all-targets --quiet` from `rust/` was clean but for three pre-existing `non_snake_case` test names in `tests/suite/joins_flow.rs`.
+
+One item is not done:
+
+- **§06-effects#3-flows** — waiting on the answer in [`QUESTIONS.md`](QUESTIONS.md): whether the
+  captions/speeds/decorations passes offer the F3.9–F3.11 tools on the wire (as `02-services.md`
+  §3.7 and each flow's "Tools:" line list them) or send no tools and parse one JSON reply, as §3's
+  lead-in sentence reads to the audit. `QUESTIONS.md` already records that the prototype
+  sends no tools for these three passes. The code today parses one JSON reply.
+
+Gaps found and left open:
+
+- **Prompts are read from the source tree, not installed beside the binary.**
+  `prompts::shipped_file()`/`read_shipped()` walk up from the executable or the working directory
+  and accept `<root>/prompts/<key>.md` or `<root>/spec/prompts/<key>.md`, so a checkout does read
+  its shipped wording (that is what the bench shows and what `shipped_text` returns). Nothing
+  copies `spec/prompts/` next to an installed binary, so an install must ship them there or the
+  bench starts from the per-machine files under `~/.config/naivepost/prompts`. Needs a decision:
+  vendor the prompts into the package, or declare them user-supplied.
+- **Snapshot fidelity.** All 45 accepted names render (checked 2026-11-30; `06-flows` had placed no
+  caption since captions became off by default, P.policy.captionsPass, and now asks for them as a
+  context would), and every one of the 29 `img/*.png` pictures has a twin in `rust/shots/`.
+  Remaining differences are content, not layout: the spec
+  pictures show a lecture day (8 sources, thumbnails along the tape) while `fixtures/demo.naivepost`
+  carries one source and a two-clip cut; `05-add`, `05-trim` and `05-remove` are drawn as
+  before/after pairs in the spec while one snapshot writes one PNG (the after state plus the status
+  sentence it logged); `04-prompt-picker`'s page twin stays dark on purpose, because the light-theme
+  CSS pin is scoped to the picker subject alone. Sixteen names have no spec picture at all
+  (`03-log-link`, `03-profiles`, `03-runbar`, `03-runbar-busy`, `04-prepared`, `05-as-is`, `05-copy`,
+  `05-insert`, `05-insert-form`, `05-insert-still`, `05-suggest`, `05-words`, `06-decorations`,
+  `06-flows`, `06-speeds`, `06-svg`), and `03-runbar.svg` and `04-edges.svg` are proposed-state
+  drawings, not screens.
+
+Checked and found sound, so recorded rather than fixed: every format the spec names has
+both a reader and a writer (`naivepost.json`, `requests.tsv`, `cut/cut.json` — read at `cut.rs::load`,
+written only by `cut.rs::save`; `retakes.tsv`, `transcript.txt`/`.tsv`, `narration.json`,
+`takes.json`, `publish.json`, `scenes.tsv`, `voice_ref_base.wav`, `produce/final.stamp`, and the
+`final[.<code>].srt`/`.vtt` sidecars); the shell draws every screen (§1's four tabs, the settings
+window through `settings-button`, the log expander and the status line); and every header-bar and
+run-bar badge §1 numbers exists as a named widget. The inventory files describe controls by their
+visible label (＋ Add, ⇲ Lane, ✐ Captions) and never by widget name, so flow entry points cannot be
+checked mechanically against them — they were checked by rendering each screen instead.
 
 <!-- nav -->
 ---

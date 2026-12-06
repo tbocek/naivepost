@@ -14,7 +14,7 @@ Four workflows, in order, one tab and one ▶ each: **Prepare → Cut → Narrat
 
 ## 2. Rules the prototype holds to (keep them)
 
-1. **Models propose; the machine places.** A model is never asked for a timestamp it would have to compute. It answers in words, line numbers, clip numbers and offsets copied off the request; the app converts these to seconds via the aligner's word times.
+1. **Models propose; the machine places.** A model is never asked for a timestamp it would have to compute. It answers in words, line numbers, clip numbers and offsets copied off the request; the app converts these to seconds via the aligner's word times. Where a model was given the arithmetic, it got it wrong: one run read the marker `[01:45]` as 145 seconds instead of 105 and removed five seconds of good speech.
 2. **Every cut lands on a word edge.** The audio envelope picks where between two known words a splice falls, never which words it touches (where two words touch in the aligner's times, the sound decides: the quiet moment where they part, or an s, z or sch at the boundary, read off `voice16k.wav`'s zero crossings, cut in its middle when both words share it and kept with the kept word otherwise; [F1.11](04-prepare.md#f111-place-the-edges-of-a-mark)).
 3. **Nothing is deleted, only marked.** The transcript keeps every word; retake marks are a user-editable file; `final.txt` is the video's text — deleting a word there removes it from the video.
 4. **A step's output is its resume marker.** Every stage skips when its output is on disk; markers are written last and whole; a stopped run resumes.
@@ -24,6 +24,7 @@ Four workflows, in order, one tab and one ▶ each: **Prepare → Cut → Narrat
 8. **Observability never breaks the work.** Every model exchange is written as a readable page; a failure to record is a log line, never a failed step.
 9. **The GUI thread owns the widgets, and never waits.** Runners read snapshots and caches and hand their log lines to the window through `ui::window::log_line`. Nothing that can block runs on the GUI thread: no subprocess waited on (ffmpeg, ffprobe, firefox), no server call (the LLM, audio.cpp, sd.cpp, a model list, a health check), no sleep, no join on a worker, no walk over a media folder. Such work runs on a worker thread; the GUI thread takes its log lines, progress and answer from a poll (every 50 ms) and paints them. A button whose work is on a worker shows that it is busy rather than waiting for it (rewrite rule; the first rewrite ran the whole Prepare walk, the policy derivation, the retake pass and the audio.cpp preflight inside the ▶ handler, and the window went "Not Responding" for minutes; see [`03-shell.md` §1](03-shell.md#1-the-window)).
 10. **Measured, not assumed.** Changes to how a model is asked are scored against a hand-made cut, the unchanged prompt as control (several such measurements are in the prototype's comments; numbers in [`10-parameters.md`](10-parameters.md)).
+11. **Failure is specific and local.** A pass that cannot run says so at the point it failed, naming the model and the reason, and the step carries on where it can: a language that fails to translate costs that language and nothing else.
 
 ## 3. Rewrite directive A — no implicit behaviour
 
