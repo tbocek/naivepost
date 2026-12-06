@@ -88,8 +88,13 @@ impl Join {
         let total =
             spoken(&self.get_words(side, asked)) + asked.saturating_sub(self.all(side).len());
         // A BEFORE removal that AFTER says again is a take abandoned whole: the ceiling is for removals that are not.
-        let said_again = side == Side::Before
-            && said_again_share(&self.get_words(side, asked), &self.after) >= SEAM_SAID_AGAIN;
+        // Said again in other words, it opens where AFTER, past what goes from it, starts again.
+        let said_again = side == Side::Before && {
+            let removed = self.get_words(side, asked);
+            let after = &self.after[self.dropped_count(Side::After).min(self.after.len())..];
+            said_again_share(&removed, &self.after) >= SEAM_SAID_AGAIN
+                || crate::joins::opens_where_after_starts_again(&removed, after)
+        };
         if total > SEAM_MAX_WORDS && !said_again {
             return crate::tools::error(&format!(
                 "that is {total} words from the {} side -- one join removes at most \

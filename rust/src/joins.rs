@@ -317,7 +317,8 @@ pub fn answer_join(
     }
     // The tool's ceilings speak; a refusal carries the tool's own sentence, which the log and the retry want.
     let trial = join.clone();
-    for (side, count) in [(Side::Before, drop_before), (Side::After, drop_after)] {
+    // AFTER's first: BEFORE's ceiling looks at AFTER as the join leaves it.
+    for (side, count) in [(Side::After, drop_after), (Side::Before, drop_before)] {
         if count > 0 {
             if let Some(reason) = tool_error(&join.drop_words(side, count)) {
                 return Outcome::Refused(reason);
@@ -584,6 +585,18 @@ pub fn one_word_before_restart(
     (front.len() == 1).then(|| (dropped[..at].join(" "), dropped[at..].join(" "), at))
 }
 
+/// A removal from BEFORE that opens where AFTER starts again, word for word or in other words ([`reworded_restart`]), is
+/// a take given up whole however long it is: AFTER says it again shorter (09-account 9:26, 45 words, "zum Beispiel eine
+/// App für ihre Benutzer, welche …" before "zum Beispiel eine App an ihre Benutzer, welche …"; 11-cloud 54:24, 57).
+pub fn opens_where_after_starts_again(removed: &[String], after: &[String]) -> bool {
+    let again: Vec<String> = bare_words(after)
+        .into_iter()
+        .take(RESTART_MATCH_WORDS)
+        .collect();
+    again.len() == RESTART_MATCH_WORDS
+        && (bare_words(removed).starts_with(&again) || reworded_restart(removed, &again) == Some(0))
+}
+
 /// Word for word, or in other words ([`reworded_restart`]); `None` when AFTER is shorter than the match or absent.
 fn restart_point(dropped: &[String], after: &[String]) -> Option<usize> {
     let again: Vec<String> = bare_words(after)
@@ -737,7 +750,7 @@ fn said_inside_before(before: &[String], taken_after: &[String]) -> Option<(usiz
 /// Asked of a copy, so a refusal leaves the join untouched.
 fn fits(join: &Join, (before, after): (usize, usize)) -> bool {
     let mut trial = join.clone();
-    [(Side::Before, before), (Side::After, after)]
+    [(Side::After, after), (Side::Before, before)]
         .into_iter()
         .filter(|(_, count)| *count > 0)
         .all(|(side, count)| tool_error(&trial.drop_words(side, count)).is_none())
