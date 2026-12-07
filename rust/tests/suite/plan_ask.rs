@@ -290,6 +290,16 @@ fn sec_02_services_3_14_s5_a_piece_of_b_roll_is_a_checked_card() {
     assert_eq!(first, folder.join("13-news-post-quantum-scare-2.svg"));
     assert_eq!(second, folder.join("13-news-post-quantum-scare-3.svg"));
     assert_eq!(std::fs::read_to_string(&first).unwrap(), "<svg>one</svg>", "the first card is as it was");
+    // Kept by the one path rule, inside the project, so it goes where the project goes; read back to its file, and
+    // a plan's absolute path from before is read as it is (first build: the absolute path, lost on a rename).
+    let project = crate::common::temp_dir_created("plan-card-path").join("13-news.naivepost");
+    let card = project.join("assets").join("13-news-post-quantum-scare-2.svg");
+    let kept = plan::card_kept_as(&project, &card);
+    assert_eq!(kept, "project:assets/13-news-post-quantum-scare-2.svg");
+    assert_eq!(plan::card_path(&project, &kept), card);
+    let renamed = project.with_file_name("14-news.naivepost");
+    assert_eq!(plan::card_path(&renamed, &kept), renamed.join("assets/13-news-post-quantum-scare-2.svg"));
+    assert_eq!(plan::card_path(&project, "/rec/assets/old.svg"), std::path::PathBuf::from("/rec/assets/old.svg"));
     let before = episode.topics[0].clone();
     episode.topics[0].brolls[1].file = "/rec/assets/13-news-post-quantum-2.svg".to_string();
     episode.topics[0].brolls[1].seconds = 8.0;

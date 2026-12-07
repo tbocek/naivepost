@@ -562,7 +562,7 @@ fn keep_card(dir: &std::path::Path, topic: &mut Topic, place: usize, args: &str)
         .unwrap_or_default();
     let file = write_new_card(&folder, &project, &topic.title, place, doc)?;
     let broll = topic.brolls.get_mut(place).ok_or("no such piece of B-roll")?;
-    broll.file = file.display().to_string();
+    broll.file = plan::card_kept_as(dir, &file);
     broll.seconds = seconds;
     Ok(format!("kept: it runs {seconds:.1} s"))
 }
