@@ -391,6 +391,7 @@ mod plan_ask;
 mod plan_profile_in_sync;
 mod plan_keeps_typing;
 mod plan_proto;
+mod plan_steps_and_the_window;
 mod play_silence_mode_widgets;
 mod play_silencer;
 mod policy_derive;

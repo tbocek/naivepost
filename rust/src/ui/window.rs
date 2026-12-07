@@ -497,9 +497,15 @@ the Produce settings",
         &shell,
         plan_shown,
         vec![readout_row.clone().upcast()],
-        &play,
-        &stop_,
-        &status,
+        super::plan_proto_window::Bar {
+            play: play.clone(),
+            stop: stop_.clone(),
+            status: status.clone(),
+            running: {
+                let bar = Rc::clone(&bar);
+                Rc::new(move || bar.borrow().running.is_some())
+            },
+        },
     );
 
     super::margins::install_once();
@@ -630,8 +636,8 @@ the Produce settings",
             let pending = glib::MainContext::default();
             while pending.iteration(false) {}
             flush_line_on_close();
-            // Plan's typing, which its timer writes a second late.
-            crate::ui::plan_proto_window::flush();
+            // Plan's typing, which its timer writes a second late; and what it still asks, stopped.
+            crate::ui::plan_proto_window::close();
             crate::ui::narrate_text::flush_owed(&closing);
             // Also the window's own held record: `flush_owed` reads the last refreshed Narrate page's state.
             crate::ui::window_close::flush_held_narration();

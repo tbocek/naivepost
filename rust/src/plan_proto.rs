@@ -97,7 +97,8 @@ pub struct Broll {
     /// How many of the script's paragraphs come before it: it shows from there on.
     pub after: usize,
     pub about: String,
-    /// The card's file in the assets folder, where Cut's insert finds it; empty until it is drawn.
+    /// The card's file in the project's assets folder, where Cut's insert finds it, by the one path rule
+    /// (`project:assets/…`, [`card_path`]); empty until it is drawn.
     pub file: String,
     /// The card's own length, its last moving moment; 0 for one that does not move.
     pub seconds: f64,
@@ -167,10 +168,13 @@ pub fn step_of(asked: &str) -> Option<Step> {
     if own {
         return None;
     }
-    // "B-roll 2" is the second piece; "B-roll" alone the first.
-    if let Some(place) = lower.strip_prefix("b-roll") {
-        let place: usize = place.trim().parse().unwrap_or(1);
-        return Some(Step::Broll(place.saturating_sub(1)));
+    // "B-roll 2" is the second piece; "B-roll" alone the first. "B-roll a bit shorter" is a change in the
+    // person's words (first build: any message opening on "B-roll" drew the first piece).
+    if let Some(place) = lower.strip_prefix("b-roll").map(str::trim) {
+        let place = if place.is_empty() { Some(1) } else { place.parse::<usize>().ok() };
+        if let Some(place) = place {
+            return Some(Step::Broll(place.saturating_sub(1)));
+        }
     }
     Some(
         [Step::Research, Step::Outline, Step::Script]
@@ -373,6 +377,18 @@ pub fn steps_to_run(topic: &Topic) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// A card's file as a piece keeps it: by the one path rule, so inside the project `project:assets/…`, which goes
+/// where the project goes (first build: its absolute path, lost when a Save renamed the folder).
+pub fn card_kept_as(dir: &std::path::Path, file: &std::path::Path) -> String {
+    crate::layout::write_path(dir.parent().unwrap_or(dir), dir, file)
+}
+
+/// Where a piece's card is on disk: its file as kept ([`Broll::file`], `project:assets/…`, or absolute as a plan
+/// before 2026-12-06 kept it) read by the one path rule against the project's folder.
+pub fn card_path(dir: &std::path::Path, file: &str) -> std::path::PathBuf {
+    crate::layout::resolve(dir.parent().unwrap_or(dir), dir, file)
 }
 
 /// Every topic told apart ([`Topic::id`]): one with no id yet gets the next number free.

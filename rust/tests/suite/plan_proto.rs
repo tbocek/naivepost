@@ -95,6 +95,11 @@ fn plan_proto_an_answer_changes_nothing_outside_what_is_selected() {
     // A piece of B-roll is asked for by its place among the topic's.
     assert_eq!(plan::step_of("B-roll"), Some(plan::Step::Broll(0)));
     assert_eq!(plan::step_of("b-roll 3"), Some(plan::Step::Broll(2)));
+    // Words after it are a change in the person's words (first build: they drew the first piece).
+    assert_eq!(
+        plan::step_of("B-roll a bit calmer, please"),
+        Some(plan::Step::Revise("B-roll a bit calmer, please".to_string()))
+    );
     for own in ["remember: no jargon", "https://example.org/a", ""] {
         assert_eq!(plan::step_of(own), None, "{own:?} is the app's");
     }
@@ -386,6 +391,16 @@ fn plan_proto_the_tab_stands_before_prepare_and_a_chat_change_can_be_undone() {
         assert_eq!(back().label().as_deref(), Some("\u{2190} Series"));
         press("plan-back");
         assert!(!back().is_visible(), "nothing is above the series");
+        // Its folders are read off the window's thread: the page says so until they are in (first build: read
+        // on the window's thread as the page was drawn).
+        assert!(find("plan-series-reading").is_some(), "the page says it reads the series");
+        let context = glib::MainContext::default();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while find("plan-series-context").is_none() && std::time::Instant::now() < until {
+            if !context.iteration(false) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         assert_eq!(
             text("plan-series-context"),
             "No profile says what this series is yet."

@@ -69,6 +69,12 @@ struct State {
     handed: String,
     /// The chat has said that the field holds a script of the person's own, which the plan leaves alone.
     told_apart: bool,
+    /// Its window closed ([`close`]): what still runs is stopped and reaches nothing of the next project.
+    closed: bool,
+    /// The series as its folders were last read, off the window's thread ([`read_series`]); `None` until then.
+    series_read: Option<plan::Series>,
+    /// A read of the series under way.
+    series_asked: bool,
 }
 
 #[derive(Clone)]
@@ -299,11 +305,51 @@ fn overview(view: &View) {
 
 /// The series above the episode: what it is, and every episode of it with its topics, read off the folders
 /// beside the open project as they stand.
+/// The series read off the folders beside the project on a thread of its own, and the page drawn again when it
+/// is in, where it still shows (first build: read on the window's thread as the page was drawn, a project file
+/// opened for every episode).
+fn read_series(view: &View) {
+    if view.state.borrow().series_asked {
+        return;
+    }
+    view.state.borrow_mut().series_asked = true;
+    let dir = crate::startup::open_dir_if_set();
+    let (tell, told) = std::sync::mpsc::channel::<plan::Series>();
+    std::thread::spawn(move || {
+        let _ = tell.send(dir.as_deref().map(plan::series_of).unwrap_or_default());
+    });
+    let view = view.clone();
+    glib::timeout_add_local(Duration::from_millis(50), move || match told.try_recv() {
+        Ok(read) => {
+            let again = {
+                let mut state = view.state.borrow_mut();
+                state.series_read = Some(read);
+                state.series_asked = false;
+                state.series && !state.closed
+            };
+            if again {
+                redraw(&view);
+            }
+            glib::ControlFlow::Break
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            view.state.borrow_mut().series_asked = false;
+            glib::ControlFlow::Break
+        }
+    });
+}
+
 fn series(view: &View) {
+    let read = view.state.borrow().series_read.clone();
+    let Some(mut held) = read else {
+        view.title.set_text("Series");
+        view.main.append(&named(dim("Reading the series\u{2026}"), "plan-series-reading"));
+        read_series(view);
+        return;
+    };
     let (held, live) = {
         let state = view.state.borrow();
-        let dir = crate::startup::open_dir_if_set();
-        let mut held = dir.as_deref().map(plan::series_of).unwrap_or_default();
         // The open episode as the tab holds it, not as its file had it.
         let live = plan::listed(&state.episode.title, true, &state.episode);
         match held.episodes.iter_mut().find(|listed| listed.open) {
@@ -691,6 +737,28 @@ fn script_pane(view: &View) {
     view.script.append(&add);
 }
 
+thread_local! {
+    /// Each card's still, by its file and when that was written: drawn once, not at every redraw of the page.
+    static STILLS: RefCell<std::collections::HashMap<(std::path::PathBuf, Option<std::time::SystemTime>), gtk::gdk::Texture>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+/// A card as its file shows it when nothing plays it, small; rendered once per file as it is on disk (first
+/// build: rendered from the file at every redraw, on the window's thread).
+fn still_of(path: &std::path::Path) -> Option<gtk::gdk::Texture> {
+    let key = (
+        path.to_path_buf(),
+        std::fs::metadata(path).and_then(|held| held.modified()).ok(),
+    );
+    if let Some(held) = STILLS.with(|stills| stills.borrow().get(&key).cloned()) {
+        return Some(held);
+    }
+    let still = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 128, 72, true).ok()?;
+    let texture = gtk::gdk::Texture::for_pixbuf(&still);
+    STILLS.with(|stills| stills.borrow_mut().insert(key, texture.clone()));
+    Some(texture)
+}
+
 /// A piece of B-roll where it stands in the script: what it shows, in the person's words, and the card once drawn.
 fn broll_block(view: &View, at: usize, place: usize, broll: &plan::Broll) -> gtk::Widget {
     let block = named(
@@ -725,8 +793,9 @@ fn broll_block(view: &View, at: usize, place: usize, broll: &plan::Broll) -> gtk
     block.append(&about);
     if !broll.file.is_empty() {
         // The card as it ends, which is what its file shows when nothing plays it.
-        if let Ok(still) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&broll.file, 128, 72, true) {
-            let picture = gtk::Picture::for_paintable(&gtk::gdk::Texture::for_pixbuf(&still));
+        let path = plan::card_path(&view.state.borrow().dir, &broll.file);
+        if let Some(still) = still_of(&path) {
+            let picture = gtk::Picture::for_paintable(&still);
             picture.set_size_request(128, 72);
             picture.set_can_shrink(false);
             picture.set_valign(gtk::Align::Start);
@@ -815,20 +884,7 @@ fn chat(view: &View) {
         let spinner = gtk::Spinner::new();
         spinner.start();
         row.append(&spinner);
-        let waiting = state.queue.len();
-        let doing = if state.progress.is_empty() {
-            "working\u{2026}".to_string()
-        } else {
-            state.progress.clone()
-        };
-        let said = named(
-            dim(&if waiting == 0 {
-                doing
-            } else {
-                format!("{doing} \u{00b7} {waiting} waiting")
-            }),
-            "plan-working",
-        );
+        let said = named(dim(&working_line(&state)), "plan-working");
         said.set_max_width_chars(30);
         said.set_hexpand(true);
         row.append(&said);
@@ -841,6 +897,29 @@ fn chat(view: &View) {
         let adjustment = scroll.vadjustment();
         adjustment.set_value(adjustment.upper());
     });
+}
+
+/// What a running step is doing, and how many wait behind it.
+fn working_line(state: &State) -> String {
+    let doing = if state.progress.is_empty() {
+        "working\u{2026}".to_string()
+    } else {
+        state.progress.clone()
+    };
+    match state.queue.len() {
+        0 => doing,
+        waiting => format!("{doing} \u{00b7} {waiting} waiting"),
+    }
+}
+
+/// The working line said anew, the rest of the chat as it is: it can be scrolled back and read while a step runs
+/// (first build: the whole chat was built again every 200 ms, scrolled to its end and its selection lost).
+fn paint_working(view: &View) {
+    let line = working_line(&view.state.borrow());
+    match named_in(view.chat.upcast_ref(), "plan-working").and_then(|said| said.downcast::<gtk::Label>().ok()) {
+        Some(said) => said.set_text(&line),
+        None => chat(view),
+    }
 }
 
 fn undo_one(view: &View) {
@@ -862,7 +941,57 @@ fn undo_one(view: &View) {
     redraw(view);
 }
 
+/// The box being typed in on the page, by its name, and where its cursor is: what [`redraw`] puts back.
+fn typed_in(view: &View) -> Option<(String, i32)> {
+    let mut at = view.main.root()?.focus()?;
+    loop {
+        let name = at.widget_name();
+        if name.starts_with("plan-") && (at.is_ancestor(&view.main) || at.is_ancestor(&view.script)) {
+            if let Some(text) = at.downcast_ref::<gtk::TextView>() {
+                return Some((name.to_string(), text.buffer().cursor_position()));
+            }
+            if let Some(entry) = at.downcast_ref::<gtk::Entry>() {
+                return Some((name.to_string(), entry.position()));
+            }
+        }
+        at = at.parent()?;
+    }
+}
+
+fn named_in(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if node.widget_name() == name {
+        return Some(node.clone());
+    }
+    let mut child = node.first_child();
+    while let Some(each) = child {
+        if let Some(found) = named_in(&each, name) {
+            return Some(found);
+        }
+        child = each.next_sibling();
+    }
+    None
+}
+
+/// The box typed in before a redraw, typed in again: focus and cursor where they were (first build: an answer
+/// landing redrew the page under the person's fingers, and the cursor was gone mid-word).
+fn type_on(view: &View, name: &str, cursor: i32) {
+    let Some(found) = named_in(view.main.upcast_ref(), name).or_else(|| named_in(view.script.upcast_ref(), name))
+    else {
+        return;
+    };
+    if let Some(text) = found.downcast_ref::<gtk::TextView>() {
+        let buffer = text.buffer();
+        let place = buffer.iter_at_offset(cursor.min(buffer.char_count()));
+        buffer.place_cursor(&place);
+        text.grab_focus();
+    } else if let Some(entry) = found.downcast_ref::<gtk::Entry>() {
+        entry.grab_focus_without_selecting();
+        entry.set_position(cursor);
+    }
+}
+
 fn redraw(view: &View) {
+    let typing = typed_in(view);
     clear(&view.main);
     let (open, above) = {
         let mut state = view.state.borrow_mut();
@@ -909,6 +1038,9 @@ fn redraw(view: &View) {
     }
     script_pane(view);
     chat(view);
+    if let Some((name, cursor)) = typing {
+        type_on(view, &name, cursor);
+    }
 }
 
 /// One job at a time, as one local model allows: a message waits its turn, and says so.
@@ -1088,8 +1220,21 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
     }
     let view = view.clone();
     glib::timeout_add_local(Duration::from_millis(POLL_MS), move || {
+        // Its window closed: the step was stopped; it ends here, the next window's bar and status untouched.
+        if view.state.borrow().closed {
+            let over = matches!(
+                told.try_recv(),
+                Ok(Told::Done(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected)
+            );
+            if over {
+                view.state.borrow_mut().working = false;
+                return glib::ControlFlow::Break;
+            }
+            return glib::ControlFlow::Continue;
+        }
         let mut ended = None;
         let mut gone = false;
+        let mut heard = false;
         loop {
             let said = match told.try_recv() {
                 Ok(said) => said,
@@ -1111,6 +1256,7 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
                     crate::ui::window::log_line(&format!(">>> {}: {line}", crate::plan_ask::STEP));
                     say_status(&line);
                     view.state.borrow_mut().progress = line;
+                    heard = true;
                 }
                 Told::Done(done) => ended = Some(done),
             }
@@ -1120,8 +1266,8 @@ fn ask_model(view: &View, scope: Scope, at: usize, step: Step) {
             ended = Some(Err("the step stopped without an answer".to_string()));
         }
         let Some(done) = ended else {
-            if view.state.borrow().working {
-                chat(&view);
+            if heard {
+                paint_working(&view);
             }
             return glib::ControlFlow::Continue;
         };
@@ -1186,7 +1332,23 @@ pub fn rehome(dir: &std::path::Path) {
     state.read_from = read_key(dir, &script);
 }
 
-/// Whatever is changed and not written yet, written now: the window closing, the tab left.
+/// The window closing, on quit and before Open or New build the next one: the plan is written into its own
+/// folder, a step still asked is stopped and nothing waits, and nothing of it reaches the next project's window
+/// (first build: the closed window's step ran on out of ⏹'s reach, its answer could be written into the next
+/// project's Script field, its lines took the next window's status line, and its timer ran for ever).
+pub fn close() {
+    let Some(view) = view_shown() else {
+        return;
+    };
+    keep(&view);
+    let mut state = view.state.borrow_mut();
+    state.closed = true;
+    state.stopped = true;
+    state.stop.store(true, Ordering::Relaxed);
+    state.queue.clear();
+}
+
+/// Whatever is changed and not written yet, written now: the tab left.
 pub fn flush() {
     if let Some(view) = view_shown() {
         keep(&view);
@@ -1240,6 +1402,9 @@ pub const LEFT_APART: &str =
 /// plan leaves it (first build: the plan wrote over it at its next change). A profile with no Script field, or
 /// none, has nowhere to take it.
 fn follow_into_profile(view: &View) {
+    if view.state.borrow().closed {
+        return;
+    }
     let script = plan::script_text(&view.state.borrow().episode);
     if script.trim().is_empty() {
         return;
@@ -1317,10 +1482,17 @@ thread_local! {
     static ON_PLAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-struct Bar {
-    play: gtk::Button,
-    stop: gtk::Button,
-    status: gtk::Label,
+/// The window's run bar as Plan uses it while its tab shows.
+pub struct Bar {
+    pub play: gtk::Button,
+    pub stop: gtk::Button,
+    pub status: gtk::Label,
+    /// A step of another tab under way: one model serves both, so Plan's ▶ waits for it.
+    pub running: Rc<dyn Fn() -> bool>,
+}
+
+fn other_running() -> bool {
+    BAR.with(|bar| bar.borrow().as_ref().is_some_and(|bar| (bar.running)()))
 }
 
 pub const RUN_TIP: &str = "Run what the open topic still needs; on the overview, every topic's";
@@ -1345,12 +1517,14 @@ fn paint_bar() {
         return;
     }
     let working = view_shown().is_some_and(|view| view.state.borrow().working);
+    let other = other_running();
     BAR.with(|bar| {
         if let Some(bar) = bar.borrow().as_ref() {
             bar.play.set_icon_name(crate::run::PLAY_ICON);
             bar.play.set_tooltip_text(Some(RUN_TIP));
-            bar.play.set_sensitive(!working);
-            bar.stop.set_sensitive(working);
+            bar.play.set_sensitive(!working && !other);
+            // ⏹ stops what runs: Plan's step, or the other tab's run (first build: on Plan ⏹ was Plan's alone).
+            bar.stop.set_sensitive(working || other);
             // ↺ Reset takes a step's files away: none of them are Plan's, so it rests here.
             if let Some(reset) = bar.stop.next_sibling() {
                 reset.set_sensitive(false);
@@ -1372,16 +1546,21 @@ pub fn takes_run() -> bool {
         }
         return busy;
     }
+    // A step of another tab still runs: Plan's waits, as theirs waits for Plan's (first build: one way only).
+    if other_running() {
+        say_status(crate::add_sources::RUN_REFUSAL);
+        return true;
+    }
     press_run(&view);
     true
 }
 
-/// The window's ⏹, asked first: on Plan it stops Plan's step.
+/// The window's ⏹, asked first: on Plan it stops Plan's step; with none, the run of another tab, as ⏹ does there.
 pub fn takes_stop() -> bool {
     let Some(view) = view_shown() else {
         return false;
     };
-    if !ON_PLAN.with(std::cell::Cell::get) {
+    if !ON_PLAN.with(std::cell::Cell::get) || !view.state.borrow().working {
         return false;
     }
     {
@@ -1523,6 +1702,9 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         state: Rc::new(RefCell::new(State {
             handed: handed_of(&dir, &script, &episode),
             told_apart: false,
+            closed: false,
+            series_read: None,
+            series_asked: false,
             episode,
             history: Vec::new(),
             scope: Scope::Episode,
@@ -1555,7 +1737,9 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
                 if state.open.is_some() {
                     state.open = None;
                 } else {
+                    // Up to the series: its folders read anew, as they stand now.
                     state.series = true;
+                    state.series_read = None;
                 }
             }
             redraw(&view);
@@ -1586,7 +1770,11 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         let view = view.clone();
         glib::timeout_add_seconds_local(1, move || {
             keep(&view);
-            glib::ControlFlow::Continue
+            if view.state.borrow().closed {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
         });
     }
     {
@@ -1634,22 +1822,14 @@ pub fn wire_tab(
     shell: &Rc<RefCell<crate::shell::Shell>>,
     shown: Rc<dyn Fn()>,
     readouts: Vec<gtk::Widget>,
-    play: &gtk::Button,
-    stop: &gtk::Button,
-    status: &gtk::Label,
+    bar: Bar,
 ) {
-    BAR.with(|bar| {
-        *bar.borrow_mut() = Some(Bar {
-            play: play.clone(),
-            stop: stop.clone(),
-            status: status.clone(),
-        })
-    });
+    let play = bar.play.clone();
+    BAR.with(|held| *held.borrow_mut() = Some(bar));
     ON_PLAN.with(|on| on.set(false));
     let shell = Rc::clone(shell);
     let leaving = Rc::new(std::cell::Cell::new(false));
     let were: Rc<RefCell<Option<Vec<bool>>>> = Rc::new(RefCell::new(None));
-    let play = play.clone();
     stack.connect_visible_child_name_notify(move |stack| {
         let on_plan = stack.visible_child_name().as_deref() == Some(TAB);
         if on_plan && !leaving.get() && shell.borrow().page != crate::shell::Page::START {
