@@ -224,6 +224,18 @@ pub fn joins_repaired_log(repaired: usize, cached: usize) -> String {
     format!(">>> text edit: {repaired} join(s) repaired, {cached} from the cache")
 }
 
+/// Two written words as the dedupe and restart rules compare them: the fixer's punctuation and capitals are its
+/// guess, not what was said, so `"— Anthropic"` and `"Anthropic"` are one word (14-news 4:55: the dash glued to the
+/// word hid "Anthropic and OpenAI" said on both sides of the cut).
+fn same_spoken(a: &str, b: &str) -> bool {
+    let (bare_a, bare_b) = (crate::word_list::bare(a), crate::word_list::bare(b));
+    // A mark with no letters ("—", an emptied filler) is compared as written, as before.
+    if bare_a.is_empty() || bare_b.is_empty() {
+        return prepare_decisions::same_word(a, b);
+    }
+    prepare_decisions::same_word(&bare_a, &bare_b)
+}
+
 pub fn dedupe_note(seconds: f64, text: &str) -> String {
     format!("{seconds}: {text:?} said again straight after the cut -- the earlier one goes")
 }
@@ -292,7 +304,7 @@ pub fn dedupe_joins(
         // Longest first, so the later copy stays whole rather than half the earlier one.
         for n in (1..=before.len().min(after.len())).rev() {
             let same = (0..n).all(|x| {
-                prepare_decisions::same_word(&words[before[before.len() - n + x]], &words[after[x]])
+                same_spoken(&words[before[before.len() - n + x]], &words[after[x]])
             });
             if !same {
                 continue;
@@ -342,7 +354,7 @@ pub fn restart_joins(
         for from in 0..before.len() {
             let n = (0..after.len().min(before.len() - from))
                 .take_while(|&x| {
-                    prepare_decisions::same_word(&words[before[from + x]], &words[after[x]])
+                    same_spoken(&words[before[from + x]], &words[after[x]])
                 })
                 .count();
             if n >= RESTART_MIN_WORDS && best.is_none_or(|(_, longest)| n > longest) {
