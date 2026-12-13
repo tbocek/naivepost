@@ -240,3 +240,35 @@ fn p_eng_joinreachwords_s6_a_join_left_whole_is_looked_at_too() {
     assert!(textedit::dedupe_joins(&w, &t, &mut k, &[4]).is_empty());
     assert!(k.iter().all(|keep| *keep), "nothing dropped");
 }
+
+#[test]
+fn p_eng_joinreachwords_s6_the_fixers_punctuation_hides_no_repeat() {
+    // 14-news 4:55: the fixer glued a dash to the word ("— Anthropic"), the model kept the join whole, and the
+    // dedupe compared the written words, so "Anthropic and OpenAI" stayed on both sides of the cut.
+    let words = [
+        "two", "labs", "went", "public", "— Anthropic", "and", "OpenAI.", "Anthropic", "and", "OpenAI", "each",
+        "found",
+    ];
+    let seam = 7;
+    let (w, t) = fixture(&words);
+    let mut k = vec![true; w.len()];
+    let notes = textedit::dedupe_joins(&w, &t, &mut k, &[seam]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let left: Vec<&str> = w
+        .iter()
+        .zip(&k)
+        .filter(|(_, keep)| **keep)
+        .map(|(word, _)| word.as_str())
+        .collect();
+    assert_eq!(
+        left.join(" "),
+        "two labs went public Anthropic and OpenAI each found",
+        "the earlier saying goes, dash and full stop included"
+    );
+
+    // A mark with no letters is no word of a repeat: two dashes either side of a cut stay.
+    let (w, t) = fixture(&["went", "public", "—", "—", "then", "more"]);
+    let mut k = vec![true; w.len()];
+    let _ = textedit::dedupe_joins(&w, &t, &mut k, &[3]);
+    assert!(k[..2].iter().all(|keep| *keep), "the words before the mark stay");
+}

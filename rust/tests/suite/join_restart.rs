@@ -86,3 +86,23 @@ fn f1_10_a_restart_at_a_join_left_whole_drops_the_first_attempt() {
         format!("Und hier die entsprechende Studie dazu. {again}"),
     );
 }
+
+#[test]
+fn f1_10_a_restart_is_found_through_the_fixers_punctuation_and_capitals() {
+    // As 14-news 4:55 for the dedupe: "OpenAI," as the fixer wrote it is the "openai" said again after the cut.
+    let first = "First, what is confirmed: two labs went public. Anthropic and OpenAI, each found";
+    let dropped = "uh sorry";
+    let again = "anthropic and openai each found mathematical weaknesses";
+    let n_first = first.split_whitespace().count();
+    let n_dropped = dropped.split_whitespace().count();
+    let (words, times, mut kept) = scene(
+        &format!("{first} {dropped} {again}"),
+        n_first..n_first + n_dropped,
+    );
+    let notes = restart_joins(&words, &times, &mut kept, &[]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(
+        kept_text(&words, &kept),
+        format!("First, what is confirmed: two labs went public. {again}"),
+    );
+}
