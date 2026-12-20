@@ -208,11 +208,21 @@ pub fn blocked_opens_for_test() -> usize {
     BLOCKED_OPENS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Cargo puts a test binary in `target/<profile>/deps/` or, in its newer layout, in
+/// `target/<profile>/build/<crate>/<hash>/out/`; the app itself is in neither.
 fn running_as_test() -> bool {
     std::env::current_exe().is_ok_and(|exe| {
-        exe.parent()
-            .and_then(|dir| dir.file_name())
-            .is_some_and(|dir| dir == "deps")
+        let above: Vec<_> = exe
+            .ancestors()
+            .skip(1)
+            .take(4)
+            .filter_map(|dir| dir.file_name())
+            .collect();
+        match above.first() {
+            Some(dir) if *dir == "deps" => true,
+            Some(dir) if *dir == "out" => above.get(3).is_some_and(|dir| *dir == "build"),
+            _ => false,
+        }
     })
 }
 

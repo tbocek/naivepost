@@ -61,8 +61,9 @@ fn read_shipped(rel: &str) -> Option<String> {
     // Both `<root>/prompts/…` (an install) and `<root>/spec/prompts/…` (this checkout) are honoured.
     for start in [exe_dir, cwd] {
         let mut dir = start.as_path();
-        // Bounded: the binary sits three levels under the root, and six covers a nested dev tree.
-        for _ in 0..6 {
+        // Bounded: an installed binary sits three levels under the root, and cargo's test binary seven
+        // (`rust/target/debug/build/<crate>/<hash>/out/`), so eight steps reach the checkout's `spec/`.
+        for _ in 0..8 {
             for candidate in [dir.join(rel), dir.join("spec").join(rel)] {
                 if let Ok(text) = std::fs::read_to_string(&candidate) {
                     return Some(text);
