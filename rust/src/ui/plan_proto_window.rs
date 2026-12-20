@@ -91,6 +91,10 @@ struct View {
     script: gtk::Box,
     chat: gtk::Box,
     chat_scroll: gtk::ScrolledWindow,
+    /// How many of the chat's lines are already on screen: a line once said stays as it is.
+    chat_built: Rc<std::cell::Cell<usize>>,
+    /// The episode's whole script as the upper right shows it (its head line and its text), while it shows it.
+    script_whole: Rc<RefCell<Option<(String, String)>>>,
 }
 
 fn named<W: IsA<gtk::Widget>>(widget: W, name: &str) -> W {
@@ -592,12 +596,13 @@ fn detail(view: &View, at: usize) {
 /// The upper right: the script of what is open. A topic's is written there, paragraph by paragraph; the
 /// episode's is every topic's in a row, as the profile's Script field holds it.
 fn script_pane(view: &View) {
-    clear(&view.script);
     let (episode, open, above) = {
         let state = view.state.borrow();
         (state.episode.clone(), state.open, state.series)
     };
     if above {
+        clear(&view.script);
+        *view.script_whole.borrow_mut() = None;
         return;
     }
     let Some((at, topic)) = open.and_then(|at| episode.topics.get(at).map(|topic| (at, topic))) else {
@@ -610,13 +615,21 @@ fn script_pane(view: &View) {
             .flat_map(|topic| &topic.beats)
             .map(|beat| beat.say.split_whitespace().count())
             .sum();
-        view.script.append(&named(
-            dim(&format!(
-                "Script \u{00b7} {words} words \u{00b7} {}",
-                crate::sources::length_face(f64::from(seconds))
-            )),
-            "plan-script-head",
-        ));
+        let head = format!(
+            "Script \u{00b7} {words} words \u{00b7} {}",
+            crate::sources::length_face(f64::from(seconds))
+        );
+        // The whole script is one long text, and laying it out is what a redraw of the overview costs most
+        // (25 ms a thousand words on the machine it was measured on): while it reads the same it is left as it
+        // is, where it is scrolled to, whatever else on the page was drawn again.
+        let shown = Some((head.clone(), whole.clone()));
+        if *view.script_whole.borrow() == shown {
+            return;
+        }
+        clear(&view.script);
+        *view.script_whole.borrow_mut() = shown;
+        view.script
+            .append(&named(dim(&head), "plan-script-head"));
         let text = named(
             gtk::Label::new(Some(if whole.trim().is_empty() {
                 "No topic has a script yet."
@@ -635,6 +648,8 @@ fn script_pane(view: &View) {
         view.script.append(&text);
         return;
     };
+    clear(&view.script);
+    *view.script_whole.borrow_mut() = None;
     let words: usize = topic
         .beats
         .iter()
@@ -829,11 +844,23 @@ fn broll_block(view: &View, at: usize, place: usize, broll: &plan::Broll) -> gtk
     block.upcast()
 }
 
+/// The chat as it stands: what was said since it was last drawn is added below what is there, and the rest is
+/// left as it is (2026-12-20: every line was built and laid out again at each message, each step's start and
+/// each answer, so a long chat held the window's thread longer with every line; a line now costs what one line
+/// costs, and a line being read keeps its selection).
 fn chat(view: &View) {
-    clear(&view.chat);
     let state = view.state.borrow();
-    let depth = state.history.len();
-    for (at, line) in state.chat.iter().enumerate() {
+    let mut built = view.chat_built.get();
+    if built > state.chat.len() {
+        // Another project's chat: from its first line.
+        clear(&view.chat);
+        built = 0;
+    }
+    // The working line is the last one: taken out here, and put back below what is new.
+    if let Some(row) = named_in(view.chat.upcast_ref(), "plan-working-row") {
+        view.chat.remove(&row);
+    }
+    for (at, line) in state.chat.iter().enumerate().skip(built) {
         match line {
             Line::Me(text) | Line::Model(text) => {
                 let mine = matches!(line, Line::Me(_));
@@ -852,7 +879,7 @@ fn chat(view: &View) {
                 });
                 view.chat.append(&said);
             }
-            Line::Change(what, before, topic) => {
+            Line::Change(what, _, topic) => {
                 let row = named(
                     gtk::Box::new(gtk::Orientation::Horizontal, 6),
                     &format!("plan-change-{at}"),
@@ -861,9 +888,7 @@ fn chat(view: &View) {
                 said.set_max_width_chars(30);
                 said.set_hexpand(true);
                 row.append(&said);
-                // Only the last change can be taken back here; older ones through the history's own button.
                 let undo = flat("Undo", &format!("plan-change-undo-{at}"));
-                undo.set_sensitive(depth == before + 1);
                 {
                     let view = view.clone();
                     undo.connect_clicked(move |_| undo_one(&view));
@@ -879,8 +904,28 @@ fn chat(view: &View) {
             }
         }
     }
+    view.chat_built.set(state.chat.len());
+    // Only the last change can be taken back here; older ones through the history's own button. Which one that
+    // is moves with every change, so each line's Undo is set again.
+    let depth = state.history.len();
+    let mut row = view.chat.first_child();
+    while let Some(each) = row {
+        let at = each
+            .widget_name()
+            .strip_prefix("plan-change-")
+            .and_then(|at| at.parse::<usize>().ok());
+        if let Some(Line::Change(_, before, _)) = at.and_then(|at| state.chat.get(at)) {
+            if let Some(undo) = named_in(&each, &format!("plan-change-undo-{}", at.unwrap_or(0))) {
+                undo.set_sensitive(depth == before + 1);
+            }
+        }
+        row = each.next_sibling();
+    }
     if state.working {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let row = named(
+            gtk::Box::new(gtk::Orientation::Horizontal, 6),
+            "plan-working-row",
+        );
         let spinner = gtk::Spinner::new();
         spinner.start();
         row.append(&spinner);
@@ -1728,6 +1773,8 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
         script: script_box,
         chat: lines,
         chat_scroll,
+        chat_built: Rc::new(std::cell::Cell::new(0)),
+        script_whole: Rc::new(RefCell::new(None)),
     };
     {
         let view = view.clone();
@@ -1806,6 +1853,9 @@ pub fn page(session: &Rc<RefCell<crate::project::Project>>) -> (gtk::Widget, Rc<
             state.dir = dir;
             state.history.clear();
             state.chat.clear();
+            // Another plan's lines, though as many, are other lines: none of the old ones stays on screen.
+            clear(&view.chat);
+            view.chat_built.set(0);
             state.open = None;
             state.series = false;
         }
