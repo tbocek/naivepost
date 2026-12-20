@@ -5,6 +5,7 @@ use crate::cut_captions::is_ok as answer_is_ok;
 use crate::exchanges::{Message, Mode, Part};
 use crate::layout::Tree;
 use crate::llm_request;
+use crate::llm_tool_refusal_leg;
 use crate::narrate_call::Request;
 use crate::narrate_pass;
 use crate::requests::{Request as TimedRow, Service};
@@ -108,79 +109,42 @@ pub fn ask_round(
         with_clip_on_get_lines(&mut body);
         let body = body.to_string();
         let base = base_row(&model, attempt);
-        let reply = crate::llm_retry_leg::dial(
-            STEP,
-            tree,
-            &base,
-            &endpoint,
-            &body,
-            cancelled,
-            &crate::ui::window::log_line,
-            &crate::llm_retry_leg::nap,
-        );
-        let sent = match reply.answer {
+        let dial = |body: &str| {
+            crate::llm_retry_leg::dial(
+                STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                cancelled,
+                &crate::ui::window::log_line,
+                &crate::llm_retry_leg::nap,
+            )
+        };
+        let dialled = dial(&body).answer;
+        let sent = match llm_tool_refusal_leg::answered(STEP, &model, &endpoint.url, dialled) {
             Ok(sent) => sent,
-            Err(why) => {
+            Err(failed) => {
                 // S5: a non-stop error on the first round reads as refusing `tools`: resend without them.
-                if offered.is_some()
-                    && requests == 1
-                    && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-                {
-                    crate::ui::window::log_line(&tool_loop::refused_log(STEP, &why));
+                if llm_tool_refusal_leg::resend_bare(
+                    STEP,
+                    &endpoint.url,
+                    offered.is_some(),
+                    requests,
+                    &failed.why,
+                    &crate::ui::window::log_line,
+                ) {
                     requests += 1;
                     let bare = llm_request::body(STEP, &model, conversation, mode, None, true)?
                         .to_string();
-                    let bare_reply = crate::llm_retry_leg::dial(
-                        STEP,
-                        tree,
-                        &base,
-                        &endpoint,
-                        &bare,
-                        cancelled,
-                        &crate::ui::window::log_line,
-                        &crate::llm_retry_leg::nap,
-                    );
-                    return bare_reply
+                    return dial(&bare)
                         .answer
                         .map(|sent| turn_of(&sent, &mut last_answer))
                         .map_err(|again| format!("{STEP} call to {model}: {again}"))?;
                 }
-                return Err(format!("{STEP} call to {model}: {why}"));
+                return Err(failed.told);
             }
         };
-        if !sent.ok() {
-            // The body beside the status decides whether this refuses the `tools` field (§3's wording).
-            let why = format!(
-                "{STEP} call to {model} at {} answered {status}: {}",
-                endpoint.url,
-                sent.body.trim(),
-                status = sent.status
-            );
-            if offered.is_some()
-                && requests == 1
-                && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-            {
-                crate::ui::window::log_line(&tool_loop::refused_log(STEP, &why));
-                requests += 1;
-                let bare =
-                    llm_request::body(STEP, &model, conversation, mode, None, true)?.to_string();
-                let bare_reply = crate::llm_retry_leg::dial(
-                    STEP,
-                    tree,
-                    &base,
-                    &endpoint,
-                    &bare,
-                    cancelled,
-                    &crate::ui::window::log_line,
-                    &crate::llm_retry_leg::nap,
-                );
-                return bare_reply
-                    .answer
-                    .map(|sent| turn_of(&sent, &mut last_answer))
-                    .map_err(|again| format!("{STEP} call to {model}: {again}"))?;
-            }
-            return Err(why);
-        }
         turn_of(&sent, &mut last_answer)
     };
 

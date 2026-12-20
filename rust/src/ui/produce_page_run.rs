@@ -3,7 +3,6 @@
 use crate::ui::narrate_page::say;
 use crate::ui::produce_page::*;
 use crate::ui::produce_page_rows::{session_tree, words_half};
-use adw::prelude::*;
 
 /// The F5.1 run; every decision and string is `produce_flow`'s. The gate and snapshot are read on the window thread,
 /// the halves walk on a worker (§03-shell §1). Answers the sentence when the press ended here, empty while it goes on.
@@ -175,9 +174,7 @@ pub(crate) fn finish_produce(
             },
             move |asked| {
                 crate::ui::run_close::close_window_run();
-                if let Some(status) = crate::ui::window::find_status(asked_on.upcast_ref()) {
-                    status.set_text(asked);
-                }
+                crate::ui::widgets::say(&asked_on, asked);
             },
         );
     }

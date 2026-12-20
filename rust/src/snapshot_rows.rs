@@ -10,6 +10,7 @@ use crate::cut_line;
 use crate::snapshot_face::seed_snapshot_frame;
 use crate::timeline::Recording;
 use crate::ui;
+use crate::ui::widgets;
 use crate::ui::window::find_widget_by_name;
 
 /// Badge 1 names it "camera 1 (17-25-06, 0:00–0:37)"; footage names carry `YYYY-MM-DD_HH-MM-SS` (§1).
@@ -52,12 +53,7 @@ fn recordings() -> Vec<Recording> {
 /// One kept scene, 0–37, from camera 1 (badge 6), with the microphone under it and camera 2's shift.
 fn figure() -> cut::Cut {
     cut::Cut {
-        segs: vec![cut::Seg {
-            s: 0.0,
-            e: 37.0,
-            cam: 0,
-            ..Default::default()
-        }],
+        segs: crate::snapshot::kept(&[(0.0, 37.0)]),
         shift: [(CAM2.to_string(), CAM2_SHIFT)].into_iter().collect(),
         ..Default::default()
     }
@@ -209,9 +205,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
         panel.set_vexpand(false);
     }
     // Keep §A's opening width: headless GTK settles a paned at its minima.
-    if let Some(top) = find_widget_by_name(window.upcast_ref(), "cut-top")
-        .and_then(|widget| widget.downcast::<gtk::Paned>().ok())
-    {
+    if let Some(top) = widgets::find::<gtk::Paned>(window, "cut-top") {
         top.set_position(crate::ui::cut_page_layout::SELF_SPLIT_PREVIEW_PX);
     }
     // The tape gets a short box: left alone it takes every pixel of the lower pane.
@@ -222,9 +216,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     if let Some(band) = find_widget_by_name(window.upcast_ref(), "track-band") {
         band.set_size_request(-1, SHOT_TRACKS_H);
     }
-    if let Some(paned) = find_widget_by_name(window.upcast_ref(), "cut-page-split")
-        .and_then(|widget| widget.downcast::<gtk::Paned>().ok())
-    {
+    if let Some(paned) = widgets::find::<gtk::Paned>(window, "cut-page-split") {
         paned.set_position(SHOT_SPLIT_POS);
         // Both panes capped, or the leftover height goes to the picture and the rows stay below the frame.
         paned.set_size_request(-1, SHOT_UPPER_CAP_H);
@@ -256,8 +248,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ui::refresh_camera_rows(window);
 
     let plate = |name: &str| {
-        find_widget_by_name(window.upcast_ref(), name)
-            .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+        widgets::find::<gtk::Button>(window, name)
             .map(|button| button.label().unwrap_or_default().to_string())
             .unwrap_or_else(|| format!("<{name} missing>"))
     };

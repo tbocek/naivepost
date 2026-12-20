@@ -3,7 +3,6 @@
 
 use adw::prelude::*;
 
-use crate::cut;
 use crate::cut_line;
 use crate::ui;
 
@@ -86,9 +85,7 @@ pub fn paint(
         let tip = crate::ui::window::find_widget_by_name(window.upcast_ref(), "track-band")
             .and_then(|band| band.tooltip_text())
             .unwrap_or_default();
-        if let Some(status) = ui::find_status(window.upcast_ref()) {
-            status.set_text(&overlay);
-        }
+        crate::ui::widgets::say(window, &overlay);
         println!(
             "snapshot: 06-image | {over} | {kept} | {overlay} | {laid_kept} | hovered {:?} | tooltip {tip}",
             crate::ui::cut_band_marks::hovered()
@@ -142,23 +139,7 @@ pub fn paint(
     // §06-effects §3: the page after all three post-cut passes (✐ Captions, ⏩ Speeds, ✨ Decorations) placed
     // what the model answered; no buttons start them (§F2.14 S2b).
     if screen == "06-flows" {
-        let two = cut::Cut {
-            segs: vec![
-                cut::Seg {
-                    s: 0.0,
-                    e: 20.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-                cut::Seg {
-                    s: 20.0,
-                    e: 40.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        };
+        let two = crate::snapshot::kept_cut(&[(0.0, 20.0), (20.0, 40.0)]);
         ui::seed_review_cut(&two);
         // Captions are off unless the context asks (P.policy.captionsPass); this page shows them.
         ui::window_policy::write_policy_field(
@@ -217,23 +198,7 @@ pub fn paint(
     }
 
     if screen == "06-speeds" {
-        let two = cut::Cut {
-            segs: vec![
-                cut::Seg {
-                    s: 0.0,
-                    e: 20.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-                cut::Seg {
-                    s: 20.0,
-                    e: 40.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        };
+        let two = crate::snapshot::kept_cut(&[(0.0, 20.0), (20.0, 40.0)]);
         ui::seed_review_cut(&two);
         let said = ui::run_speeds_pass_with_reply(
             window,
@@ -252,23 +217,7 @@ pub fn paint(
     }
 
     if screen == "06-decorations" {
-        let two = cut::Cut {
-            segs: vec![
-                cut::Seg {
-                    s: 0.0,
-                    e: 20.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-                cut::Seg {
-                    s: 20.0,
-                    e: 40.0,
-                    cam: 0,
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        };
+        let two = crate::snapshot::kept_cut(&[(0.0, 20.0), (20.0, 40.0)]);
         ui::seed_review_cut(&two);
         let said = ui::run_effects_pass_with_reply(
             window,
@@ -335,8 +284,7 @@ pub fn paint(
         ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
         let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
         if let Some(entry) =
-            crate::ui::window::find_widget_by_name(window.upcast_ref(), "audioshift-shift-entry")
-                .and_then(|w| w.downcast::<gtk4::Entry>().ok())
+            crate::ui::widgets::find::<gtk4::Entry>(window, "audioshift-shift-entry")
         {
             entry.set_text("120ms");
         }
@@ -349,8 +297,7 @@ pub fn paint(
         ui::set_line_position(window, cut_line::LinePos { t: 20.0 });
         let _ = crate::ui::cut_audio_shift_hand::press_audio_shift_item(window);
         if let Some(entry) =
-            crate::ui::window::find_widget_by_name(window.upcast_ref(), "audioshift-shift-entry")
-                .and_then(|w| w.downcast::<gtk4::Entry>().ok())
+            crate::ui::widgets::find::<gtk4::Entry>(window, "audioshift-shift-entry")
         {
             entry.set_text("5s");
         }
@@ -383,15 +330,7 @@ pub fn paint(
 
     if screen == "06-effect-menu" {
         // The page shows around the popup: thumbnails, waveforms and a framed preview (§06 answer 3(b)).
-        let menu_cut = crate::cut::Cut {
-            segs: vec![crate::cut::Seg {
-                s: 0.0,
-                e: 120.0,
-                cam: 0,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
+        let menu_cut = crate::snapshot::kept_cut(&[(0.0, 120.0)]);
         ui::seed_review_cut(&menu_cut);
         ui::set_session_recordings(&[crate::timeline::Recording {
             base: "session-tape".to_string(),

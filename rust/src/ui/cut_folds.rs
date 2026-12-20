@@ -11,10 +11,8 @@ use crate::cut_fold;
 use crate::cut_screen;
 use crate::ui::cut_cameras::refresh_camera_rows;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
-use crate::ui::window::{
-    self as window, find_status, find_widget_by_name, newest_review_cut, record_edit,
-    seed_review_cut,
-};
+use crate::ui::widgets;
+use crate::ui::window::{self as window, newest_review_cut, record_edit, seed_review_cut};
 
 pub fn page_recordings() -> Vec<crate::timeline::Recording> {
     CUT_PAGE.with(
@@ -138,9 +136,7 @@ pub(crate) const CROSS_GLYPH: &str = "\u{2715}";
 
 pub fn fold_badges_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
-    find_widget_by_name(&content, "fold-all-holder")?
-        .downcast()
-        .ok()
+    widgets::find(&content, "fold-all-holder")
 }
 
 pub fn folded_gap_at(index: usize) -> Option<(f64, f64)> {
@@ -173,9 +169,7 @@ pub fn fold_gaps() -> Vec<(f64, f64)> {
 /// Scoped to this window: a closed window's tree lives on, and a name search from the window can land in it.
 pub fn fold_overlay(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
-    find_widget_by_name(&content, "fold-badges")?
-        .downcast()
-        .ok()
+    widgets::find(&content, "fold-badges")
 }
 
 /// The filmed runs cut at this cut's folds, at the band's zoom, after the gutter: badge x and painted x both ask it.
@@ -209,19 +203,14 @@ pub fn refresh_fold_badges(window: &adw::ApplicationWindow) {
     let mut stale: Vec<gtk::Widget> = Vec::new();
     if let Some(gutter) = holder.as_ref() {
         stale.extend(
-            gutter
-                .observe_children()
-                .iter::<glib::Object>()
-                .flatten()
-                .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+            crate::ui::widgets::children(gutter)
+                .into_iter()
                 .filter(|child| child.widget_name().starts_with("fold-button-")),
         );
     }
     stale.extend(
-        band.observe_children()
-            .iter::<glib::Object>()
-            .flatten()
-            .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+        crate::ui::widgets::children(&band)
+            .into_iter()
             .filter(|child| child.widget_name().starts_with("fold-button-")),
     );
     for old in stale {
@@ -291,9 +280,7 @@ pub fn press_fold_at(window: &adw::ApplicationWindow, gap: (f64, f64)) -> Option
     seed_review_cut(&cut_);
     save_folds(&cut_);
     refresh_fold_badges(window);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     Some(said)
 }
 
@@ -320,9 +307,7 @@ pub fn press_fold_all(window: &adw::ApplicationWindow) -> String {
     seed_review_cut(&cut_);
     save_folds(&cut_);
     refresh_fold_badges(window);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     said
 }
 
@@ -341,9 +326,7 @@ pub fn press_row_cross(window: &adw::ApplicationWindow, row: usize) -> Option<St
     save_folds(&cut_);
     refresh_camera_rows(window);
     refresh_fold_badges(window);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     Some(said)
 }
 

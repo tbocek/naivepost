@@ -22,15 +22,7 @@ pub(crate) fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> 
     seed_snapshot_frame(dir, TAPE, LINE_SECOND);
     ui::cut_picture::set_preview_camera_base(TAPE);
     ui::cut_picture::set_snapshot_dir(dir);
-    let shot = cut::Cut {
-        segs: vec![cut::Seg {
-            s: 0.0,
-            e: 300.0,
-            cam: 0,
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
+    let shot = crate::snapshot::kept_cut(&[(0.0, 300.0)]);
     ui::seed_review_cut(&shot);
     ui::set_session_recordings(&[crate::timeline::Recording {
         base: TAPE.to_string(),

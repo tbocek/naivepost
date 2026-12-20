@@ -18,6 +18,7 @@ use crate::project::Project;
 use crate::run;
 use crate::runqueue;
 use crate::ui::narrate_run_speak as narrate_speak;
+use crate::ui::widgets;
 use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
@@ -111,9 +112,7 @@ pub(crate) fn bar_is_running() -> bool {
 
 /// Write one sentence on this window's status line without logging it (the run already logged it).
 pub fn set_status_line(window: &adw::ApplicationWindow, said: &str) {
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(said);
-    }
+    widgets::say(window, said);
 }
 
 pub(crate) fn live_project() -> Project {
@@ -472,9 +471,7 @@ pub(crate) fn set_narrate_stage(window: &adw::ApplicationWindow, stage: &str, pu
     let stage_queue = live_stage_queue(window);
     let fraction = stage_queue.borrow().fraction();
     let tip = stage_queue.borrow().text_and_tip().1;
-    if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
-        .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
-    {
+    if let Some(bar) = widgets::find::<gtk::ProgressBar>(window, "run-progress") {
         match (pulse, live_run_handles()) {
             (true, Some((run_bar, _))) => {
                 // A run that painted a stage owns the needle: stop any pulse the ▶ handler left.
@@ -518,9 +515,7 @@ pub fn live_reading(reading: crate::llm_live::Reading) {
     if !thinking {
         return;
     }
-    if let Some(bar) = ui::find_widget_by_name(window.upcast_ref(), "run-progress")
-        .and_then(|w| w.downcast::<gtk::ProgressBar>().ok())
-    {
+    if let Some(bar) = widgets::find::<gtk::ProgressBar>(&window, "run-progress") {
         bar.set_text(Some(&crate::llm_live::line(STAGE_THINKING, &reading)));
     }
 }
@@ -580,8 +575,6 @@ pub fn show_narrate_progress(window: &adw::ApplicationWindow, written: u32, of: 
 }
 
 pub(crate) fn say_on_status(window: &adw::ApplicationWindow, said: &str) {
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(said);
-    }
+    widgets::say(window, said);
     ui::log_line(said);
 }

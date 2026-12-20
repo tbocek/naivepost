@@ -10,14 +10,15 @@ use crate::fx_aspect;
 use crate::fx_record;
 use crate::fx_text;
 use crate::fx_zoom;
-use crate::shell::Page;
-use crate::ui::cut_label_hand::label_entry_of as text_entry_of;
+use crate::ui::cut_form_drawer::Drawer;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::window::{
-    find_widget_by_name, log_line, record_edit, refresh_effects_lane, refresh_selection_readout,
-    trim_seconds, zoom_field_row,
+    log_line, record_edit, refresh_effects_lane, refresh_selection_readout, trim_seconds,
+    zoom_field_row,
 };
-use crate::ui::{cut_form_buttons, cut_form_frame, cut_form_live};
+use crate::ui::{cut_form_buttons, cut_form_live, widgets};
+
+const DRAWER: Drawer<fx_text::Form> = Drawer::new("text", |page| &page.text_form);
 
 pub fn press_text_item(window: &adw::ApplicationWindow) -> String {
     // A marked stretch outranks the line; a band under `cut_speed::MIN_MARKED_SECONDS` is not a band (as F3.3).
@@ -36,47 +37,14 @@ pub fn press_text_item(window: &adw::ApplicationWindow) -> String {
     }
 }
 
-fn cut_text_form_name() -> String {
-    format!("text-form-{}", Page::Cut.label())
-}
-
-fn text_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
-    let content = window.content()?;
-    find_widget_by_name(&content, &cut_text_form_name())?
-        .downcast::<gtk::Box>()
-        .ok()
-}
-
 pub(crate) fn close_text_form(window: &adw::ApplicationWindow) {
-    cut_form_live::end("text");
-    set_text_form(None);
-    if let Some(holder) = text_form_box_raw(window) {
-        holder.set_visible(false);
-    }
-    crate::ui::cut_form_frame::set_pinned(
-        window,
-        crate::ui::cut_form_frame::open_form_title().as_deref(),
-    );
+    DRAWER.close(window);
 }
 
 pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
-    // Hidden first: while invisible its children cannot read as "already parented here" to a later pass.
-    let Some(holder) = text_form_box_raw(window) else {
+    let Some(holder) = DRAWER.emptied(window) else {
         return;
     };
-    holder.set_visible(false);
-    cut_form_frame::clear_children(&holder);
-    CUT_PAGE.with(
-        |CutPage {
-             last_text_window: cell,
-             ..
-         }| *cell.borrow_mut() = Some(window.clone()),
-    );
-
-    let heading = gtk::Label::new(Some(&fx_text::form_title(fx.t)));
-    heading.set_xalign(0.0);
-    heading.add_css_class("title-4");
-    heading.set_widget_name("text-heading");
 
     // A TextView, not an Entry, on purpose: Enter must start a new line inside `fx_text::WORDS_ROWS`.
     let words_row = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -122,31 +90,14 @@ pub(crate) fn show_text_form(window: &adw::ApplicationWindow, fx: &cut::Fx) {
         "text-field-fade-out",
         &trim_seconds(fx.tout),
     ));
-    // One curve today, shown as a label: `fx_text::apply` feeds it through `fx_zoom::curve_stored`, as zoom and speed.
-    let curve_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let curve_key = gtk::Label::new(Some(fx_text::FORM_FIELDS[4]));
-    curve_key.set_xalign(0.0);
-    let curve_value = gtk::Label::new(Some(fx_zoom::CURVE_CHOICES[0]));
-    curve_value.set_widget_name("text-field-curve");
-    curve_value.set_tooltip_text(Some(fx_zoom::CURVE_HELP));
-    curve_row.append(&curve_key);
-    curve_row.append(&curve_value);
 
-    // No Apply and no Cancel (F3.8 S5): every answer lands as it is given; ↶ Undo is the way back.
-    let footer = super::cut_form_buttons::form_note("text");
-
-    holder.append(&heading);
+    holder.append(&DRAWER.heading(&fx_text::form_title(fx.t)));
     holder.append(&words_row);
     holder.append(&length);
     holder.append(&fades);
-    holder.append(&curve_row);
-    holder.append(&footer);
-    holder.set_visible(true);
-    set_text_form(Some(caption_form_of(fx)));
-    cut_form_live::begin(window, "text");
-    cut_form_buttons::wire_live_fields(window, "text", |win| {
-        let _ = land_text_form(win);
-    });
+    holder.append(&DRAWER.fixed_curve(fx_text::FORM_FIELDS[4]));
+    holder.append(&DRAWER.note());
+    DRAWER.shown(window, &holder, caption_form_of(fx), land_text_form);
 }
 
 fn caption_form_of(fx: &cut::Fx) -> fx_text::Form {
@@ -187,87 +138,44 @@ fn set_text_armed(armed: bool) {
 }
 
 pub fn text_form_open() -> Option<fx_text::Form> {
-    CUT_PAGE.with(
-        |CutPage {
-             text_form: cell, ..
-         }| cell.borrow().clone(),
-    )
-}
-
-fn set_text_form(form: Option<fx_text::Form>) {
-    CUT_PAGE.with(
-        |CutPage {
-             text_form: cell, ..
-         }| *cell.borrow_mut() = form,
-    );
-}
-
-fn text_entry(name: &str) -> Option<gtk::Entry> {
-    text_entry_of(&current_text_window().unwrap_or_default(), name)
-}
-
-fn current_text_window() -> Option<adw::ApplicationWindow> {
-    CUT_PAGE.with(
-        |CutPage {
-             last_text_window: cell,
-             ..
-         }| cell.borrow().clone(),
-    )
-}
-
-fn text_form_owner(window: &adw::ApplicationWindow) -> bool {
-    CUT_PAGE.with(
-        |CutPage {
-             last_text_window: cell,
-             ..
-         }| cut_form_buttons::owns_form(&cell.borrow(), window),
-    )
+    DRAWER.open()
 }
 
 /// F3.4 S3: one answer through [`fx_text::apply`] (no words is a refusal), landed in place on the caption the form
 /// was opened on, or as the new one the first valid answer creates.
 pub fn land_text_form(window: &adw::ApplicationWindow) -> String {
-    if !text_form_owner(window) {
-        return "no caption form on this page \u{2014} press \u{275d} Text first".to_string();
-    }
-    let Some(stored) = text_form_open() else {
-        return "no caption form open \u{2014} press \u{275d} Text first".to_string();
-    };
-    // A non-parsing entry keeps what the form held, so a half-typed number cannot place a 0-second caption.
-    let read = |name: &str, keep: f64| -> f64 {
-        text_entry(name)
-            .map(|entry| entry.text().trim().to_string())
-            .and_then(|text| text.parse::<f64>().ok())
-            .unwrap_or(keep)
+    let stored = match DRAWER.answering(
+        window,
+        "no caption form on this page \u{2014} press \u{275d} Text first",
+        "no caption form open \u{2014} press \u{275d} Text first",
+    ) {
+        Ok(stored) => stored,
+        Err(said) => return said,
     };
     let form = fx_text::Form {
         t: stored.t,
-        dur: read("text-field-length", stored.dur),
-        trans: read("text-field-fade-in", stored.trans),
-        tout: read("text-field-fade-out", stored.tout),
+        dur: DRAWER.number("text-field-length", stored.dur),
+        trans: DRAWER.number("text-field-fade-in", stored.trans),
+        tout: DRAWER.number("text-field-fade-out", stored.tout),
         curve: stored.curve.clone(),
         words: text_words().unwrap_or(stored.words.clone()),
         on: stored.on,
     };
-    set_text_form(Some(form.clone()));
-    match fx_text::apply(&form) {
-        Ok(fx) => {
-            // `fx_record`'s own sentence: a hand-placed caption and a dropdown-recorded one are the same news.
-            let said = fx_record::recorded_status(cut::EffectKind::Text);
-            cut_form_live::land(window, "text", fx, &said);
-            set_text_armed(false);
-            said
-        }
-        Err(reason) => {
-            cut_form_live::refuse(window, "text", &reason);
-            reason
-        }
+    DRAWER.set(Some(form.clone()));
+    let applied = fx_text::apply(&form);
+    let placed = applied.is_ok();
+    // `fx_record`'s own sentence: a hand-placed caption and a dropdown-recorded one are the same news.
+    let said = DRAWER.answer(window, applied, |_| {
+        fx_record::recorded_status(cut::EffectKind::Text)
+    });
+    if placed {
+        set_text_armed(false);
     }
+    said
 }
 
 pub fn text_type_words(window: &adw::ApplicationWindow, words: &str) -> String {
-    find_widget_by_name(window.upcast_ref(), "text-field-words")
-        .and_then(|w| w.downcast::<gtk::TextView>().ok())
+    widgets::find::<gtk::TextView>(window, "text-field-words")
         .map(|view| {
             view.buffer().set_text(words);
             // The page watches this buffer (`note_typing`), so the repaint is the one a keystroke gets.
@@ -279,28 +187,17 @@ pub fn text_type_words(window: &adw::ApplicationWindow, words: &str) -> String {
 }
 
 fn text_words() -> Option<String> {
-    CUT_PAGE.with(
-        |CutPage {
-             last_text_window: cell,
-             ..
-         }| {
-            cell.borrow()
-                .as_ref()
-                .and_then(|w| find_widget_by_name(w.upcast_ref(), "text-field-words"))
-                .and_then(|w| w.downcast::<gtk::TextView>().ok())
-                .map(|view| {
-                    let buffer = view.buffer();
-                    let (start, end) = buffer.bounds();
-                    buffer.text(&start, &end, true).to_string()
-                })
-        },
-    )
+    DRAWER
+        .find::<gtk::TextView>("text-field-words")
+        .map(|view| {
+            let buffer = view.buffer();
+            let (start, end) = buffer.bounds();
+            buffer.text(&start, &end, true).to_string()
+        })
 }
 
 pub fn press_text_esc(window: &adw::ApplicationWindow) -> Option<String> {
-    if text_form_open().is_some() && text_form_owner(window) {
-        let said = cut_form_live::closed_words("text");
-        close_text_form(window);
+    if let Some(said) = DRAWER.esc(window) {
         set_text_armed(false);
         return Some(said);
     }
@@ -371,9 +268,9 @@ pub(crate) fn write_text_record(window: &adw::ApplicationWindow, index: usize, r
         .filter(|target| target.kind == "text")
         .and_then(|target| target.record)
         .is_some_and(|aimed| aimed == was);
-    if let Some(mut form) = text_form_open().filter(|_| aimed && text_form_owner(window)) {
+    if let Some(mut form) = text_form_open().filter(|_| aimed && DRAWER.owned_by(window)) {
         form.on = record_box(record);
-        set_text_form(Some(form));
+        DRAWER.set(Some(form));
         let _ = land_text_form(window);
         return;
     }
@@ -396,9 +293,7 @@ pub fn press_aspect(window: &adw::ApplicationWindow, choice: &str) -> String {
 pub(crate) fn refresh_aspect_readout(window: &adw::ApplicationWindow) {
     let cut_ = crate::ui::window_preview::newest_review_cut();
     let name = cut_screen::readout_widget("Aspect ratio");
-    if let Some(label) = find_widget_by_name(window.upcast_ref(), &name) {
-        if let Ok(label) = label.downcast::<gtk::Label>() {
-            label.set_text(&cut_screen::aspect_shown(&cut_.aspect));
-        }
+    if let Some(label) = widgets::find::<gtk::Label>(window, &name) {
+        label.set_text(&cut_screen::aspect_shown(&cut_.aspect));
     }
 }

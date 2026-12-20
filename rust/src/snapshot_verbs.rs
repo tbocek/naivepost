@@ -11,23 +11,7 @@ use crate::snapshot_trim::tape;
 use crate::ui;
 
 fn seeded() -> cut::Cut {
-    cut::Cut {
-        segs: vec![
-            cut::Seg {
-                s: 10.0,
-                e: 30.0,
-                cam: 0,
-                ..Default::default()
-            },
-            cut::Seg {
-                s: 40.0,
-                e: 60.0,
-                cam: 0,
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    }
+    crate::snapshot::kept_cut(&[(10.0, 30.0), (40.0, 60.0)])
 }
 
 /// Returns the verb's sentences, newest last. A Remove's fold badge is not pressed: its words would win.

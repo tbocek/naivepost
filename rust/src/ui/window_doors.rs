@@ -10,6 +10,7 @@ use crate::project::MarkingPass;
 use crate::project::Project;
 use crate::runqueue;
 use crate::shell::Page;
+use crate::ui::widgets;
 use crate::ui::window::{depth, has_label, tab_buttons, UiState};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
@@ -64,25 +65,17 @@ pub fn tab_button(window: &adw::ApplicationWindow, page: Page) -> Option<gtk::Bu
 }
 /// §1 badge 14.
 pub fn inputs_readout(window: &adw::ApplicationWindow) -> Option<gtk::Label> {
-    find_widget_by_name(window.upcast_ref(), "inputs-readout")?
-        .downcast()
-        .ok()
+    widgets::find(window, "inputs-readout")
 }
 /// §1 badge 15: the `Outputs:` count beside its folder button.
 pub fn outputs_readout(window: &adw::ApplicationWindow) -> Option<gtk::Label> {
-    find_widget_by_name(window.upcast_ref(), "outputs-readout")?
-        .downcast()
-        .ok()
+    widgets::find(window, "outputs-readout")
 }
 pub fn outputs_label(window: &adw::ApplicationWindow) -> Option<gtk::Label> {
-    find_widget_by_name(window.upcast_ref(), "outputs-label")?
-        .downcast()
-        .ok()
+    widgets::find(window, "outputs-label")
 }
 pub fn outputs_folder_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "outputs-folder-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "outputs-folder-button")
 }
 /// §1 badge 15 read back as one sentence, as drawn (`Outputs: Prepare: 5 files, 1.4 MB`).
 pub fn outputs_sentence(window: &adw::ApplicationWindow) -> Option<String> {
@@ -179,9 +172,7 @@ pub(crate) fn find_switcher(root: &gtk::Widget) -> Option<adw::ViewSwitcher> {
     None
 }
 pub fn save_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "save-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "save-button")
 }
 pub fn save_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
     save_button(window)?
@@ -189,18 +180,14 @@ pub fn save_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
         .map(|text| text.to_string())
 }
 pub fn rescan_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "rescan-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "rescan-button")
 }
 /// One widget from Prepare's sources list by its §4 name (`source-row-<i>`, `footage-<i>`, …).
 pub fn find_source_widget(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     find_widget_by_name(window.upcast_ref(), name)
 }
 pub fn open_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "open-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "open-button")
 }
 pub fn session_handle() -> Rc<RefCell<Project>> {
     WINDOW_PAGE
@@ -232,14 +219,10 @@ pub fn run_queue(_window: &adw::ApplicationWindow) -> Option<Rc<RefCell<runqueue
     )
 }
 pub fn progress_bar(window: &adw::ApplicationWindow) -> Option<gtk::ProgressBar> {
-    find_widget_by_name(window.upcast_ref(), "run-progress")?
-        .downcast()
-        .ok()
+    widgets::find(window, "run-progress")
 }
 pub fn log_expander(window: &adw::ApplicationWindow) -> Option<gtk::Expander> {
-    find_widget_by_name(window.upcast_ref(), "log-expander")?
-        .downcast()
-        .ok()
+    widgets::find(window, "log-expander")
 }
 pub fn progress_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
     progress_bar(window)?
@@ -252,9 +235,7 @@ pub fn rescan_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
         .map(|text| text.to_string())
 }
 pub fn add_sources_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "add-sources-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "add-sources-button")
 }
 pub fn running_step() -> Option<crate::run::Step> {
     WINDOW_PAGE.with(|WindowPage { run_bars: bars, .. }| {
@@ -275,9 +256,7 @@ pub fn set_marking_pass(pass: MarkingPass) {
     }
 }
 pub fn new_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "new-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "new-button")
 }
 pub fn new_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
     new_button(window)?
@@ -286,14 +265,10 @@ pub fn new_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
 }
 /// Named, not found by icon: the icon turns to ⏸ while a run works.
 pub fn play_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "play-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "play-button")
 }
 pub fn stop_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "stop-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "stop-button")
 }
 pub fn play_tooltip(window: &adw::ApplicationWindow) -> Option<String> {
     play_button(window)?

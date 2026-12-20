@@ -6,6 +6,7 @@ use adw::prelude::*;
 use gtk4 as gtk;
 
 use crate::cut;
+use crate::ui::widgets;
 
 use crate::cut_hear;
 use crate::cut_line;
@@ -16,6 +17,9 @@ use crate::fx_record;
 use crate::fx_zoom;
 use crate::narration::Narration;
 use crate::preview;
+use crate::ui::cut_audio_shift_hand::{
+    audio_shift_form_open, close_audio_shift_form, show_audio_shift_form,
+};
 use crate::ui::cut_cameras::refresh_camera_rows;
 use crate::ui::cut_form_frame;
 use crate::ui::cut_label_hand::{close_label_form, label_form_open, show_label_form};
@@ -252,80 +256,85 @@ pub(crate) fn set_pressed_surface(surface: cut_select::Surface) {
     );
 }
 
+/// One kind of effect form as the page's shared doors need it: whether one is open, and how it closes.
+struct FormDoor {
+    kind: cut::EffectKind,
+    /// As [`crate::ui::cut_form_live`] names the form.
+    name: &'static str,
+    open: fn() -> bool,
+    close: fn(&adw::ApplicationWindow),
+}
+
+const FORM_DOORS: [FormDoor; 7] = [
+    FormDoor {
+        kind: cut::EffectKind::Zoom,
+        name: "zoom",
+        open: || ui::zoom_form_open().is_some(),
+        close: ui::close_zoom_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::Speed,
+        name: "speed",
+        open: || speed_form_open().is_some(),
+        close: close_speed_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::Text,
+        name: "text",
+        open: || text_form_open().is_some(),
+        close: close_text_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::Svg,
+        name: "svg",
+        open: || svg_form_open().is_some(),
+        close: close_svg_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::Volume,
+        name: "volume",
+        open: || volume_form_open().is_some(),
+        close: close_volume_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::Label,
+        name: "label",
+        open: || label_form_open().is_some(),
+        close: close_label_form,
+    },
+    FormDoor {
+        kind: cut::EffectKind::AudioShift,
+        name: "audioshift",
+        open: || audio_shift_form_open().is_some(),
+        close: close_audio_shift_form,
+    },
+];
+
 pub(crate) fn close_any_effect_form(window: &adw::ApplicationWindow) {
-    if ui::zoom_form_open().is_some() {
-        ui::close_zoom_form(window);
-    }
-    if speed_form_open().is_some() {
-        close_speed_form(window);
-    }
-    if text_form_open().is_some() {
-        close_text_form(window);
-    }
-    if svg_form_open().is_some() {
-        close_svg_form(window);
-    }
-    if volume_form_open().is_some() {
-        close_volume_form(window);
-    }
-    if label_form_open().is_some() {
-        close_label_form(window);
-    }
-    if crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some() {
-        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
-    }
+    close_effect_forms_but(window, "");
     cut_form_frame::set_pinned(window, None);
 }
 
 /// F3.8 S5: one effect form at a time; every form but `keep`'s kind closes.
 pub(crate) fn close_effect_forms_but(window: &adw::ApplicationWindow, keep: &str) {
-    if keep != "zoom" && ui::zoom_form_open().is_some() {
-        ui::close_zoom_form(window);
-    }
-    if keep != "speed" && speed_form_open().is_some() {
-        close_speed_form(window);
-    }
-    if keep != "text" && text_form_open().is_some() {
-        close_text_form(window);
-    }
-    if keep != "svg" && svg_form_open().is_some() {
-        close_svg_form(window);
-    }
-    if keep != "volume" && volume_form_open().is_some() {
-        close_volume_form(window);
-    }
-    if keep != "label" && label_form_open().is_some() {
-        close_label_form(window);
-    }
-    if keep != "audioshift" && crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some() {
-        crate::ui::cut_audio_shift_hand::close_audio_shift_form(window);
+    for form in &FORM_DOORS {
+        if form.name != keep && (form.open)() {
+            (form.close)(window);
+        }
     }
 }
 
 pub(crate) fn close_effect_form_of(window: &adw::ApplicationWindow, kind: cut::EffectKind) {
-    use cut::EffectKind as K;
-    let open = match kind {
-        K::Zoom => ui::zoom_form_open().is_some(),
-        K::Speed => speed_form_open().is_some(),
-        K::Text => text_form_open().is_some(),
-        K::Svg => svg_form_open().is_some(),
-        K::Volume => volume_form_open().is_some(),
-        K::Label => label_form_open().is_some(),
-        K::AudioShift => crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some(),
-    };
-    if open {
+    if FORM_DOORS
+        .iter()
+        .any(|form| form.kind == kind && (form.open)())
+    {
         close_any_effect_form(window);
     }
 }
 
 pub fn any_effect_form_open() -> bool {
-    ui::zoom_form_open().is_some()
-        || speed_form_open().is_some()
-        || text_form_open().is_some()
-        || svg_form_open().is_some()
-        || volume_form_open().is_some()
-        || label_form_open().is_some()
-        || crate::ui::cut_audio_shift_hand::audio_shift_form_open().is_some()
+    FORM_DOORS.iter().any(|form| (form.open)())
 }
 
 /// F3.8 S1: the one door from a band to its kind's form (`None`: no form); answers rewrite that record in place.
@@ -384,7 +393,7 @@ fn open_effect_form_of(window: &adw::ApplicationWindow, fx: &cut::Fx) -> Option<
             Some("label")
         }
         cut::EffectKind::AudioShift => {
-            crate::ui::cut_audio_shift_hand::show_audio_shift_form(window, fx);
+            show_audio_shift_form(window, fx);
             Some("audio shift")
         }
     }
@@ -424,15 +433,11 @@ pub fn press_effect_bar(
                 fx.effect_kind().unwrap_or(cut::EffectKind::Zoom),
             ));
             // A pick-up changes nothing in the cut: the status line says it, the log keeps only the move it ends in.
-            if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-                status_line.set_text(&said);
-            }
+            widgets::say(window, &said);
         }
         fx_band::Press::Kill => {
             let said = remove_effect_at(window, index);
-            if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-                status_line.set_text(&said);
-            }
+            widgets::say(window, &said);
         }
         fx_band::Press::Dropped => {
             ui::set_held_effect(None);
@@ -497,9 +502,7 @@ pub fn nudge_held_effect(window: &adw::ApplicationWindow, delta: f64) -> String 
     let said = fx_band::moved(fx_record::label_of(
         held.effect_kind().unwrap_or(cut::EffectKind::Zoom),
     ));
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    widgets::say(window, &said);
     ui::log_line(&said);
     said
 }
@@ -545,9 +548,7 @@ pub fn drag_held_band(
         None => fx_band::moved(label),
         Some(_) => fx_band::resized(label),
     };
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    widgets::say(window, &said);
     if !crate::ui::cut_band_press::band_drag_in_flight() {
         ui::log_line(&said);
     }
@@ -592,9 +593,7 @@ pub fn press_edit_effect(window: &adw::ApplicationWindow) -> String {
         fx_record::label_of(shown.effect_kind().unwrap_or(cut::EffectKind::Zoom)),
         fx_band::KEPT_AS_YOU_TYPE
     );
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    widgets::say(window, &said);
     ui::log_line(&said);
     said
 }
@@ -648,21 +647,15 @@ pub(crate) fn placeholder_surface_bands() -> (cut_select::SurfaceBands, usize) {
 }
 
 pub fn clear_selection_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    ui::find_widget_by_name(window.upcast_ref(), "clear-selection")?
-        .downcast()
-        .ok()
+    widgets::find(window, "clear-selection")
 }
 
 pub fn selection_readout(window: &adw::ApplicationWindow) -> Option<gtk::Label> {
-    ui::find_widget_by_name(window.upcast_ref(), "selection-readout")?
-        .downcast()
-        .ok()
+    widgets::find(window, "selection-readout")
 }
 
 pub fn select_surface(window: &adw::ApplicationWindow) -> Option<gtk::DrawingArea> {
-    ui::find_widget_by_name(window.upcast_ref(), "select-surface")?
-        .downcast()
-        .ok()
+    widgets::find(window, "select-surface")
 }
 
 /// F2.5 S6: set the preview volume from a slider percent (0..100); returns the gain written (`0..=1`).

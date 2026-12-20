@@ -18,53 +18,36 @@ pub fn wire(window: &adw::ApplicationWindow) {
     // The slot row looks up its per-slot buttons by name from the window root.
     PAGE.with(|ProducePage { root: held, .. }| *held.borrow_mut() = Some(window.clone().upcast()));
     let win = window.clone();
-    for name in [
-        "add-image-button",
-        "title-suggest",
-        "thumbnail-export",
-        "thumbnail-redraw",
-        "transcode-save",
-        "transcode-again",
-    ] {
-        if let Some(button) = crate::ui::line_step_button(&win, name) {
-            let w = win.clone();
-            let owned = name.to_string();
-            button.connect_clicked(move |_| match owned.as_str() {
-                "add-image-button" => {
-                    crate::ui::produce_choosers::open_image_chooser(&w, None);
-                }
-                // Presses that call a model, sd.cpp or ffmpeg walk on a worker (§03-shell §1); the button greys.
-                "title-suggest" => {
-                    crate::ui::produce_press_wiring::reword_from_button(&w);
-                }
-                "thumbnail-export" => {
-                    crate::ui::produce_choosers::open_export_dialog(&w);
-                }
-                "thumbnail-redraw" => {
-                    crate::ui::produce_press_wiring::redraw_from_button(&w);
-                }
-                "transcode-save" => {
-                    crate::ui::produce_choosers::open_save_video_dialog(&w);
-                }
-                _ => {
-                    crate::ui::produce_press_wiring::transcode_from_button(&w);
-                }
-            });
-        }
+    let presses: [(&str, crate::ui::widgets::Press); 6] = [
+        ("add-image-button", |w| {
+            crate::ui::produce_choosers::open_image_chooser(w, None);
+        }),
+        // Presses that call a model, sd.cpp or ffmpeg walk on a worker (§03-shell §1); the button greys.
+        ("title-suggest", |w| {
+            crate::ui::produce_press_wiring::reword_from_button(w);
+        }),
+        ("thumbnail-export", |w| {
+            crate::ui::produce_choosers::open_export_dialog(w);
+        }),
+        ("thumbnail-redraw", |w| {
+            crate::ui::produce_press_wiring::redraw_from_button(w);
+        }),
+        ("transcode-save", |w| {
+            crate::ui::produce_choosers::open_save_video_dialog(w);
+        }),
+        ("transcode-again", |w| {
+            crate::ui::produce_press_wiring::transcode_from_button(w);
+        }),
+    ];
+    for (name, press) in presses {
+        crate::ui::widgets::on_click(&win, name, press);
     }
     // Wired before the slot buttons: `refresh` below rebuilds the grid whole.
     wire_settings(&win);
     let text_win = win.clone();
     crate::ui::produce_text::wire_text(
         &win,
-        std::rc::Rc::new(|| {
-            PAGE.with(
-                |ProducePage {
-                     settings_guard: guard,
-                     ..
-                 }| guard.get(),
-            )
-        }),
+        std::rc::Rc::new(painting),
         std::rc::Rc::new(move |field, text| {
             set_text_field(field, text);
             refresh(&text_win);
@@ -95,12 +78,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
         let w = window.clone();
         let row = row.to_string();
         picker.connect_selected_notify(move |picker| {
-            if PAGE.with(
-                |ProducePage {
-                     settings_guard: guard,
-                     ..
-                 }| guard.get(),
-            ) {
+            if painting() {
                 return;
             }
             let at = picker.selected() as usize;
@@ -119,12 +97,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
         let w = window.clone();
         let row = row.to_string();
         scale.connect_value_changed(move |scale| {
-            if PAGE.with(
-                |ProducePage {
-                     settings_guard: guard,
-                     ..
-                 }| guard.get(),
-            ) {
+            if painting() {
                 return;
             }
             set_scale(&w, &row, &scale.value().to_string());
@@ -139,12 +112,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
         let w = window.clone();
         let row = row.to_string();
         tick.connect_toggled(move |tick| {
-            if PAGE.with(
-                |ProducePage {
-                     settings_guard: guard,
-                     ..
-                 }| guard.get(),
-            ) {
+            if painting() {
                 return;
             }
             set_toggle(&w, &row, tick.is_active());
@@ -153,14 +121,7 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
     let w = window.clone();
     crate::ui::produce_languages::wire_ticks(
         window,
-        std::rc::Rc::new(|| {
-            PAGE.with(
-                |ProducePage {
-                     settings_guard: guard,
-                     ..
-                 }| guard.get(),
-            )
-        }),
+        std::rc::Rc::new(painting),
         std::rc::Rc::new(move |language, on| {
             mutate(|s| crate::ui::produce_languages::apply(s, language, on));
             keep_settings();
@@ -169,6 +130,16 @@ pub(crate) fn wire_settings(window: &adw::ApplicationWindow) {
             say(&w, &said);
         }),
     );
+}
+
+/// True while the page itself fills its controls: what they report then is no press of the person's.
+fn painting() -> bool {
+    PAGE.with(
+        |ProducePage {
+             settings_guard: guard,
+             ..
+         }| guard.get(),
+    )
 }
 
 /// "Quality (CRF)" → `setting-quality--crf`.

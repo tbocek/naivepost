@@ -120,11 +120,8 @@ fn panel_width() -> i32 {
 /// Never clamped to the window: the list scrolls (§1), so all fourteen rows are in the picture.
 fn panel_height(list: &gtk::Box) -> i32 {
     // Off the rows' own natural heights: an unallocated `gtk::Box` answers 0.
-    let rows: i32 = list
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .filter_map(|row| row.downcast::<gtk::Widget>().ok())
+    let rows: i32 = crate::ui::widgets::children(list)
+        .into_iter()
         .map(|row| row.measure(gtk::Orientation::Vertical, -1).3)
         .sum();
     let floor = list
@@ -205,18 +202,7 @@ fn popover_window_of(widget: &gtk::Widget) -> Option<gtk::Popover> {
 }
 
 fn buttons_of(root: &gtk::Widget) -> Vec<gtk::Button> {
-    let mut out = Vec::new();
-    for child in root.observe_children().iter::<glib::Object>() {
-        let Ok(child) = child else { continue };
-        let Ok(widget) = child.downcast::<gtk::Widget>() else {
-            continue;
-        };
-        if let Ok(button) = widget.clone().downcast::<gtk::Button>() {
-            out.push(button);
-        }
-        out.extend(buttons_of(&widget));
-    }
-    out
+    crate::ui::widgets::descendants_of(root)
 }
 
 fn paint_on_top_level(list: &gtk::Box, out: &Path) -> Result<(), String> {

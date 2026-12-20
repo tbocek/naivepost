@@ -32,12 +32,7 @@ pub fn stage(window: &adw::ApplicationWindow) -> Vec<String> {
         .and_then(|child| child.downcast::<gtk::Box>().ok())
         .expect("snapshot: 06-effect-menu's popover has no box");
     let mut rows: Vec<String> = Vec::new();
-    for child in shell
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-    {
+    for child in crate::ui::widgets::children(&shell) {
         if child.widget_name() == "effect-menu-title" {
             let text = child
                 .downcast_ref::<gtk::Label>()
@@ -117,11 +112,8 @@ fn panel_width() -> i32 {
 }
 
 fn panel_height(list: &gtk::Widget) -> i32 {
-    let rows: i32 = list
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .filter_map(|row| row.downcast::<gtk::Widget>().ok())
+    let rows: i32 = crate::ui::widgets::children(list)
+        .into_iter()
         .map(|row| row.measure(gtk::Orientation::Vertical, -1).3)
         .sum();
     let floor = list
@@ -245,12 +237,7 @@ fn copied_rows(button: &gtk::MenuButton) -> Result<(gtk::Box, usize), String> {
         .ok_or("the ✚ Effect dropdown has no row box to paint")?;
     let mut list: Option<gtk::Box> = None;
     let mut header: Option<String> = None;
-    for child in source
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-    {
+    for child in crate::ui::widgets::children(&source) {
         if child.widget_name() == "effect-menu" {
             list = child.downcast::<gtk::Box>().ok();
         } else if let Some(label) = child.downcast_ref::<gtk::Label>() {

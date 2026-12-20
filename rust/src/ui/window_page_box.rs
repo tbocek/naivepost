@@ -30,7 +30,6 @@ use crate::ui::cut_lane_rows::cut_form_column;
 use crate::ui::source_rows;
 use crate::ui::window::{press_effect_item, session_reads, STRIP_HEIGHT, STRIP_WIDTH};
 use crate::ui::window_bench::bench_box;
-use crate::ui::window_doors::find_widget_by_name;
 use crate::ui::window_policy::main_window;
 use crate::ui::window_project::ADD_LABEL;
 
@@ -266,38 +265,15 @@ pub(crate) fn page_box(
         insert_form.set_visible(false);
         box_.insert_child_after(&insert_form, Some(&previous));
 
-        let zoom_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        // Tab-scoped names (as for every `*-form` holder, `fold-badges`, `camera-rows`): `page_box` runs once per tab.
-        zoom_form.set_widget_name(&format!("zoom-form-{page}"));
-        zoom_form.set_visible(false);
-        box_.insert_child_after(&zoom_form, Some(&insert_form.upcast::<gtk::Widget>()));
-
-        let speed_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        speed_form.set_widget_name(&format!("speed-form-{page}"));
-        speed_form.set_visible(false);
-        box_.insert_child_after(&speed_form, Some(&zoom_form.upcast::<gtk::Widget>()));
-
-        let text_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        text_form.set_widget_name(&format!("text-form-{page}"));
-        text_form.set_visible(false);
-        box_.insert_child_after(&text_form, Some(&speed_form.upcast::<gtk::Widget>()));
-        let svg_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        svg_form.set_widget_name(&format!("svg-form-{page}"));
-        svg_form.set_visible(false);
-        box_.insert_child_after(&svg_form, Some(&text_form.upcast::<gtk::Widget>()));
-        let volume_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        volume_form.set_widget_name(&format!("volume-form-{page}"));
-        volume_form.set_visible(false);
-        box_.insert_child_after(&volume_form, Some(&svg_form.upcast::<gtk::Widget>()));
-        let label_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        label_form.set_widget_name(&format!("label-form-{page}"));
-        label_form.set_visible(false);
-        box_.insert_child_after(&label_form, Some(&volume_form.upcast::<gtk::Widget>()));
-        let audio_shift_form = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        audio_shift_form.set_widget_name(&format!("audioshift-form-{page}"));
-        audio_shift_form.set_visible(false);
-        box_.insert_child_after(&audio_shift_form, Some(&label_form.upcast::<gtk::Widget>()));
-        previous = audio_shift_form.upcast();
+        // Tab-scoped names (as for `fold-badges`, `camera-rows`): `page_box` runs once per tab.
+        previous = insert_form.upcast();
+        for kind in crate::ui::cut_form_drawer::KINDS {
+            let holder = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            holder.set_widget_name(&format!("{kind}-form-{page}"));
+            holder.set_visible(false);
+            box_.insert_child_after(&holder, Some(&previous));
+            previous = holder.upcast();
+        }
 
         let strip = gtk::DrawingArea::new();
         strip.set_widget_name("track-strip");
@@ -434,9 +410,7 @@ pub(crate) fn cut_effect_menu(window: &adw::ApplicationWindow) -> gtk::Popover {
                     Some(&format!("new {}", crate::fx_record::label_of(kind))),
                 );
             }
-            if let Some(status) = find_widget_by_name(owner.upcast_ref(), "status-line")
-                .and_then(|w| w.downcast::<gtk::Label>().ok())
-            {
+            if let Some(status) = crate::ui::widgets::find::<gtk::Label>(&owner, "status-line") {
                 status.set_text(&say);
             }
         });

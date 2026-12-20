@@ -9,11 +9,8 @@ use crate::startup;
 
 /// Scoped to the holder on purpose: see [`wire_fold_all`] for what a tree-wide search costs.
 pub(crate) fn holder_children_named(holder: &gtk::Box, name: &str) -> bool {
-    holder
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+    crate::ui::widgets::children(holder)
+        .into_iter()
         .any(|child| child.widget_name() == name)
 }
 

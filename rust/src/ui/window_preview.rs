@@ -12,26 +12,21 @@ use crate::cut_review;
 use crate::preview::{self, Player, Press};
 use crate::run;
 use crate::ui::cut_cameras::hand_preview_back;
-use crate::ui::window::{find_status, find_widget_by_name, NO_RECORDING_STATUS};
+use crate::ui::widgets;
+use crate::ui::window::{find_status, NO_RECORDING_STATUS};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 use crate::ui::window_selection::preview_playhead;
 
 pub fn play_recording_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "play-recording-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "play-recording-button")
 }
 
 pub fn play_cut_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "play-cut-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "play-cut-button")
 }
 
 pub fn review_cuts_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    find_widget_by_name(window.upcast_ref(), "review-cuts-button")?
-        .downcast()
-        .ok()
+    widgets::find(window, "review-cuts-button")
 }
 
 pub fn review_cut_segs() -> Vec<cut::Seg> {
@@ -100,9 +95,7 @@ pub fn set_playhead(window: &adw::ApplicationWindow, at: f64) {
 
 pub(crate) fn show_playhead_reading(window: &adw::ApplicationWindow, at: f64) {
     let name = crate::cut_screen::readout_widget("Playhead");
-    if let Some(label) = crate::ui::window::find_widget_by_name(window.upcast_ref(), &name)
-        .and_then(|widget| widget.downcast::<gtk::Label>().ok())
-    {
+    if let Some(label) = widgets::find::<gtk::Label>(window, &name) {
         let runs = crate::timeline::filmed_runs(&crate::ui::cut_folds::page_recordings());
         let filmed = crate::timeline::filmed_seconds(&runs, at);
         label.set_text(&crate::preview::clock(Some(filmed)));
@@ -147,9 +140,7 @@ pub fn press_play_recording(window: &adw::ApplicationWindow, runs: &[(f64, f64)]
 }
 
 pub fn preview_volume_scale(window: &adw::ApplicationWindow) -> Option<gtk::Scale> {
-    find_widget_by_name(window.upcast_ref(), "preview-volume")?
-        .downcast()
-        .ok()
+    widgets::find(window, "preview-volume")
 }
 
 pub fn press_play_cut(window: &adw::ApplicationWindow, cut: &cut::Cut) -> cut_play::Pressed {

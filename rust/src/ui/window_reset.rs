@@ -41,9 +41,7 @@ pub(crate) fn button(window: &adw::ApplicationWindow) -> gtk::Button {
 /// S1-S2: nothing moves under a run, nothing is asked when there is nothing to remove, and nothing goes unasked.
 fn ask(window: &adw::ApplicationWindow) {
     let say = |text: &str| {
-        if let Some(status) = crate::ui::find_status(window.upcast_ref()) {
-            status.set_text(text);
-        }
+        crate::ui::widgets::say(window, text);
     };
     if window::running_step().is_some() || crate::ui::produce_worker::busy() {
         say("stop the run first");

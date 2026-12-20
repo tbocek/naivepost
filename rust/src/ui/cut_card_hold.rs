@@ -61,9 +61,7 @@ pub fn press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> String {
         "{name} is held \u{2014} {} now re-opens it",
         cut_insert::edit_verb(true)
     );
-    if let Some(status) = ui::window::find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     said
 }
 

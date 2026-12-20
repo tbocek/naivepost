@@ -1,7 +1,5 @@
 //! F3.12's review-cut doors: holding effects to the cut and rewriting the segment list.
 
-use adw::prelude::*;
-
 use crate::cut;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
@@ -37,9 +35,7 @@ pub fn clamp_effects_to_cut(window: &adw::ApplicationWindow) -> String {
     } else {
         format!("effects trimmed to the cut \u{2014} {} kept", cut_.fx.len())
     };
-    if let Some(status_line) = super::window_doors::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     said
 }
 

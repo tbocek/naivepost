@@ -9,6 +9,7 @@ use crate::cut_insert;
 use crate::effect_rules;
 use crate::fx_band;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
+use crate::ui::widgets::say;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -303,9 +304,7 @@ pub(crate) fn refuse(window: &adw::ApplicationWindow, kind: &str, reason: &str) 
 
 fn footer(window: &adw::ApplicationWindow, kind: &str) -> Option<gtk::Label> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(&content, &format!("{kind}-form-footer"))?
-        .downcast::<gtk::Label>()
-        .ok()
+    crate::ui::widgets::find::<gtk::Label>(&content, &format!("{kind}-form-footer"))
 }
 
 fn show_note(window: &adw::ApplicationWindow, kind: &str) {
@@ -313,12 +312,6 @@ fn show_note(window: &adw::ApplicationWindow, kind: &str) {
         note.set_text(fx_band::KEPT_AS_YOU_TYPE);
         note.remove_css_class("error");
         note.add_css_class("dim-label");
-    }
-}
-
-fn say(window: &adw::ApplicationWindow, words: &str) {
-    if let Some(status) = crate::ui::find_status(window.upcast_ref()) {
-        status.set_text(words);
     }
 }
 

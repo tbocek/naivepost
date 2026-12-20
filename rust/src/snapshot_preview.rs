@@ -25,12 +25,7 @@ pub fn caption_box() -> fx_text::Box_ {
 
 pub fn staged_cut() -> cut::Cut {
     cut::Cut {
-        segs: vec![cut::Seg {
-            s: 0.0,
-            e: 300.0,
-            cam: 0,
-            ..Default::default()
-        }],
+        segs: crate::snapshot::kept(&[(0.0, 300.0)]),
         fx: vec![
             cut::Fx {
                 kind: "zoom".to_string(),
@@ -124,10 +119,7 @@ pub(crate) fn paint(window: &adw::ApplicationWindow, dir: &Path, out: &Path, scr
             "snapshot: 06-preview | staged cut: {} records",
             after.fx.len()
         );
-        if let Some(view) =
-            crate::ui::window::find_widget_by_name(window.upcast_ref(), "text-field-words")
-                .and_then(|w| w.downcast::<gtk::TextView>().ok())
-        {
+        if let Some(view) = crate::ui::widgets::find::<gtk::TextView>(window, "text-field-words") {
             view.buffer().insert_at_cursor("Ethereum in one lecture");
         }
         let said = ui::land_text_form(window);

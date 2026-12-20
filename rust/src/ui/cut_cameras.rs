@@ -14,9 +14,9 @@ use crate::cut_verbs::{self, Badge};
 use crate::ui::cut_folds::CROSS_GLYPH;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_verb_press::press_badge;
+use crate::ui::widgets;
 use crate::ui::window::{
-    find_status, find_widget_by_name, line_position, newest_review_cut, record_edit,
-    set_watched_row, watched_row,
+    line_position, newest_review_cut, record_edit, set_watched_row, watched_row,
 };
 
 /// F2.10 S3: created on first ask, so a page never clicked still has an empty one to hand to ▶.
@@ -79,9 +79,7 @@ pub fn press_watch_row(window: &adw::ApplicationWindow, row: i32) -> Option<Stri
     // Keep F2.4's slot in step: a row click means the same about which row this window watches.
     set_watched_row(Some(row.max(0) as usize));
     if let Some(line) = &said {
-        if let Some(status) = find_status(window.upcast_ref()) {
-            status.set_text(line);
-        }
+        widgets::say(window, line);
     }
     // The dashed outline moves with the watch, so the rows are rebuilt rather than merely queued.
     refresh_camera_rows(window);
@@ -139,10 +137,8 @@ fn gutter_row_top(row: usize) -> i32 {
 }
 
 fn rail_child(rail: &gtk::Box, name: &str) -> Option<gtk::Widget> {
-    rail.observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+    crate::ui::widgets::children(rail)
+        .into_iter()
         .find(|child| child.widget_name() == name)
 }
 
@@ -200,9 +196,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
         // Reuse the row already drawn: a duplicate `camera-row-1` would leave the first one frozen at its old label
         // while a hidden twin carried the new state.
         let holder =
-            match find_widget_by_name(rows_box.upcast_ref(), &format!("camera-row-{}", index + 1))
-                .and_then(|found| found.downcast::<gtk::Box>().ok())
-            {
+            match widgets::find::<gtk::Box>(&rows_box, &format!("camera-row-{}", index + 1)) {
                 Some(existing) => existing,
                 None => {
                     let fresh = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -253,9 +247,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
             let heard = cut_hear::row_is_heard_anywhere(&cut_, row);
             let y = crate::ui::cut_tracks::row_wave_top(index)
                 + (crate::ui::cut_tracks::row_wave_px() - ROW_SWITCH_PX) / 2.0;
-            match find_widget_by_name(layer.upcast_ref(), &switch_name)
-                .and_then(|found| found.downcast::<gtk::ToggleButton>().ok())
-            {
+            match widgets::find::<gtk::ToggleButton>(&layer, &switch_name) {
                 Some(existing) => {
                     existing.set_active(heard);
                     layer.move_(&existing, 2.0, y);
@@ -294,8 +286,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
             .and_then(|rail| rail_child(rail, &format!("row-cross-{}", index + 1)))
             .and_then(|found| found.downcast::<gtk::Button>().ok())
             .or_else(|| {
-                find_widget_by_name(rows_box.upcast_ref(), &format!("row-cross-{}", index + 1))
-                    .and_then(|found| found.downcast::<gtk::Button>().ok())
+                widgets::find::<gtk::Button>(&rows_box, &format!("row-cross-{}", index + 1))
             });
         let cross = match found {
             Some(existing) => existing,
@@ -331,8 +322,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
         for (index, seg) in cut_.segs.iter().enumerate() {
             let mine = seg.ins.is_empty() && seg.cam == row;
             let name = format!("scene-cross-{index}");
-            let found = find_widget_by_name(rows_box.upcast_ref(), &name)
-                .and_then(|found| found.downcast::<gtk::Button>().ok());
+            let found = widgets::find::<gtk::Button>(&rows_box, &name);
             if !mine {
                 if let Some(stale) = found {
                     if let Some(parent) = stale
@@ -365,8 +355,7 @@ pub fn refresh_camera_rows(window: &adw::ApplicationWindow) {
 
             // F2.10 S1: the 🔍 sits with its scene, since its answer ("shown from <cam> now") is about one scene.
             let lens_name = format!("scene-lens-{index}");
-            let found_lens = find_widget_by_name(rows_box.upcast_ref(), &lens_name)
-                .and_then(|found| found.downcast::<gtk::Button>().ok());
+            let found_lens = widgets::find::<gtk::Button>(&rows_box, &lens_name);
             if !mine {
                 if let Some(stale) = found_lens {
                     if let Some(parent) = stale
@@ -452,17 +441,13 @@ pub fn press_lens_scene(window: &adw::ApplicationWindow, scene: usize) -> Option
             "the scene at {} is the only footage there \u{2014} nothing else filmed those seconds",
             cut_hear::scene_clock(seg.s)
         );
-        if let Some(status) = find_status(window.upcast_ref()) {
-            status.set_text(&said);
-        }
+        widgets::say(window, &said);
         return None;
     };
     let said = cut_cam::show_scene_from(&mut cut_, scene, row, &recordings, &rows)?;
     crate::ui::window::save_insert_cut(&cut_);
     record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     refresh_camera_rows(window);
     Some(said)
 }
@@ -481,9 +466,7 @@ pub fn press_scene_sound(window: &adw::ApplicationWindow) -> Option<String> {
         seg.s,
     );
     record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     refresh_camera_rows(window);
     Some(said)
 }
@@ -499,9 +482,7 @@ pub fn press_lens_row(window: &adw::ApplicationWindow, row: usize) -> Option<Str
     let said = cut_cam::show_scene_from(&mut cut_, scene, row as i32, &recordings, &rows)?;
     crate::ui::window::save_insert_cut(&cut_);
     record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     refresh_camera_rows(window);
     Some(said)
 }
@@ -511,9 +492,7 @@ pub fn press_row_switch(window: &adw::ApplicationWindow, row: i32, name: &str) -
     let mut cut_ = newest_review_cut();
     let said = cut_hear::toggle_row_all(&mut cut_, row, name);
     record_edit(window, &cut_);
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
     refresh_camera_rows(window);
     said
 }
@@ -546,7 +525,5 @@ pub fn hand_preview_back(window: &adw::ApplicationWindow) -> Option<String> {
 
 pub fn camera_rows_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = window.content()?;
-    find_widget_by_name(&content, "camera-rows")?
-        .downcast()
-        .ok()
+    widgets::find(&content, "camera-rows")
 }

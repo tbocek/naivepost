@@ -604,9 +604,7 @@ pub fn refresh_page_scrollbar(window: &adw::ApplicationWindow) {
         return;
     };
     crate::ui::cut_tracks::fit_band_height_for_window(window, &band_scene_for());
-    if let Some(bar) = find_widget_by_name(&content, "track-scrollbar")
-        .and_then(|bar| bar.downcast::<gtk::Scrollbar>().ok())
-    {
+    if let Some(bar) = crate::ui::widgets::find::<gtk::Scrollbar>(&content, "track-scrollbar") {
         refresh_scrollbar(&bar, surface_width(window));
     }
     for name in ["track-band", "track-strip"] {

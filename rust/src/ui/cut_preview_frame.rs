@@ -20,9 +20,7 @@ pub fn css() -> String {
 
 pub fn frame_of(window: &adw::ApplicationWindow) -> Option<gtk::DrawingArea> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(&content, FRAME_NAME)?
-        .downcast::<gtk::DrawingArea>()
-        .ok()
+    crate::ui::widgets::find::<gtk::DrawingArea>(&content, FRAME_NAME)
 }
 
 pub fn build() -> gtk::DrawingArea {

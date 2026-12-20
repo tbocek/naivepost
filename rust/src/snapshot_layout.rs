@@ -58,24 +58,8 @@ pub fn report_form_column(window: &adw::ApplicationWindow) {
 
 /// §1's transport state (badges 5-9 greyed until a preview plays), handed back with ⏹ so time does not matter.
 pub fn stage_cut_transport(window: &adw::ApplicationWindow) {
-    use crate::{cut, cut_line, ui};
-    ui::seed_review_cut(&cut::Cut {
-        segs: vec![
-            cut::Seg {
-                s: 10.0,
-                e: 30.0,
-                cam: 0,
-                ..Default::default()
-            },
-            cut::Seg {
-                s: 40.0,
-                e: 60.0,
-                cam: 0,
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    });
+    use crate::{cut_line, ui};
+    ui::seed_review_cut(&crate::snapshot::kept_cut(&[(10.0, 30.0), (40.0, 60.0)]));
     ui::set_line_position(window, cut_line::LinePos { t: 15.0 });
     ui::set_playhead(window, 15.0);
     if let Some(play) = ui::play_recording_button(window) {

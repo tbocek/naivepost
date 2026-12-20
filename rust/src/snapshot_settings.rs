@@ -1,9 +1,9 @@
 //! The one badge the `03-settings` snapshot paints, and nothing else.
 
-use adw::prelude::*;
 use gtk4 as gtk;
 
 use crate::ui;
+use crate::ui::widgets;
 
 pub fn pictured_conf() -> crate::settings::Conf {
     let mut conf = crate::settings::Conf::default();
@@ -27,8 +27,7 @@ pub fn stage_ffmpeg_row(dialog: &adw::Window) {
         return;
     }
     let phase = ui::settings::press_test("ffmpeg", "", verdict);
-    let badge = crate::ui::window::find_widget_by_name(dialog.upcast_ref(), "badge-ffmpeg")
-        .and_then(|widget| widget.downcast::<gtk::Label>().ok());
+    let badge = widgets::find::<gtk::Label>(dialog, "badge-ffmpeg");
     if let Some(badge) = badge {
         ui::settings::paint_badge(&badge, &phase);
     }
@@ -50,20 +49,14 @@ pub fn stage_model_list(dialog: &adw::Window) {
     let Ok(said) = crate::model_list::list_verdict(&ids) else {
         return;
     };
-    let Some(list) = crate::ui::window::find_widget_by_name(dialog.upcast_ref(), "model-list")
-        .and_then(|widget| widget.downcast::<gtk::DropDown>().ok())
-    else {
+    let Some(list) = widgets::find::<gtk::DropDown>(dialog, "model-list") else {
         return;
     };
     let shown: Vec<&str> = ids.iter().map(String::as_str).collect();
     list.set_model(Some(&gtk::StringList::new(&shown)));
     list.set_selected(0);
     let phase = ui::settings::press_test(ui::settings::FETCH_KEY, "", Ok(said));
-    let mark = crate::ui::window::find_widget_by_name(
-        dialog.upcast_ref(),
-        &format!("badge-{}", ui::settings::FETCH_KEY),
-    )
-    .and_then(|widget| widget.downcast::<gtk::Label>().ok());
+    let mark = widgets::find::<gtk::Label>(dialog, &format!("badge-{}", ui::settings::FETCH_KEY));
     if let Some(mark) = mark {
         ui::settings::paint_badge(&mark, &phase);
     }

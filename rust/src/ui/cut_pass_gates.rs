@@ -5,8 +5,7 @@ use crate::cut_play;
 use crate::hand_edit;
 use crate::policy;
 
-use adw::prelude::*;
-
+use crate::ui::clip_pass;
 use crate::ui::window as ui;
 use crate::ui::window::refresh_effects_lane;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
@@ -154,89 +153,106 @@ pub fn land_pass(
             }
         }
     }
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     refused
 }
 
 pub fn run_captions_pass(window: &adw::ApplicationWindow) -> String {
-    let inputs = pass_inputs();
-    let over = ui::newest_review_cut();
-    let out = walk_captions(&inputs, &over);
-    land_pass(window, &over, &out);
-    out.said
+    clip_pass::run(window, walk_captions)
 }
 
 pub fn walk_captions(inputs: &PassInputs, cut_: &crate::cut::Cut) -> PassOut {
-    if !policy::pass_runs(&inputs.policy, policy::Pass::Captions) {
-        return PassOut {
-            said: "captions are off \u{2014} the context ruled them out".to_string(),
-            cut: None,
-        };
+    if let Some(off) = clip_pass::ruled_out(&inputs.policy, policy::Pass::Captions) {
+        return clip_pass::unchanged(off);
     }
     // The kept runs, numbered from 1 in play order: the model sees one clip at a time, so it answers in offsets that
     // this module turns into seconds.
     let runs = cut_play::kept_runs(&cut_.segs);
     if runs.is_empty() {
-        return PassOut {
-            said: "nothing kept to caption".to_string(),
-            cut: None,
-        };
+        return clip_pass::unchanged("nothing kept to caption".to_string());
     }
-    let ranges = crate::cut_captions::batches(runs.len());
-    let mut placed_total = 0usize;
-    let mut skipped_ranges: Vec<String> = Vec::new();
+    let mut placed = Placed::default();
     let mut cut_ = cut_.clone();
-    for (first, last) in ranges {
-        let count = (last - first + 1) as usize;
+    for (first, last) in crate::cut_captions::batches(runs.len()) {
         let clips: Vec<(u32, f64)> = runs
             .iter()
             .skip((first - 1) as usize)
-            .take(count)
-            .map(|(start, end)| ((first..=last).next().unwrap_or(first), *end - *start))
+            .take((last - first + 1) as usize)
             .enumerate()
-            .map(|(i, (_, length))| (first + i as u32, length))
+            .map(|(i, (start, end))| (first + i as u32, end - start))
             .collect();
-        let numbers: Vec<u32> = clips.iter().map(|(n, _)| *n).collect();
-        let placed_clips = crate::cut_captions::clips_on_the_session(&runs, &numbers);
-        let mut accepted: Option<Vec<crate::cut::Fx>> = None;
-        for runs_so_far in 1..=2u32 {
-            let reply = ask_captions(inputs, &clips, &runs, runs_so_far);
-            match crate::cut_captions::place(&placed_clips, &reply) {
-                crate::cut_captions::Reply::Accepted(fx) => {
-                    accepted = Some(fx);
-                    break;
-                }
-                crate::cut_captions::Reply::Rejected(problem) => {
-                    ui::log_line(&format!(">>> captions: {problem}"));
-                    if !crate::cut_captions::retries(runs_so_far) {
-                        break;
-                    }
-                }
-            }
-        }
-        match accepted {
-            Some(fx) => {
-                placed_total += fx.len();
-                cut_.fx.extend(fx);
-            }
-            None => skipped_ranges.push(format!("{first}\u{2013}{last}")),
-        }
-    }
-    let changed = placed_total > 0 || !skipped_ranges.is_empty();
-    let mut said = format!("{} caption(s) placed", placed_total);
-    for range in skipped_ranges {
-        let (a, b) = range.split_once('\u{2013}').unwrap_or(("0", "0"));
-        let line = crate::cut_captions::skipped(a.parse().unwrap_or(0), b.parse().unwrap_or(0));
-        ui::log_line(&line);
-        said.push_str(" \u{2014} ");
-        said.push_str(&line);
+        let accepted = caption_rounds(&runs, &clips, &|attempt| {
+            ask_captions(inputs, &clips, &runs, attempt)
+        });
+        placed.take(&mut cut_, accepted, (first, last));
     }
     PassOut {
-        said,
-        cut: changed.then_some(cut_),
+        said: placed.said(),
+        cut: placed.changed().then_some(cut_),
     }
+}
+
+/// What the batches of one captions pass came to: the captions put on the cut and the clip ranges left without.
+#[derive(Default)]
+struct Placed {
+    captions: usize,
+    skipped: Vec<(u32, u32)>,
+}
+
+impl Placed {
+    fn take(
+        &mut self,
+        cut_: &mut crate::cut::Cut,
+        accepted: Option<Vec<crate::cut::Fx>>,
+        range: (u32, u32),
+    ) {
+        match accepted {
+            Some(fx) => {
+                self.captions += fx.len();
+                cut_.fx.extend(fx);
+            }
+            None => self.skipped.push(range),
+        }
+    }
+
+    /// A skipped range is a step too: its sentence is the pass's news.
+    fn changed(&self) -> bool {
+        self.captions > 0 || !self.skipped.is_empty()
+    }
+
+    /// Each skipped range is said in the sentence and once in the log.
+    fn said(&self) -> String {
+        let mut said = format!("{} caption(s) placed", self.captions);
+        for (first, last) in &self.skipped {
+            let line = crate::cut_captions::skipped(*first, *last);
+            ui::log_line(&line);
+            said.push_str(" \u{2014} ");
+            said.push_str(&line);
+        }
+        said
+    }
+}
+
+/// Two rounds at most (F3.9): a rejected reply is logged and asked once more; `None` when neither was taken.
+fn caption_rounds(
+    runs: &[(f64, f64)],
+    clips: &[(u32, f64)],
+    reply: &dyn Fn(u32) -> Vec<crate::cut_captions::Call>,
+) -> Option<Vec<crate::cut::Fx>> {
+    let numbers: Vec<u32> = clips.iter().map(|(n, _)| *n).collect();
+    let placed_clips = crate::cut_captions::clips_on_the_session(runs, &numbers);
+    for attempt in 1..=2u32 {
+        match crate::cut_captions::place(&placed_clips, &reply(attempt)) {
+            crate::cut_captions::Reply::Accepted(fx) => return Some(fx),
+            crate::cut_captions::Reply::Rejected(problem) => {
+                ui::log_line(&format!(">>> captions: {problem}"));
+                if !crate::cut_captions::retries(attempt) {
+                    break;
+                }
+            }
+        }
+    }
+    None
 }
 
 /// F3.9 S2/S3: over HTTP at the address the settings hold (re-read per call).
@@ -270,83 +286,49 @@ pub fn run_captions_pass_with_reply(
     window: &adw::ApplicationWindow,
     batches: &[CaptionBatch],
 ) -> String {
-    if !policy::pass_runs(
+    if let Some(off) = clip_pass::ruled_out(
         &crate::ui::window_policy::live_session_policy(),
         policy::Pass::Captions,
     ) {
-        return "captions are off \u{2014} the context ruled them out".to_string();
+        return off;
     }
-    let mut placed_total = 0usize;
-    let mut skipped_ranges: Vec<(u32, u32)> = Vec::new();
+    let mut placed = Placed::default();
     let mut cut_ = ui::newest_review_cut();
     for batch in batches {
-        let (first, last) = (
+        let range = (
             batch.clips.first().map(|(n, _)| *n).unwrap_or(0),
             batch.clips.last().map(|(n, _)| *n).unwrap_or(0),
         );
-        let numbers: Vec<u32> = batch.clips.iter().map(|(n, _)| *n).collect();
-        let placed_clips = crate::cut_captions::clips_on_the_session(
-            &crate::cut_play::kept_runs(&cut_.segs),
-            &numbers,
-        );
-        let mut accepted: Option<Vec<crate::cut::Fx>> = None;
-        for runs_so_far in 1..=2u32 {
-            match crate::cut_captions::place(&placed_clips, &batch.calls) {
-                crate::cut_captions::Reply::Accepted(fx) => {
-                    accepted = Some(fx);
-                    break;
-                }
-                crate::cut_captions::Reply::Rejected(problem) => {
-                    ui::log_line(&format!(">>> captions: {problem}"));
-                    if !crate::cut_captions::retries(runs_so_far) {
-                        break;
-                    }
-                }
-            }
-        }
-        match accepted {
-            Some(fx) => {
-                placed_total += fx.len();
-                cut_.fx.extend(fx);
-            }
-            None => skipped_ranges.push((first, last)),
-        }
+        let runs = cut_play::kept_runs(&cut_.segs);
+        let accepted = caption_rounds(&runs, &batch.clips, &|_| batch.calls.clone());
+        placed.take(&mut cut_, accepted, range);
     }
-    if placed_total > 0 || !skipped_ranges.is_empty() {
+    if placed.changed() {
         ui::save_insert_cut(&cut_);
         ui::record_edit(window, &cut_);
         refresh_effects_lane(window);
     }
-    let mut said = format!("{} caption(s) placed", placed_total);
-    for (a, b) in skipped_ranges {
-        let line = crate::cut_captions::skipped(a, b);
-        ui::log_line(&line);
-        said.push_str(" \u{2014} ");
-        said.push_str(&line);
-    }
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    let said = placed.said();
+    crate::ui::widgets::say(window, &said);
     said
 }
-pub fn set_captions_pass_for_test(on: bool) {
+
+fn set_pass_for_test(
+    on: bool,
+    pass: fn(&mut crate::project::Policy) -> &mut crate::project::Field<bool>,
+) {
     if let Some(session) =
         WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
     {
-        session.borrow_mut().policy.captions_pass.value = on;
+        pass(&mut session.borrow_mut().policy).value = on;
     }
+}
+pub fn set_captions_pass_for_test(on: bool) {
+    set_pass_for_test(on, |policy| &mut policy.captions_pass);
 }
 pub fn set_speeds_pass_for_test(on: bool) {
-    if let Some(session) =
-        WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
-    {
-        session.borrow_mut().policy.speed_pass.value = on;
-    }
+    set_pass_for_test(on, |policy| &mut policy.speed_pass);
 }
 pub fn set_decorations_pass_for_test(on: bool) {
-    if let Some(session) =
-        WINDOW_PAGE.with(|WindowPage { session: slots, .. }| slots.borrow().last().cloned())
-    {
-        session.borrow_mut().policy.decorations_pass.value = on;
-    }
+    set_pass_for_test(on, |policy| &mut policy.decorations_pass);
 }

@@ -7,6 +7,7 @@ use crate::cut_copy;
 use crate::cut_line;
 use crate::cut_select;
 use crate::cut_trim;
+use crate::ui::widgets;
 use crate::ui::window as ui;
 pub(crate) use crate::ui::window_line_step::now_ms as now_millis;
 
@@ -29,9 +30,7 @@ pub fn delete_key_controller() -> Option<gtk::EventControllerKey> {
 pub use crate::ui::cut_view::strip_pps;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 pub fn track_strip(window: &adw::ApplicationWindow) -> Option<gtk::DrawingArea> {
-    ui::find_widget_by_name(window.upcast_ref(), "track-strip")?
-        .downcast()
-        .ok()
+    widgets::find(window, "track-strip")
 }
 pub fn trim_gesture() -> Option<gtk::GestureDrag> {
     WINDOW_PAGE.with(
@@ -235,9 +234,7 @@ pub(crate) fn wire_copy_esc(window: &adw::ApplicationWindow) {
                      copy_hand: cell, ..
                  }| *cell.borrow_mut() = None,
             );
-            if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-                status_line.set_text(cut_copy::DROPPED);
-            }
+            widgets::say(&win, cut_copy::DROPPED);
             refresh_copy_buttons(&win);
             glib::Propagation::Stop
         } else {
@@ -285,9 +282,7 @@ pub(crate) fn wire_hand_esc(window: &adw::ApplicationWindow) {
         if said != SELECTION_DROPPED {
             crate::ui::cut_hand::clear_all();
         }
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(said);
-        }
+        widgets::say(&win, said);
         glib::Propagation::Stop
     });
     window.add_controller(controller);
@@ -403,9 +398,7 @@ pub fn delete_key(window: &adw::ApplicationWindow, key: gtk::gdk::Key) -> glib::
     }
     if crate::ui::cut_hand::held_effect().is_some() {
         let said = ui::remove_held_effect(window);
-        if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-            status_line.set_text(&said);
-        }
+        widgets::say(window, &said);
     } else {
         crate::ui::cut_verb_press::press_delete_key(window);
     }

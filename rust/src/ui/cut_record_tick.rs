@@ -5,12 +5,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use adw::prelude::*;
-
 use crate::cut::Cut;
 use crate::play_back;
 use crate::preview::{self, TICK_MS};
-use crate::ui::window::{find_status, log_line};
+use crate::ui::window::log_line;
 use crate::ui::{cut_folds, cut_record_play, window as ui};
 
 /// Mirrors [`crate::cut_play_leg::CutPreviewPage`] so a test table can drive it.
@@ -124,9 +122,7 @@ pub fn start(window: Rc<adw::ApplicationWindow>) {
                 since_ms,
                 crate::cut_speed_play::flat_rate_at(&page.cut().fx, head),
             );
-            if let Some(status) = find_status(page.0.upcast_ref()) {
-                status.set_text(&clock_note(shown));
-            }
+            crate::ui::widgets::say(&page.0, &clock_note(shown));
         }
         glib::ControlFlow::Continue
     });
@@ -166,9 +162,7 @@ impl RecordingPreviewPage for WindowPage {
         cut_folds::unfold_fold_for_playback(&self.0, index)
     }
     fn say(&self, line: &str) {
-        if let Some(status) = find_status(self.0.upcast_ref()) {
-            status.set_text(line);
-        }
+        crate::ui::widgets::say(&self.0, line);
     }
     fn hear(&self, at: f64) {
         // Muted by property, never by stopping the stream (F2.5).

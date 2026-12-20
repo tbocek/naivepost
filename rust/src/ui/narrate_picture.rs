@@ -113,9 +113,7 @@ fn still_at(at: f64) -> Option<Option<std::path::PathBuf>> {
 
 fn video_of(window: &adw::ApplicationWindow) -> Option<gtk::Picture> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(&content, "narrate-video")?
-        .downcast()
-        .ok()
+    crate::ui::widgets::find(&content, "narrate-video")
 }
 
 /// The page's second, its own cut, and no held effect (§A.3: "No effect editing here").

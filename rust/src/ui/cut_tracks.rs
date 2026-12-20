@@ -6,6 +6,7 @@ use gtk4 as gtk;
 
 use crate::ui::cut_picture_rows as picture_rows;
 pub use crate::ui::cut_picture_rows::{allow_frame_decoding, first_second, THUMB_BATCH};
+use crate::ui::widgets;
 use crate::{clock, cut, cut_screen, cut_trim, fx_lane, layout, timeline};
 
 use crate::ui::cut_colours::{GROUND, PLAYHEAD_RGB};
@@ -486,9 +487,7 @@ fn install_gutter_css_once() {
 
 fn gutter_column(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Box> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(content.upcast_ref(), name)?
-        .downcast::<gtk::Box>()
-        .ok()
+    widgets::find::<gtk::Box>(&content, name)
 }
 
 pub fn gutter_badges_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
@@ -501,9 +500,7 @@ pub fn gutter_switches_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> 
 
 pub fn gutter_row_switches(window: &adw::ApplicationWindow) -> Option<gtk::Fixed> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(content.upcast_ref(), "gutter-row-switches")?
-        .downcast::<gtk::Fixed>()
-        .ok()
+    widgets::find::<gtk::Fixed>(&content, "gutter-row-switches")
 }
 
 pub fn row_wave_top(row: usize) -> f64 {
@@ -512,12 +509,8 @@ pub fn row_wave_top(row: usize) -> f64 {
 
 pub fn band_of(window: &adw::ApplicationWindow) -> Option<(gtk::DrawingArea, gtk::Overlay)> {
     let content = window.content()?;
-    let layers = crate::ui::window::find_widget_by_name(content.upcast_ref(), "track-layers")?
-        .downcast::<gtk::Overlay>()
-        .ok()?;
-    let band = crate::ui::window::find_widget_by_name(layers.upcast_ref(), "track-band")?
-        .downcast::<gtk::DrawingArea>()
-        .ok()?;
+    let layers = widgets::find::<gtk::Overlay>(&content, "track-layers")?;
+    let band = widgets::find::<gtk::DrawingArea>(&layers, "track-band")?;
     Some((band, layers))
 }
 

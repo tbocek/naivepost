@@ -461,23 +461,7 @@ fn align_plan(tree: &Option<Tree>, source: &str, clip: &str) -> Result<Vec<Strin
         Some(tree) => tree.align_scratch(source),
         None => scratch_dir(),
     };
-    let path = dir.join(format!("{clip}.plan"));
-    let text =
-        std::fs::read_to_string(&path).map_err(|why| format!("{}: {why}", path.display()))?;
-    let plan: Vec<String> = text
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_string)
-        .collect();
-    if plan.is_empty() {
-        return Err(format!(
-            "{}: no cut arguments in the scratch note",
-            path.display()
-        ));
-    }
-    Ok(plan)
+    read_plan(&dir, clip).map(|(plan, _)| plan)
 }
 
 pub fn diar_scan<'a>(
@@ -919,6 +903,11 @@ fn read_scratch(
         Some(tree) => tree.asr_scratch(source),
         None => scratch_dir(),
     };
+    read_plan(&dir, file)
+}
+
+/// A scratch note `<file>.plan`: the cut arguments on its first line, what was kept beside them on the second.
+fn read_plan(dir: &Path, file: &str) -> Result<(Vec<String>, String), String> {
     let path = dir.join(format!("{file}.plan"));
     let text =
         std::fs::read_to_string(&path).map_err(|why| format!("{}: {why}", path.display()))?;

@@ -91,14 +91,7 @@ pub(crate) fn drag_to(window: &adw::ApplicationWindow, dx: f64, last: bool) {
     let path = drag.base.segs[drag.span.first()].ins.clone();
     let said = match cut_over_span::relay(&mut next, &drag.span, from, to) {
         Ok(landed) => {
-            if next != window::newest_review_cut() {
-                if drag.pushed {
-                    crate::ui::window_history_zoom::amend_edit(window, &next);
-                } else {
-                    window::record_edit(window, &next);
-                    drag.pushed = true;
-                }
-            }
+            crate::ui::window_history_zoom::record_drag(window, &next, &mut drag.pushed);
             drag.pushed
                 .then(|| cut_over_span::resized_status(&path, landed.from, landed.to))
         }

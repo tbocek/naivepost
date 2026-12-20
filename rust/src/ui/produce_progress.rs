@@ -1,6 +1,5 @@
 //! A Produce run on the bar: what its walk reports, painted on the window thread for as long as the run is open.
 
-use adw::prelude::*;
 use gtk4 as gtk;
 use gtk4::glib;
 
@@ -18,8 +17,7 @@ pub fn follow(window: &adw::ApplicationWindow, running: impl Fn() -> bool + 'sta
         if !running() {
             return glib::ControlFlow::Break;
         }
-        let bar = crate::ui::window::find_widget_by_name(window.upcast_ref(), "run-progress")
-            .and_then(|widget| widget.downcast::<gtk::ProgressBar>().ok());
+        let bar = crate::ui::widgets::find::<gtk::ProgressBar>(&window, "run-progress");
         if let Some((status, fraction)) = crate::run_stages::take_progress() {
             last = status;
             if let (Some(bar), Some(fraction)) = (&bar, fraction) {
@@ -34,9 +32,7 @@ pub fn follow(window: &adw::ApplicationWindow, running: impl Fn() -> bool + 'sta
             last.as_str()
         };
         if !line.is_empty() {
-            if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-                status.set_text(line);
-            }
+            crate::ui::widgets::say(&window, line);
         }
         glib::ControlFlow::Continue
     });

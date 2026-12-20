@@ -114,14 +114,7 @@ pub fn run(
             if screen == "05-cut" {
                 crate::snapshot_layout::stage_cut_transport(&window);
             }
-            let folded_segs = vec![
-                cut::Seg { s: 10.0, e: 30.0, cam: 0, ..Default::default() },
-                cut::Seg { s: 40.0, e: 60.0, cam: 0, ..Default::default() },
-            ];
-            let folded = cut::Cut {
-                segs: folded_segs,
-                ..Default::default()
-            };
+            let folded = kept_cut(&[(10.0, 30.0), (40.0, 60.0)]);
             ui::set_session_recordings(&[crate::timeline::Recording {
                 base: "session-tape".to_string(),
                 start: 0.0,
@@ -143,15 +136,7 @@ pub fn run(
         }
         if screen == "03-runbar-busy" {
             // Before the tab switch: `run()` seeds the cut slot only after `build_window`.
-            ui::seed_review_cut(
-                &cut::Cut {
-                    segs: vec![
-                        cut::Seg { s: 10.0, e: 30.0, cam: 0, ..Default::default() },
-                        cut::Seg { s: 40.0, e: 60.0, cam: 0, ..Default::default() },
-                    ],
-                    ..Default::default()
-                },
-            );
+            ui::seed_review_cut(&kept_cut(&[(10.0, 30.0), (40.0, 60.0)]));
             ui::tab_button(&window, crate::shell::Page::Cut)
                 .expect("the shell has a Cut tab")
                 .emit_clicked();
@@ -210,13 +195,7 @@ pub fn run(
                 start: 10.0,
                 end: 130.0,
             }]);
-            let kept = cut::Cut {
-                segs: vec![
-                    cut::Seg { s: 10.0, e: 40.0, cam: 0, ..Default::default() },
-                    cut::Seg { s: 50.0, e: 80.0, cam: 0, ..Default::default() },
-                ],
-                ..Default::default()
-            };
+            let kept = kept_cut(&[(10.0, 40.0), (50.0, 80.0)]);
             ui::session_handle().borrow_mut().sources.push(crate::project::Source {
                 path: "mic-lav.wav".to_string(),
                 footage: true,
@@ -797,6 +776,27 @@ const FORM_UNDER_PX: i32 = 380;
 
 thread_local! {
     static OUT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A staged page's scenes: each `(start, end)` kept on the first camera.
+pub(crate) fn kept(spans: &[(f64, f64)]) -> Vec<cut::Seg> {
+    spans
+        .iter()
+        .map(|&(s, e)| cut::Seg {
+            s,
+            e,
+            cam: 0,
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// A cut of nothing but those scenes.
+pub(crate) fn kept_cut(spans: &[(f64, f64)]) -> cut::Cut {
+    cut::Cut {
+        segs: kept(spans),
+        ..Default::default()
+    }
 }
 
 pub fn exit_code(err: &str) -> ExitCode {

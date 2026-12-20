@@ -1,6 +1,7 @@
 //! Reading the open Settings dialog from outside: its window, buttons, badges, entries and log.
 
 use crate::ui::settings::*;
+use crate::ui::widgets;
 use adw::prelude::*;
 use gtk4 as gtk;
 use std::rc::Rc;
@@ -40,36 +41,21 @@ pub fn test_button(window: &adw::ApplicationWindow, key: &str) -> Option<gtk::Bu
     find_named(&format!("test-{key}-button"))?
         .downcast()
         .ok()
-        .or_else(|| {
-            crate::ui::window::find_widget_by_name(
-                window.upcast_ref(),
-                &format!("test-{key}-button"),
-            )?
-            .downcast()
-            .ok()
-        })
+        .or_else(|| widgets::find(window, &format!("test-{key}-button")))
 }
 
 /// `badge-<key>`.
 pub fn badge(window: &adw::ApplicationWindow, key: &str) -> Option<gtk::Label> {
     last_dialog()
         .and_then(|dialog| dialog.badge(key))
-        .or_else(|| {
-            crate::ui::window::find_widget_by_name(window.upcast_ref(), &format!("badge-{key}"))?
-                .downcast()
-                .ok()
-        })
+        .or_else(|| widgets::find(window, &format!("badge-{key}")))
 }
 
 /// `entry-<key>`: the box a Test press reads.
 pub fn entry(window: &adw::ApplicationWindow, key: &str) -> Option<gtk::Entry> {
     last_dialog()
         .and_then(|dialog| dialog.entry(key))
-        .or_else(|| {
-            crate::ui::window::find_widget_by_name(window.upcast_ref(), &format!("entry-{key}"))?
-                .downcast()
-                .ok()
-        })
+        .or_else(|| widgets::find(window, &format!("entry-{key}")))
 }
 
 pub fn dialog_log() -> String {

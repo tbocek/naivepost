@@ -46,8 +46,8 @@ pub fn place_overlay_box(box_on_picture: gtk::Box, mark: &TextMark) {
         return;
     };
     let (Some(holder), Some(plate)) = (
-        find_named(&root, "thumbnail-word-boxes"),
-        find_named(&root, "thumbnail-picture"),
+        crate::ui::window::find_widget_by_name(&root, "thumbnail-word-boxes"),
+        crate::ui::window::find_widget_by_name(&root, "thumbnail-picture"),
     ) else {
         return;
     };
@@ -103,23 +103,10 @@ pub fn follow_plate(plate: &gtk::DrawingArea) {
     });
 }
 
-fn find_named(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut cursor = node.first_child();
-    while let Some(current) = cursor {
-        if let Some(found) = find_named(&current, name) {
-            return Some(found);
-        }
-        cursor = current.next_sibling();
-    }
-    None
-}
-
 fn word_box_holder() -> Option<gtk::Fixed> {
     let root = crate::ui::produce_page::page_root()?;
-    find_named(&root, "thumbnail-word-boxes").map(|holder| holder_fixed(&holder))
+    crate::ui::window::find_widget_by_name(&root, "thumbnail-word-boxes")
+        .map(|holder| holder_fixed(&holder))
 }
 
 pub fn clear_overlay_boxes() {
@@ -150,7 +137,7 @@ fn overlay_over_plate(plate: &gtk::Widget) -> gtk::Overlay {
 fn plate_px() -> (f64, f64) {
     // By name from the page's root: `widget_in_root` answers only `gtk::Box`es, and the plate is a `DrawingArea`.
     let plate = crate::ui::produce_page::page_root()
-        .and_then(|root| find_named(&root, "thumbnail-picture"));
+        .and_then(|root| crate::ui::window::find_widget_by_name(&root, "thumbnail-picture"));
     match plate {
         Some(widget) if widget.width() > 0 && widget.height() > 0 => {
             (widget.width() as f64, widget.height() as f64)

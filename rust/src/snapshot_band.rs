@@ -87,12 +87,7 @@ pub fn report(window: &adw::ApplicationWindow) -> Option<String> {
         // A pane taller than its children's allocation pushes its last child (badge 31) past the window's edge.
         if name == "cut-bottom" {
             if let Some(parent) = widget.parent() {
-                for child in parent
-                    .observe_children()
-                    .iter::<glib::Object>()
-                    .filter_map(Result::ok)
-                    .filter_map(|c| c.downcast::<gtk::Widget>().ok())
-                {
+                for child in crate::ui::widgets::children(&parent) {
                     let tail = match child.compute_bounds(window) {
                         Some(b) => format!(
                             "\n           PAGE {} y={:.0}..{:.0} h={:.0} shown={}",
@@ -109,12 +104,7 @@ pub fn report(window: &adw::ApplicationWindow) -> Option<String> {
             }
         }
         if name == "cut-bottom" {
-            for child in widget
-                .observe_children()
-                .iter::<glib::Object>()
-                .filter_map(Result::ok)
-                .filter_map(|c| c.downcast::<gtk::Widget>().ok())
-            {
+            for child in crate::ui::widgets::children(&widget) {
                 let tail = match child.compute_bounds(window) {
                     Some(b) => format!(
                         "\n           {} y={:.0}..{:.0} h={:.0} shown={}",

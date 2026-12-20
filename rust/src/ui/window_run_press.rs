@@ -255,16 +255,7 @@ pub(crate) fn wire_play(
                     let (bar, play) = (bar.clone(), play.clone());
                     super::background::run(
                         "policy",
-                        move || {
-                            crate::policy_call::set_live_policy(&live);
-                            let mut policy = live.clone();
-                            let derived = crate::policy::derive(
-                                &mut policy,
-                                &context,
-                                &mut crate::policy_call::answer,
-                            );
-                            (policy, derived, context)
-                        },
+                        move || derive_policy(live, context),
                         move |(policy, derived, context)| {
                             super::window_policy::apply_derivation(policy, derived, &context);
                             if bar.borrow_mut().running.take().is_none() {
@@ -479,16 +470,7 @@ pub(crate) fn wire_play(
                 status.set_text(&bar.borrow().status);
                 super::background::run(
                     "policy",
-                    move || {
-                        crate::policy_call::set_live_policy(&live);
-                        let mut policy = live.clone();
-                        let derived = crate::policy::derive(
-                            &mut policy,
-                            &context,
-                            &mut crate::policy_call::answer,
-                        );
-                        (policy, derived, context)
-                    },
+                    move || derive_policy(live, context),
                     move |(policy, derived, context)| {
                         super::window_policy::apply_derivation(policy, derived, &context);
                         if bar.borrow().running.is_none() {
@@ -507,6 +489,17 @@ pub(crate) fn wire_play(
         }
         tail(matches!(pressed, run::Pressed::Started { .. }), refusal);
     });
+}
+
+/// F0.7 on a worker: the policy derived from the context, handed back with both for the window thread to apply.
+fn derive_policy(
+    live: crate::project::Policy,
+    context: String,
+) -> (crate::project::Policy, crate::policy::Derived, String) {
+    crate::policy_call::set_live_policy(&live);
+    let mut policy = live.clone();
+    let derived = crate::policy::derive(&mut policy, &context, &mut crate::policy_call::answer);
+    (policy, derived, context)
 }
 
 /// ⏹: [`run::RunBar::press_stop`]; `in_describe` is `false` as the shell does not know the stage.

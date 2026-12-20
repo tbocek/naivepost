@@ -1,7 +1,5 @@
 //! §05-cut#2 — "base = the last suggestion or what the page opened with" (`spec/05-cut.md` §2).
 
-use glib::object::Cast;
-
 use crate::cut::{self, Cut, Seg};
 use crate::suggest::Applied;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
@@ -45,9 +43,7 @@ fn press_words(window: &adw::ApplicationWindow) -> String {
     let made = crate::cut_suggest_words_run::press_words(window);
     // §S2a: the log takes the long line, the status `cut by the words: N segments`; an empty cut says nothing.
     if !made.is_empty() {
-        if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-            status.set_text(&made);
-        }
+        crate::ui::widgets::say(window, &made);
     }
     made
 }
@@ -178,9 +174,7 @@ fn nothing_after(inputs: &crate::ui::window::PassInputs) -> bool {
 fn end_run(window: &adw::ApplicationWindow, said: &str) {
     crate::ui::run_close::close_window_run();
     if !said.is_empty() {
-        if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-            status.set_text(said);
-        }
+        crate::ui::widgets::say(window, said);
     }
 }
 

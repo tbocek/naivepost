@@ -21,19 +21,11 @@ const TOOLBAR_SPANS_PAGE: bool = true;
 
 const PREVIEW: &str = "preview-panel";
 fn form_names(page: &str) -> Vec<String> {
-    [
-        "zoom",
-        "speed",
-        "text",
-        "svg",
-        "volume",
-        "label",
-        "audioshift",
-    ]
-    .into_iter()
-    .map(|kind| format!("{kind}-form-{page}"))
-    .chain(std::iter::once("insert-form".to_string()))
-    .collect()
+    crate::ui::cut_form_drawer::KINDS
+        .into_iter()
+        .map(|kind| format!("{kind}-form-{page}"))
+        .chain(std::iter::once("insert-form".to_string()))
+        .collect()
 }
 
 /// §A's opening width for the left/right divider (`paned 660/380`).
@@ -104,17 +96,11 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
     wanted.extend(forms.iter().cloned());
     wanted.extend(BELOW_PANED.iter().map(|name| name.to_string()));
     let detached = detach(page_box, &wanted);
-    let fold_all = page_box
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+    let fold_all = crate::ui::widgets::children(page_box)
+        .into_iter()
         .find(|child| child.widget_name() == "fold-all-holder");
-    if let Some(strip) = page_box
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+    if let Some(strip) = crate::ui::widgets::children(page_box)
+        .into_iter()
         .find(|child| child.widget_name() == "track-strip")
     {
         strip.set_visible(false);
@@ -178,7 +164,8 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
     let mut form_widgets: Vec<gtk::Widget> = Vec::new();
     if let Some(readings) = form_frame {
         // §A's one column: the scroller holds either the idle rows or a form body, so holders go inside it.
-        let body = find_named_box(&readings, crate::ui::cut_form_frame::BODY_NAME);
+        let body =
+            crate::ui::widgets::find::<gtk::Box>(&readings, crate::ui::cut_form_frame::BODY_NAME);
         for name in &forms {
             if let Some(holder) = detached.iter().find(|w| &w.widget_name() == name) {
                 holder.set_hexpand(false);
@@ -279,32 +266,9 @@ pub fn arrange_priced(page_box: &gtk::Box, band_ask: i32, window: Option<&adw::A
 }
 
 fn idle_rows_height(frame: &gtk::Widget) -> i32 {
-    find_grid(frame)
+    crate::ui::widgets::find::<gtk::Grid>(frame, "cut-form")
         .map(|grid| grid.measure(gtk::Orientation::Vertical, -1).0)
         .unwrap_or(0)
-}
-
-fn find_named_box(node: &gtk::Widget, name: &str) -> Option<gtk::Box> {
-    if node.widget_name() == name {
-        return node.downcast_ref::<gtk::Box>().cloned();
-    }
-    node.observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-        .find_map(|child| find_named_box(&child, name))
-}
-
-fn find_grid(node: &gtk::Widget) -> Option<gtk::Grid> {
-    if node.widget_name() == "cut-form" {
-        return node.downcast_ref::<gtk::Grid>().cloned();
-    }
-    for child in node.observe_children().iter::<glib::Object>().flatten() {
-        if let Some(grid) = find_grid(child.downcast_ref::<gtk::Widget>()?) {
-            return Some(grid);
-        }
-    }
-    None
 }
 
 fn detach(page_box: &gtk::Box, names: &[String]) -> Vec<gtk::Widget> {

@@ -6,22 +6,12 @@ use crate::ui::clip_pass;
 use crate::ui::window;
 
 pub fn run_effects_pass(window: &adw::ApplicationWindow) -> String {
-    let inputs = window::pass_inputs();
-    let cut_ = window::newest_review_cut();
-    let out = walk_effects(&inputs, &cut_);
-    window::land_pass(window, &cut_, &out);
-    out.said
+    clip_pass::run(window, walk_effects)
 }
 
 pub fn walk_effects(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
-    let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    walk_effects_with(inputs, cut_, &failed, &|round, batch| {
-        let (calls, why) = ask_effects(inputs, cut_, batch, round);
-        if why.is_some() {
-            *failed.borrow_mut() = why;
-        }
-        calls
+    walk_effects_with(inputs, cut_, &|round, batch| {
+        ask_effects(inputs, cut_, batch, round)
     })
 }
 
@@ -29,13 +19,9 @@ pub fn run_effects_pass_with_reply(
     window: &adw::ApplicationWindow,
     calls: &[crate::cut_effects_pass::Call],
 ) -> String {
-    let inputs = window::pass_inputs();
-    let over = window::newest_review_cut();
-    let out = walk_effects_with(&inputs, &over, &std::cell::RefCell::new(None), &|_, _| {
-        calls.to_vec()
-    });
-    window::land_pass(window, &over, &out);
-    out.said
+    clip_pass::run(window, |inputs, over| {
+        walk_effects_with(inputs, over, &|_, _| (calls.to_vec(), None))
+    })
 }
 
 fn ask_effects(
@@ -43,7 +29,7 @@ fn ask_effects(
     cut_: &crate::cut::Cut,
     batch: &Clips,
     attempt: u32,
-) -> (Vec<crate::cut_effects_pass::Call>, Option<String>) {
+) -> clip_pass::Asked<crate::cut_effects_pass::Call> {
     let Some(tree) = inputs.tree.as_ref() else {
         window::log_line("!!! effects: no project folder to ask from -- nothing asked");
         return (Vec::new(), None);
@@ -68,24 +54,18 @@ fn ask_effects(
         attempt,
         &crate::cancel_leg::cancel_check_now(),
     );
-    if asked.failed {
-        return (asked.calls, Some(asked.reason));
-    }
-    (asked.calls, None)
+    (asked.calls, asked.failed.then_some(asked.reason))
 }
 
 fn walk_effects_with(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
-    failed: &std::cell::RefCell<Option<String>>,
-    ask: &dyn Fn(u32, &Clips) -> Vec<crate::cut_effects_pass::Call>,
+    ask: &dyn Fn(u32, &Clips) -> clip_pass::Asked<crate::cut_effects_pass::Call>,
 ) -> window::PassOut {
-    if !policy::pass_runs(&inputs.policy, policy::Pass::Decorations) {
-        return window::PassOut {
-            said: "decorations are off \u{2014} the context ruled them out".to_string(),
-            cut: None,
-        };
+    if let Some(off) = clip_pass::ruled_out(&inputs.policy, policy::Pass::Decorations) {
+        return clip_pass::unchanged(off);
     }
+    let failed = std::cell::RefCell::new(None);
     let mut cut_ = cut_.clone();
     let mut changed = false;
     let batch = clip_pass::visible_clips(&cut_);
@@ -93,7 +73,10 @@ fn walk_effects_with(
     let mut placed_count: Option<usize> = None;
     // P.machine.maxProposedEffects: the density guide only says; this cap refuses.
     let (placed, skipped) = clip_pass::rounds(
-        &|attempt| crate::cut_effects_pass::place(&batch, &ask(attempt, &batch)),
+        &|attempt| {
+            let calls = clip_pass::noting(&failed, ask(attempt, &batch));
+            crate::cut_effects_pass::place(&batch, &calls)
+        },
         &|effects| {
             let verdict = crate::cut_effects_pass::effect_cap_allows_reply(effects);
             (!verdict.allowed).then_some(verdict.reason)
@@ -131,16 +114,12 @@ fn walk_effects_with(
             ));
         }
     }
-    if let (Some(why), false) = (failed.borrow().clone(), changed) {
-        said = format!("effects: no answer came back ({why}) \u{2014} the cut stands as it was");
-        window::log_line(&format!("!!! {said}"));
-    } else {
-        window::log_line(&said);
-    }
-    window::PassOut {
+    clip_pass::finish(
+        "effects",
         said,
-        cut: changed.then_some(cut_),
-    }
+        failed.into_inner(),
+        changed.then_some(cut_),
+    )
 }
 
 fn clip_rates(batch: &Clips) -> Vec<(u32, f64)> {

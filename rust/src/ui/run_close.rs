@@ -103,9 +103,7 @@ fn live_widgets(main: &adw::ApplicationWindow) -> Option<LiveWidgets> {
         window::find_status(main.upcast_ref())?,
         window::progress_bar(main)?,
         window::log_expander(main)?,
-        window::find_widget_by_name(main.upcast_ref(), "log-view")?
-            .downcast::<gtk::TextView>()
-            .ok()?,
+        crate::ui::widgets::find::<gtk::TextView>(main, "log-view")?,
     );
     LIVE.with(|slot| *slot.borrow_mut() = Some((main.downgrade(), found.clone())));
     Some(found)
@@ -145,8 +143,7 @@ pub fn close_window_run() {
     let (Some(progress), Some(log), Some(view)) = (
         window::progress_bar(&main),
         window::log_expander(&main),
-        window::find_widget_by_name(main.upcast_ref(), "log-view")
-            .and_then(|widget| widget.downcast::<gtk::TextView>().ok()),
+        crate::ui::widgets::find::<gtk::TextView>(&main, "log-view"),
     ) else {
         // No log widgets to repaint: the run still ends, or the bar would stay open.
         runqueue::end_run(&mut bar.borrow_mut());

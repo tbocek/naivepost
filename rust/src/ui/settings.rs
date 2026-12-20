@@ -480,6 +480,50 @@ pub fn log_lines_px(view: &gtk::TextView) -> i32 {
     view.create_pango_layout(Some(&rows)).pixel_size().1 + view.top_margin() + view.bottom_margin()
 }
 
+/// One row of the grid: a caption, its entry with spinner and badge, and a Test button when the row has a check
+/// of its own.
+struct Row {
+    label: &'static str,
+    /// Names the entry, the spinner and the badge, and the Test button when there is one.
+    key: &'static str,
+    placeholder: String,
+    secret: bool,
+    /// The Test button's tooltip; `None` draws no button.
+    test_tip: Option<String>,
+}
+
+impl Row {
+    fn plain(label: &'static str, key: &'static str, placeholder: impl Into<String>) -> Row {
+        Row {
+            label,
+            key,
+            placeholder: placeholder.into(),
+            secret: false,
+            test_tip: None,
+        }
+    }
+
+    /// Sent as a bearer token to the server on the row above; typed unseen and tested with that server.
+    fn api_key(key: &'static str) -> Row {
+        Row {
+            secret: true,
+            ..Row::plain("API key", key, "")
+        }
+    }
+
+    fn tested(
+        label: &'static str,
+        key: &'static str,
+        placeholder: impl Into<String>,
+        tip: impl Into<String>,
+    ) -> Row {
+        Row {
+            test_tip: Some(tip.into()),
+            ..Row::plain(label, key, placeholder)
+        }
+    }
+}
+
 fn divider(grid: &gtk::Grid, row: i32, section: &str, cells: u32) {
     let key = settings_info::section_key(section).unwrap_or(section);
     let line = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -518,15 +562,8 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
     const CELLS: u32 = 6;
     let mut row = 0;
 
-    let add = |section: Option<&str>,
-               label: &str,
-               entry_key: &str,
-               placeholder: &str,
-               secret: bool,
-               test_key: Option<&str>,
-               tip: &str,
-               row: i32,
-               grid: &gtk::Grid| {
+    let add = |section: Option<&str>, line: &Row, row: i32, grid: &gtk::Grid| {
+        let entry_key = line.key;
         if let Some(section) = section {
             // §5: the heading, its ⓘ and "optional" share one box in column 0 (`Audio ⓘ optional`).
             let head = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -559,16 +596,16 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
                 None => grid.attach(&head, COL_SECTION, row, 1, 1),
             }
         }
-        let caption = gtk::Label::new(Some(label));
+        let caption = gtk::Label::new(Some(line.label));
         caption.set_halign(gtk::Align::End);
         grid.attach(&caption, COL_LABEL, row, 1, 1);
 
         let entry = gtk::Entry::new();
         entry.set_widget_name(&format!("entry-{entry_key}"));
-        entry.set_placeholder_text(Some(placeholder));
+        entry.set_placeholder_text(Some(&line.placeholder));
         entry.set_hexpand(true);
         entry.set_valign(gtk::Align::Center);
-        if secret {
+        if line.secret {
             entry.set_visibility(false);
         }
         grid.attach(&entry, COL_BOX, row, 1, 1);
@@ -587,157 +624,23 @@ fn build_owned(parent: Option<&gtk::Window>, provider: Provider) -> Rc<Dialog> {
         cell.append(&badge);
         grid.attach(&cell, COL_BADGE, row, 1, 1);
 
-        if let Some(test_key) = test_key {
+        if let Some(tip) = &line.test_tip {
             let test = gtk::Button::with_label("Test");
-            test.set_widget_name(&format!("test-{test_key}-button"));
+            test.set_widget_name(&format!("test-{entry_key}-button"));
             test.set_tooltip_text(Some(tip));
             grid.attach(&test, COL_TEST, row, 1, 1);
         }
     };
 
-    add(
-        Some("Writing"),
-        "Server",
-        "server",
-        &format!("empty = {}", crate::services::llm_default()),
-        false,
-        None,
-        "Ask this server and model for one short completion",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "API key",
-        "llm-key",
-        "",
-        true,
-        None,
-        "Sent as a bearer token to the server above",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "Model",
-        "llm",
-        "model id exactly as the server lists it",
-        false,
-        Some("llm"),
-        "Ask this server and model for one short completion",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "Vision",
-        "llm-vision",
-        "nothing to type: Test shows the Model a red square",
-        false,
-        Some("llm-vision"),
-        "Show this model a small sample image and check it names what it sees",
-        row,
-        &grid,
-    );
-    row += 1;
-
-    add(
-        None,
-        "Decision",
-        "decision",
-        "empty = the Model above; a fast vision model, e.g. Clef",
-        false,
-        Some("decision"),
-        "Prepare asks this model whether a slide's text changed between two frames (the text gate); empty \
-asks the Model above. Test sends the gate's own question with one picture shown twice, and checks the \
-model answers through judge_text that nothing changed",
-        row,
-        &grid,
-    );
-    row += 1;
-
-    // Fetch models: nothing on this row reaches past the Test column; the dropdown takes the box column alone.
-    let fetch = gtk::Button::with_label("Fetch models");
-    fetch.set_widget_name("fetch-models-button");
-    fetch.set_tooltip_text(Some("List the models this server serves"));
-    grid.attach(&fetch, COL_LABEL, row, 1, 1);
-    let list = gtk::DropDown::from_strings(&[]);
-    list.set_widget_name("model-list");
-    grid.attach(&list, COL_BOX, row, 1, 1);
-    let use_choice = gtk::Button::with_label("Use");
-    use_choice.set_widget_name("use-model-button");
-    use_choice.set_tooltip_text(Some(
-        "Copy the chosen id into the model box you were last in: Model, or Decision",
-    ));
-    grid.attach(&use_choice, COL_TEST, row, 1, 1);
-    let marks = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    marks.set_halign(gtk::Align::Center);
-    for key in [FETCH_KEY, USE_KEY] {
-        let badge = gtk::Label::new(None);
-        badge.set_widget_name(&format!("badge-{key}"));
-        badge.set_width_chars(2);
-        badge.set_valign(gtk::Align::Center);
-        marks.append(&badge);
-    }
-    grid.attach(&marks, COL_BADGE, row, 1, 1);
-    row += 1;
-
-    divider(&grid, row, "Cutting", CELLS);
-    row += 1;
-    add(
-        Some("Cutting"),
-        "ffmpeg",
-        "ffmpeg",
-        "empty = PATH (ffprobe taken from the same folder)",
-        false,
-        Some("ffmpeg"),
-        "Check the build has the filters and encoders the steps use",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "firefox",
-        "firefox",
-        "path, or \"off\" for no web search",
-        false,
-        Some("firefox"),
-        "Run one headless search, or accept \"off\"",
-        row,
-        &grid,
-    );
-    row += 1;
-
-    divider(&grid, row, "Audio (optional)", CELLS);
-    row += 1;
-    add(
-        Some("Audio (optional)"),
-        "Server",
-        "audio",
-        &format!("empty = {}", crate::services::audio_default()),
-        false,
-        Some("audio"),
-        "Check the server answers and can narrate",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "API key",
-        "audio-key",
-        "",
-        true,
-        None,
-        "Sent as a bearer token to the audio server above",
-        row,
-        &grid,
-    );
-    row += 1;
+    let mut audio = vec![
+        Row::tested(
+            "Server",
+            "audio",
+            format!("empty = {}", crate::services::audio_default()),
+            "Check the server answers and can narrate",
+        ),
+        Row::api_key("audio-key"),
+    ];
     for (label, task) in checks::AUDIO_ROWS {
         let key = match task {
             "clon" => "tts",
@@ -745,96 +648,137 @@ model answers through judge_text that nothing changed",
             "diar" => "diar",
             _ => "sep",
         };
-        add(
-            None,
+        audio.push(Row::tested(
             label,
             key,
             "model id as the audio.cpp server lists it",
-            false,
-            Some(key),
-            &format!("Check this id is served and declared for task {task:?}"),
-            row,
-            &grid,
-        );
-        row += 1;
+            format!("Check this id is served and declared for task {task:?}"),
+        ));
     }
-    add(
-        None,
+    audio.push(Row::tested(
         "Forced aligner",
         "aligner",
         "empty = whatever the server serves for \"align\"",
-        false,
-        Some("aligner"),
         "What aligns; none is a success \u{2014} cut points come off the waveform",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
+    ));
+    audio.push(Row::tested(
         "Timing check",
         "timing",
         "empty = any Parakeet-TDT the server serves; none = off",
-        false,
-        Some("timing"),
         TIMING_TIP,
-        row,
-        &grid,
-    );
-    row += 1;
-
-    divider(&grid, row, "Drawing (optional)", CELLS);
-    row += 1;
-    add(
-        Some("Drawing (optional)"),
-        "Server",
-        "sd",
-        &format!("empty = {}", crate::services::image_default()),
-        false,
-        Some("sd"),
-        "Report the weights sd-server has loaded",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "API key",
-        "sd-key",
-        "",
-        true,
-        None,
-        "Sent as a bearer token to the drawing server above",
-        row,
-        &grid,
-    );
-    row += 1;
-
-    divider(&grid, row, "Video (optional)", CELLS);
-    row += 1;
-    add(
-        Some("Video (optional)"),
-        "Server",
-        "video",
-        "empty = choppy recordings are named, not repaired",
-        false,
-        Some("video"),
-        "Ask the frame-interpolation service whether it is up",
-        row,
-        &grid,
-    );
-    row += 1;
-    add(
-        None,
-        "API key",
-        "video-key",
-        "",
-        true,
-        None,
-        "Sent as a bearer token to the video server above",
-        row,
-        &grid,
-    );
+    ));
+    let sections = [
+        (
+            "Writing",
+            vec![
+                Row::plain(
+                    "Server",
+                    "server",
+                    format!("empty = {}", crate::services::llm_default()),
+                ),
+                Row::api_key("llm-key"),
+                Row::tested(
+                    "Model",
+                    "llm",
+                    "model id exactly as the server lists it",
+                    "Ask this server and model for one short completion",
+                ),
+                Row::tested(
+                    "Vision",
+                    "llm-vision",
+                    "nothing to type: Test shows the Model a red square",
+                    "Show this model a small sample image and check it names what it sees",
+                ),
+                Row::tested(
+                    "Decision",
+                    "decision",
+                    "empty = the Model above; a fast vision model, e.g. Clef",
+                    "Prepare asks this model whether a slide's text changed between two frames (the text \
+gate); empty asks the Model above. Test sends the gate's own question with one picture shown twice, and \
+checks the model answers through judge_text that nothing changed",
+                ),
+            ],
+        ),
+        (
+            "Cutting",
+            vec![
+                Row::tested(
+                    "ffmpeg",
+                    "ffmpeg",
+                    "empty = PATH (ffprobe taken from the same folder)",
+                    "Check the build has the filters and encoders the steps use",
+                ),
+                Row::tested(
+                    "firefox",
+                    "firefox",
+                    "path, or \"off\" for no web search",
+                    "Run one headless search, or accept \"off\"",
+                ),
+            ],
+        ),
+        ("Audio (optional)", audio),
+        (
+            "Drawing (optional)",
+            vec![
+                Row::tested(
+                    "Server",
+                    "sd",
+                    format!("empty = {}", crate::services::image_default()),
+                    "Report the weights sd-server has loaded",
+                ),
+                Row::api_key("sd-key"),
+            ],
+        ),
+        (
+            "Video (optional)",
+            vec![
+                Row::tested(
+                    "Server",
+                    "video",
+                    "empty = choppy recordings are named, not repaired",
+                    "Ask the frame-interpolation service whether it is up",
+                ),
+                Row::api_key("video-key"),
+            ],
+        ),
+    ];
+    for (at, (section, lines)) in sections.iter().enumerate() {
+        if at > 0 {
+            divider(&grid, row, section, CELLS);
+            row += 1;
+        }
+        for (nth, line) in lines.iter().enumerate() {
+            add((nth == 0).then_some(*section), line, row, &grid);
+            row += 1;
+        }
+        if at == 0 {
+            // Fetch models: nothing on this row reaches past the Test column; the dropdown takes the box column alone.
+            let fetch = gtk::Button::with_label("Fetch models");
+            fetch.set_widget_name("fetch-models-button");
+            fetch.set_tooltip_text(Some("List the models this server serves"));
+            grid.attach(&fetch, COL_LABEL, row, 1, 1);
+            let list = gtk::DropDown::from_strings(&[]);
+            list.set_widget_name("model-list");
+            grid.attach(&list, COL_BOX, row, 1, 1);
+            let use_choice = gtk::Button::with_label("Use");
+            use_choice.set_widget_name("use-model-button");
+            use_choice.set_tooltip_text(Some(
+                "Copy the chosen id into the model box you were last in: Model, or Decision",
+            ));
+            grid.attach(&use_choice, COL_TEST, row, 1, 1);
+            let marks = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            marks.set_halign(gtk::Align::Center);
+            for key in [FETCH_KEY, USE_KEY] {
+                let badge = gtk::Label::new(None);
+                badge.set_widget_name(&format!("badge-{key}"));
+                badge.set_width_chars(2);
+                badge.set_valign(gtk::Align::Center);
+                marks.append(&badge);
+            }
+            grid.attach(&marks, COL_BADGE, row, 1, 1);
+            row += 1;
+        }
+    }
 
     root.append(&grid);
 
@@ -883,8 +827,7 @@ model answers through judge_text that nothing changed",
         badges: RefCell::new(vec![]),
         buttons: RefCell::new(vec![]),
         fetched: RefCell::new(vec![]),
-        list: crate::ui::window::find_widget_by_name(window.upcast_ref(), "model-list")
-            .and_then(|w| w.downcast::<gtk::DropDown>().ok())
+        list: crate::ui::widgets::find::<gtk::DropDown>(&window, "model-list")
             .expect("the dialog builds model-list"),
         log_view,
         log_expander,
@@ -994,7 +937,5 @@ pub fn flush_owed() -> usize {
 }
 
 pub fn settings_button(window: &adw::ApplicationWindow) -> Option<gtk::Button> {
-    crate::ui::window::find_widget_by_name(window.upcast_ref(), "settings-button")?
-        .downcast()
-        .ok()
+    crate::ui::widgets::find(window, "settings-button")
 }

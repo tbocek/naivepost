@@ -70,24 +70,13 @@ pub fn secs(ms: i64) -> f64 {
 
 pub fn finish_row(base: &Request, timer: &Timer, outcome: Outcome, attempt: u32) -> Request {
     Request {
-        started: base.started.clone(),
-        run: base.run.clone(),
-        step: base.step.clone(),
-        job: base.job.clone(),
-        service: base.service,
-        model: base.model.clone(),
-        kind: base.kind.clone(),
-        sent_bytes: base.sent_bytes,
-        images: base.images,
-        received_bytes: base.received_bytes,
-        tokens_in: base.tokens_in,
-        tokens_out: base.tokens_out,
         wait_s: Some(secs(timer.wait_ms())),
         first_byte_s: timer.first_byte_ms().map(secs),
         on_wire_s: timer.on_wire_ms().map(secs),
         thinking_s: timer.thinking_ms().map(secs),
         outcome,
         attempt,
+        ..base.clone()
     }
 }
 
@@ -140,24 +129,13 @@ fn usage_pair(usage: Option<&serde_json::Value>) -> Option<(Option<i64>, Option<
 
 pub fn cached_row(base: &Request, attempt: u32) -> Request {
     Request {
-        started: base.started.clone(),
-        run: base.run.clone(),
-        step: base.step.clone(),
-        job: base.job.clone(),
-        service: base.service,
-        model: base.model.clone(),
-        kind: base.kind.clone(),
-        sent_bytes: base.sent_bytes,
-        images: base.images,
-        received_bytes: base.received_bytes,
-        tokens_in: base.tokens_in,
-        tokens_out: base.tokens_out,
         wait_s: None,
         first_byte_s: None,
         on_wire_s: None,
         thinking_s: None,
         outcome: Outcome::Cache,
         attempt,
+        ..base.clone()
     }
 }
 

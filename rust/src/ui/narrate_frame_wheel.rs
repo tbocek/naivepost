@@ -48,7 +48,5 @@ pub fn step_paused(window: &adw::ApplicationWindow, dy: f64) -> Option<f64> {
 /// The same lookup the painter's `install_draw` uses, so the wheel and the ink are on one widget.
 pub(crate) fn picture_of(window: &adw::ApplicationWindow) -> Option<gtk::DrawingArea> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(&content, "narrate-picture")?
-        .downcast()
-        .ok()
+    crate::ui::widgets::find(&content, "narrate-picture")
 }

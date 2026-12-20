@@ -102,14 +102,7 @@ pub(crate) fn drag_to(window: &adw::ApplicationWindow, dx: f64, last: bool) {
     let (trans, tout) = crate::cut_speed::clamp_fades(fx.trans, fx.tout, dur);
     next.fx[drag.index].trans = trans;
     next.fx[drag.index].tout = tout;
-    if next != window::newest_review_cut() {
-        if drag.pushed {
-            crate::ui::window_history_zoom::amend_edit(window, &next);
-        } else {
-            window::record_edit(window, &next);
-            drag.pushed = true;
-        }
-    }
+    crate::ui::window_history_zoom::record_drag(window, &next, &mut drag.pushed);
     if !last {
         CUT_PAGE.with(|CutPage { effect_edge, .. }| *effect_edge.borrow_mut() = Some(drag.clone()));
     }
