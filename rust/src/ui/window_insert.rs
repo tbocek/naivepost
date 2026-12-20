@@ -15,9 +15,7 @@ use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 pub(crate) fn insert_form_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
-    ui::find_widget_by_name(window.upcast_ref(), "insert-form")?
-        .downcast::<gtk::Box>()
-        .ok()
+    crate::ui::widgets::find::<gtk::Box>(window, "insert-form")
 }
 
 /// Whether `window` drew the insert form now standing: its holder shown and filled.
@@ -72,7 +70,7 @@ pub(crate) fn show_insert_form(
     let Some(holder) = insert_form_box(window) else {
         return;
     };
-    cut_form_frame::clear_children(&holder);
+    crate::ui::widgets::clear(&holder);
 
     let heading = gtk::Label::new(Some(&format!(
         "{} at {}",
@@ -226,10 +224,7 @@ fn wrapped_check(label: &str) -> gtk::CheckButton {
 }
 
 pub(crate) fn insert_mode_now(window: &adw::ApplicationWindow) -> cut_insert::Mode {
-    let radio = |name: &str| {
-        ui::find_widget_by_name(window.upcast_ref(), name)
-            .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
-    };
+    let radio = |name: &str| crate::ui::widgets::find::<gtk::CheckButton>(window, name);
     if radio("insert-mode-full").is_some_and(|b| b.is_active()) {
         cut_insert::Mode::Full
     } else if radio("insert-mode-overlay").is_some_and(|b| b.is_active()) {
@@ -243,8 +238,7 @@ pub(crate) fn insert_mode_now(window: &adw::ApplicationWindow) -> cut_insert::Mo
 
 /// Re-label and grey the sound tick after a mode change: an overlay or a full frame replaces no sound.
 pub(crate) fn refresh_insert_tick(window: &adw::ApplicationWindow) {
-    let Some(tick) = ui::find_widget_by_name(window.upcast_ref(), "insert-sound-tick")
-        .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
+    let Some(tick) = crate::ui::widgets::find::<gtk::CheckButton>(window, "insert-sound-tick")
     else {
         return;
     };
@@ -314,8 +308,7 @@ pub fn land_insert_form(window: &adw::ApplicationWindow) -> String {
     if !form_drawn(window) {
         return NO_FORM.to_string();
     }
-    let text = ui::find_widget_by_name(window.upcast_ref(), "insert-seconds")
-        .and_then(|w| w.downcast::<gtk::Entry>().ok())
+    let text = crate::ui::widgets::find::<gtk::Entry>(window, "insert-seconds")
         .map(|entry| entry.text().to_string())
         .unwrap_or_default();
     let length = match cut_insert::seconds_answer(&text, open.seconds) {
@@ -329,19 +322,17 @@ pub fn land_insert_form(window: &adw::ApplicationWindow) -> String {
         seconds: length,
         ..open.clone()
     }));
-    let silent = ui::find_widget_by_name(window.upcast_ref(), "insert-sound-tick")
-        .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
+    let silent = crate::ui::widgets::find::<gtk::CheckButton>(window, "insert-sound-tick")
         .is_some_and(|tick| tick.is_active());
     // §G: the card's typed fields go onto the path, where the render reads its arguments from.
     let answers: Vec<(String, String)> = open
         .fields
         .iter()
         .map(|field| {
-            let typed = ui::find_widget_by_name(
-                window.upcast_ref(),
+            let typed = crate::ui::widgets::find::<gtk::Entry>(
+                window,
                 &format!("insert-field-{}", field.key),
             )
-            .and_then(|w| w.downcast::<gtk::Entry>().ok())
             .map(|entry| entry.text().to_string())
             .unwrap_or_default();
             (field.key.clone(), typed)
@@ -656,8 +647,8 @@ pub fn answer_logos(
     key: &str,
     picked: &[std::path::PathBuf],
 ) -> bool {
-    let Some(entry) = ui::find_widget_by_name(window.upcast_ref(), &format!("insert-field-{key}"))
-        .and_then(|widget| widget.downcast::<gtk::Entry>().ok())
+    let Some(entry) =
+        crate::ui::widgets::find::<gtk::Entry>(window, &format!("insert-field-{key}"))
     else {
         return false;
     };

@@ -1,7 +1,5 @@
 //! F2.7 (Add, Split, Remove, ⌦) — the doors the buttons and ⌦ fire, what each writes, and the ✕ badges.
 
-use adw::prelude::*;
-
 use crate::cut::Seg;
 use crate::cut_select::{Scope, Selection};
 use crate::cut_verbs::{self, Badge};
@@ -148,9 +146,7 @@ fn held_scene_under_line() -> Option<Seg> {
 }
 
 pub fn report_verb(window: &adw::ApplicationWindow, outcome: &cut_verbs::Outcome) {
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(outcome.status());
-    }
+    crate::ui::widgets::say(window, outcome.status());
     match outcome {
         cut_verbs::Outcome::Applied {
             segs,
@@ -204,9 +200,7 @@ pub fn remove_scene_at(window: &adw::ApplicationWindow, index: usize) -> String 
     ui::refresh_effects_lane(window);
     let said =
         format!("removed \u{2014} 1 segment(s), was {was} \u{2014} \u{21b6} Undo takes it back");
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     said
 }
 

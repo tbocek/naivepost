@@ -1129,24 +1129,7 @@ pub fn mux_command(
         "-ac".into(),
         if settings.mono { "1" } else { "2" }.into(),
     ]);
-    for (index, (code, _)) in tracks.iter().enumerate() {
-        let (tag, name) = crate::produce_details::language_tag(code, languages);
-        argv.extend([
-            "-map".into(),
-            format!("{}:0", first_track + index),
-            "-c:s".into(),
-            subtitle_codec(settings.container).into(),
-            format!("-metadata:s:s:{index}"),
-            format!("language={tag}"),
-            format!("-metadata:s:s:{index}"),
-            format!("title={name}"),
-        ]);
-    }
-    if settings.container == project::Container::Mp4 {
-        argv.extend(MP4_STREAM_FLAGS.iter().map(|flag| flag.to_string()));
-        argv.extend(MP4_START_FLAGS.iter().map(|flag| flag.to_string()));
-    }
-    argv.push(out.display().to_string());
+    subtitle_tracks_and_out(&mut argv, tracks, first_track, settings, out, languages);
     argv
 }
 
@@ -1171,11 +1154,25 @@ pub fn retrack_command(
         "copy".into(),
     ]);
     argv.extend(["-c:a".into(), "copy".into()]);
+    subtitle_tracks_and_out(&mut argv, tracks, 1, settings, out, languages);
+    argv
+}
+
+/// How a command that writes subtitle tracks ends: each track mapped from its own input (`first_input` and on)
+/// with its language and title, then the container's flags and the file written.
+fn subtitle_tracks_and_out(
+    argv: &mut Vec<String>,
+    tracks: &[(&str, &std::path::Path)],
+    first_input: usize,
+    settings: &Produce,
+    out: &std::path::Path,
+    languages: &[crate::roles::Language],
+) {
     for (index, (code, _)) in tracks.iter().enumerate() {
         let (tag, name) = crate::produce_details::language_tag(code, languages);
         argv.extend([
             "-map".into(),
-            format!("{}:0", index + 1),
+            format!("{}:0", first_input + index),
             "-c:s".into(),
             subtitle_codec(settings.container).into(),
             format!("-metadata:s:s:{index}"),
@@ -1189,7 +1186,6 @@ pub fn retrack_command(
         argv.extend(MP4_START_FLAGS.iter().map(|flag| flag.to_string()));
     }
     argv.push(out.display().to_string());
-    argv
 }
 
 pub fn subtitle_codec(container: project::Container) -> &'static str {

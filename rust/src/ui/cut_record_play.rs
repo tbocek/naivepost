@@ -243,21 +243,29 @@ pub fn paint_button(window: &adw::ApplicationWindow) {
     let Some(button) = ui::play_recording_button(window) else {
         return;
     };
+    paint_face(window, &button, 0, PLAY_LABEL, PAUSE_LABEL);
+}
+
+/// The face of one of the three preview buttons, `mode` in [`crate::tab_states::preview_lits`]' order: §2's "one
+/// lit", and ⏸ only while this mode is lit AND actually playing (a parked one owes a ▶).
+pub(crate) fn paint_face(
+    window: &adw::ApplicationWindow,
+    button: &gtk4::Button,
+    mode: usize,
+    play: &str,
+    pause: &str,
+) {
     let player = ui::preview_player();
-    let [ours_lit, _cut_lit, _review_lit] =
-        crate::tab_states::preview_lits(&crate::cut_screen::Preview {
-            cut_only: player.cut_only,
-            reviewing: player.reviewing,
-        });
-    set_steady_label(
-        &button,
-        if ours_lit && player.transport.playing {
-            PAUSE_LABEL
-        } else {
-            PLAY_LABEL
-        },
-        &[PLAY_LABEL, PAUSE_LABEL],
-    );
+    let lits = crate::tab_states::preview_lits(&crate::cut_screen::Preview {
+        cut_only: player.cut_only,
+        reviewing: player.reviewing,
+    });
+    let face = if lits[mode] && player.transport.playing {
+        pause
+    } else {
+        play
+    };
+    set_steady_label(button, face, &[play, pause]);
     light_lit(window);
 }
 

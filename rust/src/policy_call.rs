@@ -5,6 +5,7 @@ use crate::exchanges::{Message, Mode, Part};
 use crate::layout::Tree;
 use crate::llm_cache;
 use crate::llm_request;
+use crate::llm_tool_refusal_leg;
 use crate::policy::{self, Applied, CatalogueRow, DerivationRequest, Proposal};
 use crate::project::Policy;
 use crate::requests::Request;
@@ -106,78 +107,42 @@ pub fn answer_at(
             Err(why) => return Err(format!("{STEP} call to {model}: {why}")),
         };
         let base = log_row(&model);
-        let reply = crate::llm_retry_leg::dial(
-            STEP,
-            tree_holder(&owned_tree),
-            &base,
-            &endpoint,
-            &body,
-            &crate::cancel_leg::cancel_check_now(),
-            &note,
-            &crate::llm_retry_leg::nap,
-        );
-        let sent = match reply.answer {
+        let dial = |body: &str| {
+            crate::llm_retry_leg::dial(
+                STEP,
+                tree_holder(&owned_tree),
+                &base,
+                &endpoint,
+                body,
+                &crate::cancel_leg::cancel_check_now(),
+                &note,
+                &crate::llm_retry_leg::nap,
+            )
+        };
+        let dialled = dial(&body).answer;
+        let sent = match llm_tool_refusal_leg::answered(STEP, &model, &endpoint.url, dialled) {
             Ok(sent) => sent,
-            Err(why) => {
-                wire_failure.get_or_insert_with(|| why.clone());
+            Err(failed) => {
+                wire_failure.get_or_insert_with(|| failed.why.clone());
                 // §2 S5: a first-round error that is not a stop is a refusal of the field: ask once more without it.
-                if offered.is_some()
-                    && requests == 1
-                    && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-                {
-                    note(&tool_loop::refused_log(STEP, &why));
+                if llm_tool_refusal_leg::resend_bare(
+                    STEP,
+                    &endpoint.url,
+                    offered.is_some(),
+                    requests,
+                    &failed.why,
+                    &note,
+                ) {
                     requests += 1;
                     let bare = chat_body(&model, conversation, mode, None)?;
-                    let again = crate::llm_retry_leg::dial(
-                        STEP,
-                        tree_holder(&owned_tree),
-                        &base,
-                        &endpoint,
-                        &bare,
-                        &crate::cancel_leg::cancel_check_now(),
-                        &note,
-                        &crate::llm_retry_leg::nap,
-                    );
-                    return again
+                    return dial(&bare)
                         .answer
                         .map_err(|why| format!("{STEP} call to {model}: {why}"))
                         .and_then(|sent| turn_of(&sent));
                 }
-                return Err(format!("{STEP} call to {model}: {why}"));
+                return Err(failed.told);
             }
         };
-        if !sent.ok() {
-            let why = format!(
-                "{STEP} call to {model} at {} answered {status}: {}",
-                endpoint.url,
-                sent.body.trim(),
-                status = sent.status
-            );
-            wire_failure.get_or_insert_with(|| why.clone());
-            if offered.is_some()
-                && requests == 1
-                && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-            {
-                note(&tool_loop::refused_log(STEP, &why));
-                requests += 1;
-                let bare = chat_body(&model, conversation, mode, None)?;
-                let again = crate::llm_retry_leg::dial(
-                    STEP,
-                    tree_holder(&owned_tree),
-                    &base,
-                    &endpoint,
-                    &bare,
-                    &crate::cancel_leg::cancel_check_now(),
-                    &note,
-                    &crate::llm_retry_leg::nap,
-                );
-                return again
-                    .answer
-                    .map_err(|why| format!("{STEP} call to {model}: {why}"))
-                    .and_then(|sent| turn_of(&sent));
-            }
-            return Err(why);
-        }
         answered = true;
         turn_of(&sent).map(|mut turn| {
             // A batch of nothing but `set_policy` calls means the model has finished: no re-ask.

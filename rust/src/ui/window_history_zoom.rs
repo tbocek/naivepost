@@ -10,13 +10,13 @@ use crate::cut_screen;
 use crate::fx_aspect;
 use crate::fx_zoom;
 use crate::ui::cut_folds::page_recordings;
-use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
 use crate::ui::cut_svg::{svg_armed, svg_drag_ended};
 use crate::ui::cut_text_hand::{press_aspect, text_armed, text_drag_ended};
 use crate::ui::cut_zoom_hand::{
     preview_panel, set_camera_layer_down, set_zoom_armed, set_zoom_form, zoom_armed,
-    zoom_drag_ended, zoom_entry, zoom_form_box, zoom_form_open,
+    zoom_drag_ended, zoom_form_box, zoom_form_open, ZOOM,
 };
+use crate::ui::widgets;
 use crate::ui::window as ui;
 use crate::ui::window_bench::refresh_cut_readouts;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
@@ -207,6 +207,20 @@ pub(crate) fn amend_edit(window: &adw::ApplicationWindow, cut_: &cut::Cut) {
     crate::ui::cut_form_live::follow(window, &before, cut_);
 }
 
+/// A drag is ONE undo step (§7): its first change is recorded, each later one amends it, and `pushed` is the drag's
+/// memory of which. A tick that changes nothing writes nothing.
+pub(crate) fn record_drag(window: &adw::ApplicationWindow, next: &cut::Cut, pushed: &mut bool) {
+    if *next == ui::newest_review_cut() {
+        return;
+    }
+    if *pushed {
+        amend_edit(window, next);
+    } else {
+        record_edit(window, next);
+        *pushed = true;
+    }
+}
+
 pub fn press_zoom(window: &adw::ApplicationWindow, inward: bool) -> String {
     let view = crate::ui::cut_view::wheel_gestures_view(window);
     let runs = crate::timeline::filmed_runs(&page_recordings());
@@ -274,27 +288,17 @@ pub(crate) fn wire_history_and_zoom(window: &adw::ApplicationWindow) {
         ("revert-button", press_revert),
         ("clear-cut-button", press_clear_cut),
     ] {
-        if let Some(button) = ui::line_step_button(window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let status = seam(&win);
-                if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-                    status_line.set_text(&status);
-                }
-                refresh_history_buttons(&win);
-            });
-        }
+        widgets::on_click(window, name, move |win| {
+            let status = seam(win);
+            widgets::say(win, &status);
+            refresh_history_buttons(win);
+        });
     }
     for (name, inward) in [("zoom-out-button", false), ("zoom-in-button", true)] {
-        if let Some(button) = ui::line_step_button(window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let status = press_zoom(&win, inward);
-                if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-                    status_line.set_text(&status);
-                }
-            });
-        }
+        widgets::on_click(window, name, move |win| {
+            let status = press_zoom(win, inward);
+            widgets::say(win, &status);
+        });
     }
 }
 
@@ -314,9 +318,7 @@ pub fn press_wave(window: &adw::ApplicationWindow, px: f64) -> f64 {
     } else {
         format!("sound strip {shown} px")
     };
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    widgets::say(window, &said);
     now
 }
 
@@ -343,9 +345,7 @@ pub fn press_thumb(window: &adw::ApplicationWindow, px: u32) -> u32 {
     } else {
         format!("thumbnails {now} px")
     };
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&said);
-    }
+    widgets::say(window, &said);
     now
 }
 
@@ -367,9 +367,7 @@ pub fn history_key(
         gtk::gdk::Key::y | gtk::gdk::Key::Y => press_redo(window),
         _ => return glib::Propagation::Proceed,
     };
-    if let Some(status_line) = ui::find_status(window.upcast_ref()) {
-        status_line.set_text(&status);
-    }
+    widgets::say(window, &status);
     refresh_history_buttons(window);
     glib::Propagation::Stop
 }
@@ -465,9 +463,7 @@ pub(crate) fn wire_zoom_drag(window: &adw::ApplicationWindow) {
                 },
             }
         };
-        if let Some(status_line) = ui::find_status(win_end.upcast_ref()) {
-            status_line.set_text(&say);
-        }
+        widgets::say(&win_end, &say);
         crate::ui::cut_preview_frame::note_edit(false);
         crate::ui::cut_preview_frame::note_box(None, &win_end);
     });
@@ -497,48 +493,31 @@ pub(crate) fn wire_aspect_choice(window: &adw::ApplicationWindow) {
             .copied()
             .unwrap_or(fx_aspect::SOURCE);
         let say = press_aspect(&win, picked);
-        if let Some(status_line) = ui::find_status(win.upcast_ref()) {
-            status_line.set_text(&say);
-        }
+        widgets::say(&win, &say);
     });
 }
 
 pub(crate) fn zoom_form_owner(window: &adw::ApplicationWindow) -> bool {
-    CUT_PAGE.with(
-        |CutPage {
-             last_zoom_window: cell,
-             ..
-         }| {
-            cell.borrow()
-                .as_ref()
-                .map(|w: &adw::ApplicationWindow| w.as_ptr() == window.as_ptr())
-                .unwrap_or(false)
-        },
-    )
+    ZOOM.owned_by(window)
 }
 
 /// F3.1 S4: one answer of the zoom form, landed in place or as the new zoom; a refusal writes nothing.
 pub fn land_zoom_form(window: &adw::ApplicationWindow) -> String {
-    if !zoom_form_owner(window) {
-        return "no zoom form on this page \u{2014} drag a box first".to_string();
-    }
-    let Some(stored) = zoom_form_open() else {
-        return "no zoom form open \u{2014} drag a box first".to_string();
-    };
-    // An entry that does not parse keeps what the form held, so a half-typed number cannot place a 0-second move.
-    let read = |name: &str, keep: f64| -> f64 {
-        zoom_entry(name)
-            .map(|entry| entry.text().trim().to_string())
-            .and_then(|text| text.parse::<f64>().ok())
-            .unwrap_or(keep)
+    let stored = match ZOOM.answering(
+        window,
+        "no zoom form on this page \u{2014} drag a box first",
+        "no zoom form open \u{2014} drag a box first",
+    ) {
+        Ok(stored) => stored,
+        Err(said) => return said,
     };
     let stay = zoom_check("zoom-end-stay-on-it").map_or(stored.stay, |check| check.is_active());
     let form = fx_zoom::Form {
         at: stored.at,
-        dur: read("zoom-field-length", stored.dur),
+        dur: ZOOM.number("zoom-field-length", stored.dur),
         stay,
-        trans: read("zoom-field-fade-in", stored.trans),
-        tout: read("zoom-field-fade-out", stored.tout),
+        trans: ZOOM.number("zoom-field-fade-in", stored.trans),
+        tout: ZOOM.number("zoom-field-fade-out", stored.tout),
         curve: stored.curve.clone(),
         cx: stored.cx,
         cy: stored.cy,
@@ -579,17 +558,7 @@ pub fn close_zoom_form(window: &adw::ApplicationWindow) {
 }
 
 pub(crate) fn zoom_check(name: &str) -> Option<gtk::CheckButton> {
-    CUT_PAGE.with(
-        |CutPage {
-             last_zoom_window: cell,
-             ..
-         }| {
-            cell.borrow()
-                .as_ref()
-                .and_then(|w| ui::find_widget_by_name(w.upcast_ref(), name))
-                .and_then(|w| w.downcast::<gtk::CheckButton>().ok())
-        },
-    )
+    ZOOM.find(name)
 }
 
 pub fn press_zoom_esc(window: &adw::ApplicationWindow) -> Option<String> {

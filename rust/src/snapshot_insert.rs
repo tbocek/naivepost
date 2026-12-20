@@ -24,23 +24,7 @@ fn tape() -> Vec<Recording> {
 
 /// Two clips with a hole at 30–40, so spliced and over cards land differently.
 fn seeded() -> cut::Cut {
-    cut::Cut {
-        segs: vec![
-            cut::Seg {
-                s: 0.0,
-                e: 30.0,
-                cam: 0,
-                ..Default::default()
-            },
-            cut::Seg {
-                s: 40.0,
-                e: 110.0,
-                cam: 0,
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    }
+    crate::snapshot::kept_cut(&[(0.0, 30.0), (40.0, 110.0)])
 }
 
 fn seeded_cards(dir: &Path) {
@@ -186,9 +170,7 @@ pub fn stage(window: &adw::ApplicationWindow, dir: &Path) -> Vec<String> {
     ui::clear_selection(window);
     said.push(ui::press_insert(window));
     // The status row keeps the placement the open form stands on.
-    if let Some(line) = ui::find_status(window.upcast_ref()) {
-        line.set_text(&status_after);
-    }
+    crate::ui::widgets::say(window, &status_after);
     ui::note_place(true);
     ui::set_line_position(window, LinePos { t: 60.0 });
     ui::refresh_insert_button(window);

@@ -94,19 +94,6 @@ fn named(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Widget> {
     find_widget_by_name(content.upcast_ref(), name)
 }
 
-/// Never by a tree-wide name search: a closed window's widgets stay parented somewhere.
-pub(crate) fn clear_children(holder: &gtk::Box) {
-    let stale: Vec<gtk::Widget> = holder
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-        .collect();
-    for old in stale {
-        holder.remove(&old);
-    }
-}
-
 pub fn set_readings(window: &adw::ApplicationWindow, show: bool) -> bool {
     let Some(grid) = named(window, "cut-form") else {
         return false;
@@ -146,7 +133,7 @@ pub fn set_pinned(window: &adw::ApplicationWindow, heading: Option<&str>) -> boo
             title.set_text("");
             head.set_visible(false);
             if let Some(footer) = column_footer(window) {
-                clear_children(&footer);
+                crate::ui::widgets::clear(&footer);
                 footer.set_visible(false);
             }
             set_readings(window, true);
@@ -220,8 +207,6 @@ pub fn wire_close(window: &adw::ApplicationWindow) {
     let win = window.clone();
     button.connect_clicked(move |_| {
         let said = press_close(&win);
-        if let Some(status) = ui::find_status(win.upcast_ref()) {
-            status.set_text(&said);
-        }
+        crate::ui::widgets::say(&win, &said);
     });
 }

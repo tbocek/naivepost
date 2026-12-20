@@ -756,9 +756,7 @@ pub fn right_press_at(window: &adw::ApplicationWindow, x: f64, y: f64) -> bool {
         _ => return false,
     };
     set_hovered(None);
-    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     crate::ui::cut_view::repaint_page(window);
     true
 }

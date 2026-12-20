@@ -7,7 +7,7 @@ use gtk4 as gtk;
 use crate::cut_speed;
 use crate::fx_band;
 use crate::ui::cut_page_state::{CutPage, PAGE as CUT_PAGE};
-use crate::ui::window::{find_status, find_widget_by_name, selection};
+use crate::ui::window::{find_widget_by_name, selection};
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 pub(crate) fn known_line() -> Option<f64> {
@@ -18,6 +18,13 @@ pub(crate) fn known_line() -> Option<f64> {
          }| *cell.borrow(),
     ) == Some(true);
     known.then(crate::ui::cut_paste_line::paste_line)
+}
+
+/// Any stretch at all: the effect's own `press` rule decides whether it is long enough to count as marked.
+pub(crate) fn any_band() -> Option<(f64, f64)> {
+    selection()
+        .filter(|band| band.length() > 0.0)
+        .map(|band| (band.start, band.end))
 }
 
 /// A band under every effect's floor for "marked" is not a band at all, as F3.3 reads it.
@@ -38,11 +45,12 @@ pub(crate) fn owns_form(
         .unwrap_or(false)
 }
 
-/// Claims the key only when `press` answers; otherwise the key travels on.
+/// Claims the key only when `press` answers; otherwise the key travels on. The controller is handed back for
+/// the door that keeps it.
 pub(crate) fn wire_esc(
     window: &adw::ApplicationWindow,
     press: fn(&adw::ApplicationWindow) -> Option<String>,
-) {
+) -> gtk::EventControllerKey {
     let controller = gtk::EventControllerKey::new();
     let win = window.clone();
     controller.connect_key_pressed(move |_ctrl, key, _code, _mods| {
@@ -51,15 +59,14 @@ pub(crate) fn wire_esc(
         }
         match press(&win) {
             Some(said) => {
-                if let Some(status_line) = find_status(win.upcast_ref()) {
-                    status_line.set_text(&said);
-                }
+                crate::ui::widgets::say(&win, &said);
                 glib::Propagation::Stop
             }
             None => glib::Propagation::Proceed,
         }
     });
-    window.add_controller(controller);
+    window.add_controller(controller.clone());
+    controller
 }
 
 /// F3.8 S5: entries land through `commit` after the pause ([`fx_band::DEBOUNCE_MS`]): a burst of keys is ONE answer.

@@ -548,9 +548,7 @@ pub fn painted_pixels_for_test(
 
 fn lane_of(window: &adw::ApplicationWindow) -> Option<gtk::DrawingArea> {
     let content = window.content()?;
-    crate::ui::window::find_widget_by_name(&content, "take-band")?
-        .downcast()
-        .ok()
+    crate::ui::widgets::find(&content, "take-band")
 }
 
 pub fn recording_seconds() -> Option<f64> {

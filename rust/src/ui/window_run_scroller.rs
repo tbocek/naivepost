@@ -94,12 +94,7 @@ fn clear_below(node: &gtk::Widget) {
     let Some(box_) = node.downcast_ref::<gtk::Box>() else {
         return;
     };
-    for child in box_
-        .observe_children()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .filter_map(|o| o.downcast_ref::<gtk::Widget>().cloned())
-    {
+    for child in crate::ui::widgets::children(box_) {
         clear_below(&child);
     }
 }

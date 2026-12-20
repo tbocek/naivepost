@@ -599,9 +599,7 @@ fn draw_new_rows(
     status: &gtk::Label,
 ) {
     let total_rows = session.borrow().sources.len();
-    let Some(list) = find_widget_by_name(window.upcast_ref(), "sources-list")
-        .and_then(|widget| widget.downcast::<gtk::ListBox>().ok())
-    else {
+    let Some(list) = crate::ui::widgets::find::<gtk::ListBox>(window, "sources-list") else {
         return;
     };
     let drawn = list

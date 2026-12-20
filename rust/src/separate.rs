@@ -157,18 +157,7 @@ pub fn finish(
         .get(index)
         .map(|source| base_name(&source.path).to_string())
         .unwrap_or_default();
-    let stem = base
-        .rsplit_once('.')
-        .map(|(stem, _)| stem)
-        .unwrap_or(&base)
-        .to_string();
-    let container = if is_video(Path::new(&base)) {
-        "mkv"
-    } else {
-        "wav"
-    };
-    let rest_path = tree.split_novoice(&stem, container);
-    let voice_path = tree.split_voice(&stem);
+    let (rest_path, voice_path) = halves(tree, &base);
     let mut logs = logs.to_vec();
     let voice_level = loudness(&voice_path);
     let rest_level = loudness(&rest_path);
@@ -184,22 +173,22 @@ pub fn finish(
     Outcome { logs }
 }
 
-/// A row that is a half has no live scissors: splitting again would make `<base>.split-voice.split-voice.wav`.
-pub fn already_split(project: &Project, tree: &Tree, index: usize) -> Option<Outcome> {
-    let source = project.sources.get(index)?;
-    let base = base_name(&source.path).to_string();
-    let stem = base
-        .rsplit_once('.')
-        .map(|(stem, _)| stem)
-        .unwrap_or(&base)
-        .to_string();
-    let container = if is_video(Path::new(&base)) {
+/// Where the two halves of the file named `base` are kept: the rest in a container of its own kind, the voice a wav.
+fn halves(tree: &Tree, base: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
+    let container = if is_video(Path::new(base)) {
         "mkv"
     } else {
         "wav"
     };
-    let rest_path = tree.split_novoice(&stem, container);
-    let voice_path = tree.split_voice(&stem);
+    (tree.split_novoice(stem, container), tree.split_voice(stem))
+}
+
+/// A row that is a half has no live scissors: splitting again would make `<base>.split-voice.split-voice.wav`.
+pub fn already_split(project: &Project, tree: &Tree, index: usize) -> Option<Outcome> {
+    let source = project.sources.get(index)?;
+    let base = base_name(&source.path).to_string();
+    let (rest_path, voice_path) = halves(tree, &base);
     if !both_there(&rest_path, &voice_path) {
         return None;
     }

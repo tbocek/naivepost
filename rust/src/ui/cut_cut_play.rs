@@ -14,23 +14,7 @@ pub fn paint(window: &adw::ApplicationWindow) {
         return;
     };
     button.set_sensitive(!cut_play::empty(&ui::window_preview::newest_review_cut()));
-    let player = ui::preview_player();
-    // §2's "one lit" ([`crate::tab_states::preview_lits`]); ⏸ only while this mode is lit AND actually playing.
-    let [_recording_lit, ours_lit, _review_lit] =
-        crate::tab_states::preview_lits(&crate::cut_screen::Preview {
-            cut_only: player.cut_only,
-            reviewing: player.reviewing,
-        });
-    crate::ui::cut_record_play::set_steady_label(
-        &button,
-        if ours_lit && player.transport.playing {
-            PAUSE_LABEL
-        } else {
-            PLAY_LABEL
-        },
-        &[PLAY_LABEL, PAUSE_LABEL],
-    );
-    crate::ui::cut_record_play::light_lit(window);
+    crate::ui::cut_record_play::paint_face(window, &button, 1, PLAY_LABEL, PAUSE_LABEL);
 }
 
 /// ▶✂ and ▶✂✂ read the same cut slot, filled only after the page's first refresh, so they repaint together.
@@ -151,9 +135,7 @@ pub fn cue_running(window: &adw::ApplicationWindow, at: f64) -> bool {
     let cued = ui::cut_record_play::play_in_preview(window, at, true);
     // §05-cut#8 bullet 2: the log carries the reason (`play_in_preview` wrote it) and the status says where to find it.
     if !cued {
-        if let Some(status) = ui::find_status(window.upcast_ref()) {
-            status.set_text(&crate::preview::playback_status("Cut"));
-        }
+        crate::ui::widgets::say(window, &crate::preview::playback_status("Cut"));
     }
     cued
 }

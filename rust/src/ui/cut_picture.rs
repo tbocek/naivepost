@@ -35,25 +35,7 @@ pub fn build() -> gtk::Button {
 }
 
 fn picture(window: &adw::ApplicationWindow) -> Option<gtk::Picture> {
-    find(window.content()?.upcast_ref(), "preview-picture")?
-        .downcast()
-        .ok()
-}
-
-fn find(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if root.widget_name() == name {
-        return Some(root.clone());
-    }
-    for child in root.observe_children().iter::<glib::Object>() {
-        let Ok(child) = child else { continue };
-        let Ok(widget) = child.downcast::<gtk::Widget>() else {
-            continue;
-        };
-        if let Some(found) = find(&widget, name) {
-            return Some(found);
-        }
-    }
-    None
+    crate::ui::widgets::find(&window.content()?, "preview-picture")
 }
 
 /// One extracted frame on the panel; a line move never waits on a decode.
@@ -416,8 +398,7 @@ pub fn note_plate_shape(shape: (i32, i32)) {
 pub fn wire_click(window: &adw::ApplicationWindow) {
     crate::ui::cut_picture_cache::on_landed(repaint_landed);
     let Some(root) = window.content() else { return };
-    let Some(button) = find(root.upcast_ref(), "preview-picture-button")
-        .and_then(|widget| widget.downcast::<gtk::Button>().ok())
+    let Some(button) = crate::ui::widgets::find::<gtk::Button>(&root, "preview-picture-button")
     else {
         return;
     };

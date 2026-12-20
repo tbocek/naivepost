@@ -3,6 +3,7 @@
 use super::settings_servers;
 use crate::server_entries::{self, Section};
 use crate::ui::settings::*;
+use crate::ui::widgets;
 use adw::prelude::*;
 use gtk4 as gtk;
 use std::rc::Rc;
@@ -122,25 +123,17 @@ pub(crate) fn wire_entries_to_store(dialog: &Rc<Dialog>) {
 
 pub(crate) fn wire_buttons(dialog: &Rc<Dialog>) {
     for key in test_keys() {
-        let Some(button) = crate::ui::window::find_widget_by_name(
-            dialog.window.upcast_ref(),
-            &format!("test-{key}-button"),
-        )
-        .and_then(|w| w.downcast::<gtk::Button>().ok()) else {
+        let Some(button) =
+            widgets::find::<gtk::Button>(&dialog.window, &format!("test-{key}-button"))
+        else {
             continue;
         };
-        let Some(entry) = crate::ui::window::find_widget_by_name(
-            dialog.window.upcast_ref(),
-            &format!("entry-{key}"),
-        )
-        .and_then(|w| w.downcast::<gtk::Entry>().ok()) else {
+        let Some(entry) = widgets::find::<gtk::Entry>(&dialog.window, &format!("entry-{key}"))
+        else {
             continue;
         };
-        let Some(badge) = crate::ui::window::find_widget_by_name(
-            dialog.window.upcast_ref(),
-            &format!("badge-{key}"),
-        )
-        .and_then(|w| w.downcast::<gtk::Label>().ok()) else {
+        let Some(badge) = widgets::find::<gtk::Label>(&dialog.window, &format!("badge-{key}"))
+        else {
             continue;
         };
         dialog.entries.borrow_mut().push((key.to_string(), entry));
@@ -155,36 +148,24 @@ pub(crate) fn wire_buttons(dialog: &Rc<Dialog>) {
         button.connect_clicked(move |_| owned.ask(&key));
     }
 
-    if let Some(all) =
-        crate::ui::window::find_widget_by_name(dialog.window.upcast_ref(), "test-all-button")
-            .and_then(|w| w.downcast::<gtk::Button>().ok())
-    {
+    if let Some(all) = widgets::find::<gtk::Button>(&dialog.window, "test-all-button") {
         let owned = Rc::clone(dialog);
         all.connect_clicked(move |_| owned.ask_all());
     }
 
-    if let Some(fetch) =
-        crate::ui::window::find_widget_by_name(dialog.window.upcast_ref(), "fetch-models-button")
-            .and_then(|w| w.downcast::<gtk::Button>().ok())
-    {
+    if let Some(fetch) = widgets::find::<gtk::Button>(&dialog.window, "fetch-models-button") {
         let owned = Rc::clone(dialog);
         fetch.connect_clicked(move |_| owned.fetch_models());
     }
     if let Some(use_choice_button) =
-        crate::ui::window::find_widget_by_name(dialog.window.upcast_ref(), "use-model-button")
-            .and_then(|w| w.downcast::<gtk::Button>().ok())
+        widgets::find::<gtk::Button>(&dialog.window, "use-model-button")
     {
         let owned = Rc::clone(dialog);
         use_choice_button.connect_clicked(move |_| owned.use_model());
     }
     // The two badges drawn outside `add(...)` join the key -> badge map, so `report` paints them like a row verdict.
     for key in [FETCH_KEY, USE_KEY] {
-        if let Some(badge) = crate::ui::window::find_widget_by_name(
-            dialog.window.upcast_ref(),
-            &format!("badge-{key}"),
-        )
-        .and_then(|w| w.downcast::<gtk::Label>().ok())
-        {
+        if let Some(badge) = widgets::find::<gtk::Label>(&dialog.window, &format!("badge-{key}")) {
             dialog.badges.borrow_mut().push((key.to_string(), badge));
         }
     }

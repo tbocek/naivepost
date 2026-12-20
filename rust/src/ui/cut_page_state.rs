@@ -55,9 +55,8 @@ pub(crate) struct CutPage {
     pub(crate) form_target: std::cell::RefCell<Option<crate::ui::cut_form_live::Target>>,
     /// `None` = nothing picked up.
     pub(crate) held: std::cell::RefCell<Option<crate::ui::cut_hand::Hand>>,
-    pub(crate) label_form: std::cell::RefCell<Option<crate::fx_label::Form>>,
-    /// The window whose label form was last shown, so a stale window cannot answer for a live one.
-    pub(crate) last_label_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
+    pub(crate) audio_shift_form: crate::ui::cut_form_drawer::Slot<crate::fx_audio_shift::Form>,
+    pub(crate) label_form: crate::ui::cut_form_drawer::Slot<crate::fx_label::Form>,
     /// Set while [`refresh_effects_lane`] writes the widgets, so its own property writes cannot re-enter it.
     pub(crate) lane_refresh: std::cell::Cell<bool>,
     pub(crate) lane_css_loaded: std::cell::Cell<bool>,
@@ -124,8 +123,7 @@ pub(crate) struct CutPage {
     pub(crate) unreadable: std::cell::RefCell<Vec<String>>,
     pub(crate) measuring: std::cell::RefCell<(Vec<String>, Option<crate::ui::settle::Owed>)>,
     /// `None` is no form open, which also hides the holder.
-    pub(crate) speed_form: std::cell::RefCell<Option<crate::cut_speed::Form>>,
-    pub(crate) last_speed_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
+    pub(crate) speed_form: crate::ui::cut_form_drawer::Slot<crate::cut_speed::Form>,
     pub(crate) band_esc_keys: std::cell::RefCell<Option<gtk4::EventControllerKey>>,
     pub(crate) recorder: std::cell::Cell<Option<crate::ui::cut_suggest_land::Recorder>>,
     pub(crate) read: std::cell::Cell<Option<fn() -> crate::cut::Cut>>,
@@ -137,14 +135,11 @@ pub(crate) struct CutPage {
     pub(crate) svg_armed: std::cell::Cell<bool>,
     /// Carried apart from the form: the arm happens before the form exists.
     pub(crate) svg_file: std::cell::RefCell<Option<String>>,
-    pub(crate) svg_form: std::cell::RefCell<Option<crate::fx_svg::Form>>,
-    /// The only strong handle on the form's window, so a closed window's tree cannot answer for a live one.
-    pub(crate) last_svg_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
+    pub(crate) svg_form: crate::ui::cut_form_drawer::Slot<crate::fx_svg::Form>,
     /// Per-file preview rasters, process-wide so one logo placed six times asks ffmpeg ONCE (S5).
     pub(crate) svg_rasters: std::cell::RefCell<crate::fx_svg::Rasters>,
     pub(crate) text_armed: std::cell::Cell<bool>,
-    pub(crate) text_form: std::cell::RefCell<Option<crate::fx_text::Form>>,
-    pub(crate) last_text_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
+    pub(crate) text_form: crate::ui::cut_form_drawer::Slot<crate::fx_text::Form>,
     /// §A thumbnail height (40..160 px), session only.
     pub(crate) thumb_px: std::cell::Cell<u32>,
     /// Session only, like the thumbnail height.
@@ -161,17 +156,15 @@ pub(crate) struct CutPage {
     pub(crate) glide: std::cell::Cell<Option<(f64, f64)>>,
     pub(crate) bar_width: std::cell::Cell<f64>,
     /// `None` is no form open, which also hides the holder.
-    pub(crate) volume_form: std::cell::RefCell<Option<crate::fx_volume::Form>>,
-    pub(crate) last_volume_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
+    pub(crate) volume_form: crate::ui::cut_form_drawer::Slot<crate::fx_volume::Form>,
     pub(crate) waves: ByFile<Option<Rc<crate::wave::Wave>>>,
     pub(crate) sources: ByFile<HashMap<String, PathBuf>>,
     /// `None` means never told where the red line stands, so arming refuses instead of arming at t = 0.
     pub(crate) zoom_line_known: std::cell::RefCell<Option<bool>>,
     pub(crate) zoom_armed: std::cell::Cell<bool>,
     /// `None` hides `zoom-form`. Held by value, as the cut keeps moving under it.
-    pub(crate) zoom_form: std::cell::RefCell<Option<crate::fx_zoom::Form>>,
+    pub(crate) zoom_form: crate::ui::cut_form_drawer::Slot<crate::fx_zoom::Form>,
     pub(crate) zoom_form_refresh: std::cell::Cell<bool>,
-    pub(crate) last_zoom_window: std::cell::RefCell<Option<adw::ApplicationWindow>>,
 }
 
 thread_local! {
@@ -205,8 +198,8 @@ thread_local! {
         form_stamps: std::cell::RefCell::new(std::collections::HashMap::new()),
         form_target: std::cell::RefCell::new(None),
         held: std::cell::RefCell::new(None),
-        label_form: std::cell::RefCell::new(None),
-        last_label_window: std::cell::RefCell::new(None),
+        audio_shift_form: crate::ui::cut_form_drawer::Slot::new(),
+        label_form: crate::ui::cut_form_drawer::Slot::new(),
         lane_refresh: std::cell::Cell::new(false),
         lane_css_loaded: std::cell::Cell::new(false),
         picture_owed: std::cell::RefCell::new(None),
@@ -242,8 +235,7 @@ thread_local! {
         lengths: std::cell::RefCell::new(std::collections::HashMap::new()),
         unreadable: std::cell::RefCell::new(Vec::new()),
         measuring: std::cell::RefCell::new((Vec::new(), None)),
-        speed_form: std::cell::RefCell::new(None),
-        last_speed_window: std::cell::RefCell::new(None),
+        speed_form: crate::ui::cut_form_drawer::Slot::new(),
         band_esc_keys: std::cell::RefCell::new(None),
         recorder: std::cell::Cell::new(None),
         read: std::cell::Cell::new(None),
@@ -253,12 +245,10 @@ thread_local! {
         svg_chooser_asks: std::cell::Cell::new(0),
         svg_armed: std::cell::Cell::new(false),
         svg_file: std::cell::RefCell::new(None),
-        svg_form: std::cell::RefCell::new(None),
-        last_svg_window: std::cell::RefCell::new(None),
+        svg_form: crate::ui::cut_form_drawer::Slot::new(),
         svg_rasters: std::cell::RefCell::default(),
         text_armed: std::cell::Cell::new(false),
-        text_form: std::cell::RefCell::new(None),
-        last_text_window: std::cell::RefCell::new(None),
+        text_form: crate::ui::cut_form_drawer::Slot::new(),
         thumb_px: std::cell::Cell::new(crate::ui::cut_tracks::THUMB_DEFAULT_PX),
         wave_px: std::cell::Cell::new(crate::ui::cut_tracks::ROW_WAVE_PX),
         trimmed: std::cell::Cell::new(None),
@@ -269,14 +259,12 @@ thread_local! {
         origin: std::cell::Cell::new(0.0),
         glide: std::cell::Cell::new(None),
         bar_width: std::cell::Cell::new(0.0),
-        volume_form: std::cell::RefCell::new(None),
-        last_volume_window: std::cell::RefCell::new(None),
+        volume_form: crate::ui::cut_form_drawer::Slot::new(),
         waves: std::cell::RefCell::new(std::collections::HashMap::new()),
         sources: std::cell::RefCell::new(std::collections::HashMap::new()),
         zoom_line_known: std::cell::RefCell::new(None),
         zoom_armed: std::cell::Cell::new(false),
-        zoom_form: std::cell::RefCell::new(None),
+        zoom_form: crate::ui::cut_form_drawer::Slot::new(),
         zoom_form_refresh: std::cell::Cell::new(false),
-        last_zoom_window: std::cell::RefCell::new(None),
     };
 }

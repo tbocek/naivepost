@@ -657,16 +657,11 @@ the Produce settings",
         }
     }
     wire_delete_keys(&window);
-    if let Some(button) = line_step_button(&window, "insert-button") {
-        let win = window.clone();
-        button.connect_clicked(move |_| {
-            let status = press_insert_from_button(&win);
-            if let Some(status_line) = find_status(win.upcast_ref()) {
-                status_line.set_text(&status);
-            }
-            refresh_insert_button(&win);
-        });
-    }
+    crate::ui::widgets::on_click(&window, "insert-button", |win| {
+        let status = press_insert_from_button(win);
+        crate::ui::widgets::say(win, &status);
+        refresh_insert_button(win);
+    });
     for (name, seam) in [
         (
             "copy-button",
@@ -674,16 +669,11 @@ the Produce settings",
         ),
         ("paste-button", press_paste),
     ] {
-        if let Some(button) = line_step_button(&window, name) {
-            let win = window.clone();
-            button.connect_clicked(move |_| {
-                let status = seam(&win);
-                if let Some(status_line) = find_status(win.upcast_ref()) {
-                    status_line.set_text(&status);
-                }
-                refresh_copy_buttons(&win);
-            });
-        }
+        crate::ui::widgets::on_click(&window, name, move |win| {
+            let status = seam(win);
+            crate::ui::widgets::say(win, &status);
+            refresh_copy_buttons(win);
+        });
     }
     wire_copy_esc(&window);
     // F3.8 S3: wired first among the Esc controllers: the first to stop wins. Order is load-bearing.
@@ -1030,9 +1020,7 @@ impl cut_play_leg::CutPreviewPage for CutPreviewSlot {
         crate::ui::window_line_step::pause_for_step(&self.0);
     }
     fn say_clock(&self, clock: f64, ended: bool) {
-        if let Some(status) = find_status(self.0.upcast_ref()) {
-            status.set_text(&cut_play_leg::clock_line(clock, ended));
-        }
+        crate::ui::widgets::say(&self.0, &cut_play_leg::clock_line(clock, ended));
         let len = cut_play_leg::kept_length(&newest_review_cut());
         crate::ui::cut_cut_play::set_clock_tooltip(&self.0, clock, len, preview_playhead());
     }

@@ -213,11 +213,8 @@ pub(crate) fn cut_form_column() -> gtk::Grid {
             .unwrap_or(0);
         choice.set_selected(start as u32);
         let aspect_name = cut_screen::readout_widget("Aspect ratio");
-        let held = form
-            .observe_children()
-            .iter::<glib::Object>()
-            .filter_map(Result::ok)
-            .filter_map(|child| child.downcast::<gtk::Widget>().ok())
+        let held = crate::ui::widgets::children(&form)
+            .into_iter()
             .find(|widget| widget.widget_name() == aspect_name);
         if let Some(label) = held {
             form.remove(&label);

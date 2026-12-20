@@ -7,7 +7,7 @@ use crate::ui::window_bench::tab_buttons;
 
 pub fn keep_labels_whole(switcher: &adw::ViewSwitcher) {
     for button in tab_buttons(switcher.upcast_ref()) {
-        for label in labels_of(&button) {
+        for label in crate::ui::widgets::descendants_of::<gtk::Label>(&button) {
             // No ellipsis, so the button's natural width IS its word; no shrink below that either.
             label.set_ellipsize(gtk::pango::EllipsizeMode::None);
             label.set_max_width_chars(-1);
@@ -74,19 +74,3 @@ viewswitcher.naivepost-tabs > button:checked {
   background: alpha(currentColor, 0.14);
 }
 ";
-
-/// A switcher button holds its label inside a box, not directly.
-fn labels_of(root: &gtk::Widget) -> Vec<gtk::Label> {
-    let mut out = Vec::new();
-    for child in root.observe_children().iter::<glib::Object>() {
-        let Ok(child) = child else { continue };
-        let Ok(widget) = child.downcast::<gtk::Widget>() else {
-            continue;
-        };
-        if let Ok(label) = widget.clone().downcast::<gtk::Label>() {
-            out.push(label);
-        }
-        out.extend(labels_of(&widget));
-    }
-    out
-}

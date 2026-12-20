@@ -1,6 +1,7 @@
 //! §07-narrate#1-screen, number **9**: "Add file…" — copy one recording into the voices folder and use it (§A.6).
 
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
+use crate::ui::widgets;
 use adw::prelude::*;
 use gtk4 as gtk;
 
@@ -47,10 +48,10 @@ pub fn choosers_raised_for_test() -> usize {
 /// The door the chooser's response runs: no pick says so; a pick is converted on a worker and offered when it lands.
 pub fn answer_chooser(window: &adw::ApplicationWindow, picked: Option<std::path::PathBuf>) {
     let Some(path) = picked else {
-        set_status(window, &refused_no_file());
+        widgets::say(window, &refused_no_file());
         return;
     };
-    set_status(window, &copying_status(&path));
+    widgets::say(window, &copying_status(&path));
     let held = window.clone();
     crate::ui::background::run(
         "add a voice file",
@@ -60,16 +61,9 @@ pub fn answer_chooser(window: &adw::ApplicationWindow, picked: Option<std::path:
                 Ok(name) => offer_copied(&held, &name),
                 Err(why) => why,
             };
-            set_status(&held, &said);
+            widgets::say(&held, &said);
         },
     );
-}
-
-/// `say` is private to the page, so this goes straight to the widget.
-pub(crate) fn set_status(window: &adw::ApplicationWindow, said: &str) {
-    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-        status.set_text(said);
-    }
 }
 
 /// A cancelled dialog must not read as a copy that happened.

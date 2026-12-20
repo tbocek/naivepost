@@ -8,6 +8,7 @@ use crate::cut_line;
 use crate::cut_play_leg;
 use crate::fx_band;
 use crate::ui::cut_picture;
+use crate::ui::widgets;
 use crate::ui::window as ui;
 use crate::ui::window_insert::place_known;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
@@ -283,9 +284,7 @@ pub fn nudge_held(window: &adw::ApplicationWindow, held: cut_line::Held, frames:
             }
         }
     };
-    if let Some(status) = ui::find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    widgets::say(window, &said);
 }
 
 /// `None` when the held segment is no longer on the cut.
@@ -374,9 +373,7 @@ pub fn space_toggles(window: &adw::ApplicationWindow, text_focus: bool) -> bool 
         if let Some(refusal) =
             cut_play_leg::other_way_in(&crate::ui::window_preview::newest_review_cut())
         {
-            if let Some(status) = ui::find_status(window.upcast_ref()) {
-                status.set_text(refusal);
-            }
+            widgets::say(window, refusal);
             return false;
         }
         // F2.3: Space presses the lit one of ▶, ▶✂, ▶✂✂ through its own door, so the media follows the face.
@@ -402,9 +399,7 @@ pub fn space_toggles(window: &adw::ApplicationWindow, text_focus: bool) -> bool 
 }
 
 pub fn line_step_button(window: &adw::ApplicationWindow, name: &str) -> Option<gtk::Button> {
-    ui::find_widget_by_name(window.upcast_ref(), name)?
-        .downcast()
-        .ok()
+    widgets::find(window, name)
 }
 
 pub fn line_key_controller() -> Option<gtk::EventControllerKey> {

@@ -6,16 +6,13 @@ use gtk4 as gtk;
 use crate::cut_hear;
 use crate::ui::narrate_page_state::{NarratePage, PAGE as NARRATE_PAGE};
 use crate::ui::window::{self};
-use crate::ui::window_doors::find_widget_by_name;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
 pub(crate) const WIDGET: &str = "narrate-volume";
 
 /// `None` is "not this page": only the Narrate page builds it.
 pub(crate) fn scale(window: &adw::ApplicationWindow) -> Option<gtk::Scale> {
-    find_widget_by_name(window.upcast_ref(), WIDGET)?
-        .downcast()
-        .ok()
+    crate::ui::widgets::find(window, WIDGET)
 }
 
 /// Called from `build_window` after `set_content`: without a slot `ui::set_preview_volume` would lose the drag.

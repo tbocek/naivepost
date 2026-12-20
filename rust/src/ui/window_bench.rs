@@ -18,6 +18,7 @@ use crate::project::Project;
 use crate::run;
 use crate::runqueue;
 use crate::shell::{Page, Shell};
+use crate::ui::widgets::descendants;
 use crate::ui::window as ui;
 use crate::ui::window_page_state::{WindowPage, PAGE as WINDOW_PAGE};
 
@@ -390,18 +391,10 @@ pub(crate) fn paint_tabs(switcher: &adw::ViewSwitcher, shell: &Shell, project: &
 }
 
 pub(crate) fn tab_buttons(root: &gtk::Widget) -> Vec<gtk::Widget> {
-    let mut out = Vec::new();
-    for child in root.observe_children().iter::<glib::Object>() {
-        let Ok(child) = child else { continue };
-        let Ok(widget) = child.downcast::<gtk::Widget>() else {
-            continue;
-        };
-        if widget.downcast_ref::<gtk::Button>().is_some() {
-            out.push(widget.clone());
-        }
-        out.extend(tab_buttons(&widget));
-    }
-    out
+    descendants(root)
+        .into_iter()
+        .filter(|widget| widget.is::<gtk::Button>())
+        .collect()
 }
 
 pub(crate) fn has_label(widget: &gtk::Widget, text: &str) -> bool {
@@ -413,18 +406,6 @@ pub(crate) fn has_label(widget: &gtk::Widget, text: &str) -> bool {
 
 pub(crate) fn depth(widget: &gtk::Widget) -> usize {
     descendants(widget).len()
-}
-
-fn descendants(root: &gtk::Widget) -> Vec<gtk::Widget> {
-    let mut out = Vec::new();
-    for child in root.observe_children().iter::<glib::Object>() {
-        let Ok(child) = child else { continue };
-        if let Ok(widget) = child.downcast::<gtk::Widget>() {
-            out.push(widget.clone());
-            out.extend(descendants(&widget));
-        }
-    }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -13,6 +13,7 @@ use crate::narration::Entry;
 use crate::ui::narrate_page_speak;
 use crate::ui::narrate_picker;
 use crate::ui::narrate_volume;
+use crate::ui::widgets;
 use crate::voice_ref;
 
 #[derive(Debug, Clone, Default)]
@@ -648,16 +649,12 @@ thread_local! {
 }
 
 pub(crate) fn show(window: &adw::ApplicationWindow, said: &str) -> String {
-    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-        status.set_text(said);
-    }
+    widgets::say(window, said);
     said.to_string()
 }
 
 pub(crate) fn say(window: &adw::ApplicationWindow, said: &str) -> String {
-    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-        status.set_text(said);
-    }
+    widgets::say(window, said);
     crate::ui::window::log_line(said);
     said.to_string()
 }
@@ -864,77 +861,44 @@ pub fn wire(window: &adw::ApplicationWindow) {
         pitch.set_value(read_state().pitch);
         crate::ui::narrate_pitch::show_value(&win, read_state().pitch);
     }
-    if let Some(button) = crate::ui::line_step_button(&win, "narrate-back-3s") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_back(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "narrate-forward-3s") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_forward(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "narrate-play") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_preview_picture(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "narrate-add-line") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_narrate_add_line(&w);
-        });
-    }
+    widgets::on_click(&win, "narrate-back-3s", |w| {
+        press_back(w);
+    });
+    widgets::on_click(&win, "narrate-forward-3s", |w| {
+        press_forward(w);
+    });
+    widgets::on_click(&win, "narrate-play", |w| {
+        press_preview_picture(w);
+    });
+    widgets::on_click(&win, "narrate-add-line", |w| {
+        press_narrate_add_line(w);
+    });
     narrate_picker::wire(&win);
     wire_game_audio(&win);
     narrate_volume::wire(&win);
-    if let Some(button) = crate::ui::line_step_button(&win, "take-add") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            let selection = crate::ui::narrate_band::live_selection().unwrap_or((0.0, 0.0));
-            press_take_add(&w, selection);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "take-remove") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            let selection = crate::ui::narrate_band::live_selection().unwrap_or((0.0, 0.0));
-            press_take_remove(&w, selection);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "voice-add-file") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            crate::ui::narrate_voices::press_add_file(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "take-play") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_take_play(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "sample-play") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_sample_play(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "sample-stop") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_sample_stop(&w);
-        });
-    }
-    if let Some(button) = crate::ui::line_step_button(&win, "sample-reroll") {
-        let w = win.clone();
-        button.connect_clicked(move |_| {
-            press_sample_reroll(&w);
-        });
-    }
+    widgets::on_click(&win, "take-add", |w| {
+        let selection = crate::ui::narrate_band::live_selection().unwrap_or((0.0, 0.0));
+        press_take_add(w, selection);
+    });
+    widgets::on_click(&win, "take-remove", |w| {
+        let selection = crate::ui::narrate_band::live_selection().unwrap_or((0.0, 0.0));
+        press_take_remove(w, selection);
+    });
+    widgets::on_click(&win, "voice-add-file", |w| {
+        crate::ui::narrate_voices::press_add_file(w);
+    });
+    widgets::on_click(&win, "take-play", |w| {
+        press_take_play(w);
+    });
+    widgets::on_click(&win, "sample-play", |w| {
+        press_sample_play(w);
+    });
+    widgets::on_click(&win, "sample-stop", |w| {
+        press_sample_stop(w);
+    });
+    widgets::on_click(&win, "sample-reroll", |w| {
+        press_sample_reroll(w);
+    });
     if let Some(pitch) =
         widget_in(&win, "pitch-slider").and_then(|w| w.downcast::<gtk::Scale>().ok())
     {
@@ -1026,32 +990,18 @@ pub fn wire(window: &adw::ApplicationWindow) {
 fn wire_row_buttons(window: &adw::ApplicationWindow) {
     let count = read_state().entries.len();
     for index in 0..count {
-        if let Some(button) = crate::ui::line_step_button(window, &format!("line-speak-{index}")) {
-            let w = window.clone();
-            button.connect_clicked(move |_| {
-                press_line_speak(&w, index);
-            });
-        }
-        if let Some(button) = crate::ui::line_step_button(window, &format!("line-reroll-{index}")) {
-            let w = window.clone();
-            button.connect_clicked(move |_| {
-                press_line_reroll(&w, index);
-            });
-        }
-        if let Some(button) =
-            crate::ui::line_step_button(window, &format!("line-add-below-{index}"))
-        {
-            let w = window.clone();
-            button.connect_clicked(move |_| {
-                crate::ui::narrate_lines::press_line_add_below(&w, index);
-            });
-        }
-        if let Some(button) = crate::ui::line_step_button(window, &format!("line-remove-{index}")) {
-            let w = window.clone();
-            button.connect_clicked(move |_| {
-                crate::ui::narrate_lines::press_line_remove(&w, index);
-            });
-        }
+        widgets::on_click(window, &format!("line-speak-{index}"), move |w| {
+            press_line_speak(w, index);
+        });
+        widgets::on_click(window, &format!("line-reroll-{index}"), move |w| {
+            press_line_reroll(w, index);
+        });
+        widgets::on_click(window, &format!("line-add-below-{index}"), move |w| {
+            crate::ui::narrate_lines::press_line_add_below(w, index);
+        });
+        widgets::on_click(window, &format!("line-remove-{index}"), move |w| {
+            crate::ui::narrate_lines::press_line_remove(w, index);
+        });
         if let Some(field) =
             crate::ui::narrate_page::widget_in(window, &format!("line-time-{index}"))
                 .and_then(|w| w.downcast::<gtk::Entry>().ok())

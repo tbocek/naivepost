@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::cut::{Cut, Fx, Seg};
+use crate::cut::{Cut, Fx};
 use crate::layout;
 use crate::ui::cut_tracks::{self, Scene};
 /// The spec image's width; the height is the band's own rows, so no picture row is cut off.
@@ -140,12 +140,7 @@ pub fn stage_envelope(dir: &Path, lane: &str) -> Result<(), String> {
 
 pub fn staged_cut() -> Cut {
     Cut {
-        segs: vec![Seg {
-            s: 0.0,
-            e: 300.0,
-            cam: 0,
-            ..Default::default()
-        }],
+        segs: crate::snapshot::kept(&[(0.0, 300.0)]),
         fx: vec![
             Fx {
                 kind: "zoom".to_string(),

@@ -1,9 +1,10 @@
 //! F5.6 S2: the real `youtube` call — §3.9's six tools answered by the rules that already exist.
 
 use crate::clip_pass_ask::wording;
-use crate::exchanges::{Message, Mode, Part, ToolCall};
+use crate::exchanges::{Message, Part, ToolCall};
 use crate::layout::Tree;
 use crate::llm_request;
+use crate::llm_tool_refusal_leg;
 use crate::produce_details::FrameAt;
 use crate::produce_upload as upload;
 use crate::project::Publish;
@@ -22,45 +23,6 @@ pub struct Collected {
     pub publish: Publish,
     pub wrote: bool,
     pub answers: Vec<String>,
-}
-
-/// S5's resend: the same messages and mode with no `tools` field, through the same timed leg (§09 §10).
-#[allow(clippy::too_many_arguments)]
-fn resend_without_tools(
-    tree: &Tree,
-    conversation: &[Message],
-    model: &str,
-    mode: Mode,
-    endpoint: &services::Endpoint,
-    base: &crate::requests::Request,
-    cancelled: &dyn Fn() -> bool,
-    dial_error: &std::rc::Rc<std::cell::RefCell<Option<String>>>,
-    spoken: &std::rc::Rc<std::cell::RefCell<String>>,
-) -> Result<tool_loop::Turn, String> {
-    let bare = llm_request::body(STEP, model, conversation, mode, None, true)?.to_string();
-    let reply = crate::llm_retry_leg::dial(
-        STEP,
-        tree,
-        base,
-        endpoint,
-        &bare,
-        cancelled,
-        &crate::ui::window::log_line,
-        &crate::llm_retry_leg::nap,
-    );
-    match reply.answer {
-        Ok(sent) => read_turn(&sent, dial_error, spoken),
-        Err(again) => {
-            let again = format!("{STEP} call to {model}: {again}");
-            dial_error.borrow_mut().get_or_insert(again.clone());
-            Err(again)
-        }
-    }
-}
-
-/// S5's refusal goes to the window's log (the run's `log` is unreachable from the ask closure); once per server.
-fn say_refused(why: &str) {
-    crate::ui::window::log_line(&tool_loop::refused_log(STEP, why));
 }
 
 fn read_turn(
@@ -206,72 +168,50 @@ where
         let endpoint = services::llm_endpoint(&conf);
         let base = server_leg::base_row(Server::Llm, &model, "chat", "", STEP, "upload");
         // §3's patience, except a 4xx refusing the `tools` field: that comes back unretried for the resend.
-        let reply = crate::llm_retry_leg::dial(
-            STEP,
-            tree,
-            &base,
-            &endpoint,
-            &sent_body,
-            cancelled,
-            &crate::ui::window::log_line,
-            &crate::llm_retry_leg::nap,
-        );
-        let sent = match reply.answer {
+        let dial = |body: &str| {
+            crate::llm_retry_leg::dial(
+                STEP,
+                tree,
+                &base,
+                &endpoint,
+                body,
+                cancelled,
+                &crate::ui::window::log_line,
+                &crate::llm_retry_leg::nap,
+            )
+        };
+        let dialled = dial(&sent_body).answer;
+        let sent = match llm_tool_refusal_leg::answered(STEP, &model, &endpoint.url, dialled) {
             Ok(sent) => sent,
-            Err(why) => {
-                let why = format!("{STEP} call to {model}: {why}");
-                // S5: the first round's field was refused: resend without it, said once; a dead server falls through.
-                if offered.is_some()
-                    && rounds == 1
-                    && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-                {
-                    say_refused(&why);
+            Err(failed) => {
+                // The rule reads this call's own wording of the failure here.
+                let why = failed.told;
+                // S5: the first round's field was refused: the same messages and mode go again without it, said
+                // once in the window's log (the run's `log` is unreachable from here); a dead server falls through.
+                if llm_tool_refusal_leg::resend_bare(
+                    STEP,
+                    &endpoint.url,
+                    offered.is_some(),
+                    rounds,
+                    &why,
+                    &crate::ui::window::log_line,
+                ) {
                     rounds += 1;
-                    return resend_without_tools(
-                        tree,
-                        conversation,
-                        &model,
-                        mode,
-                        &endpoint,
-                        &base,
-                        cancelled,
-                        &dial_error,
-                        &spoken_ref,
-                    );
+                    let bare = llm_request::body(STEP, &model, conversation, mode, None, true)?
+                        .to_string();
+                    return match dial(&bare).answer {
+                        Ok(sent) => read_turn(&sent, &dial_error, &spoken_ref),
+                        Err(again) => {
+                            let again = format!("{STEP} call to {model}: {again}");
+                            dial_error.borrow_mut().get_or_insert(again.clone());
+                            Err(again)
+                        }
+                    };
                 }
                 dial_error.borrow_mut().get_or_insert(why.clone());
                 return Err(why);
             }
         };
-        if !sent.ok() {
-            // The server's own message says whether the `tools` field was refused; a bare 400 cannot tell.
-            let why = format!(
-                "{STEP} call to {model} at {} answered {}: {}",
-                endpoint.url,
-                sent.status,
-                sent.body.trim()
-            );
-            if offered.is_some()
-                && rounds == 1
-                && crate::llm_tools_offer::honour_refusal(&endpoint.url, &why, 1)
-            {
-                say_refused(&why);
-                rounds += 1;
-                return resend_without_tools(
-                    tree,
-                    conversation,
-                    &model,
-                    mode,
-                    &endpoint,
-                    &base,
-                    cancelled,
-                    &dial_error,
-                    &spoken_ref,
-                );
-            }
-            dial_error.borrow_mut().get_or_insert(why.clone());
-            return Err(why);
-        }
         read_turn(&sent, &dial_error, &spoken_ref)
     };
     let mut run_tool = |asked: &ToolCall| -> String {

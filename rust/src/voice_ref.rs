@@ -442,16 +442,7 @@ pub fn recut_for_voice(
     }
 
     let semitones = narrate_data::read_pitch(tree);
-    if semitones.abs() < f64::EPSILON {
-        copy_file(&base, &served)?;
-    } else {
-        let shift = shift_args(
-            &base.display().to_string(),
-            &served.display().to_string(),
-            semitones,
-        );
-        run_ffmpeg(ffmpeg, &shift)?;
-    }
+    serve_pitched(ffmpeg, &base, &served, semitones)?;
     Ok(Built {
         base,
         served,
@@ -580,16 +571,7 @@ pub fn build(tree: &Tree, source: &str, ffmpeg: &str, semitones: f64) -> Result<
     let level = level_args(&stage_source, &base.display().to_string());
     run_ffmpeg(ffmpeg, &level)?;
 
-    if semitones.abs() < f64::EPSILON {
-        copy_file(&base, &served)?;
-    } else {
-        let shift = shift_args(
-            &base.display().to_string(),
-            &served.display().to_string(),
-            semitones,
-        );
-        run_ffmpeg(ffmpeg, &shift)?;
-    }
+    serve_pitched(ffmpeg, &base, &served, semitones)?;
     Ok(Built {
         // `build` levels a whole recording, so its length is what it cut and no hand picked anything.
         seconds: wav_seconds(&base).unwrap_or(0.0),
@@ -641,6 +623,19 @@ pub fn store_sample(tree: &Tree, voice: &str, text: &str, bytes: &[u8]) -> Resul
     }
     std::fs::write(&file, bytes).map_err(|err| format!("{}: {err}", file.display()))?;
     Ok(())
+}
+
+/// The served file is the levelled one at the chosen pitch: a copy when the pitch is 0, a shift otherwise.
+fn serve_pitched(ffmpeg: &str, base: &Path, served: &Path, semitones: f64) -> Result<(), String> {
+    if semitones.abs() < f64::EPSILON {
+        return copy_file(base, served);
+    }
+    let shift = shift_args(
+        &base.display().to_string(),
+        &served.display().to_string(),
+        semitones,
+    );
+    run_ffmpeg(ffmpeg, &shift)
 }
 
 fn run_ffmpeg(ffmpeg: &str, args: &[String]) -> Result<(), String> {

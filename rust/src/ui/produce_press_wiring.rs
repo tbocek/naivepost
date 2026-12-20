@@ -1,8 +1,6 @@
 //! F5.7 Page runs — the legs a Produce-page click hands a `produce_presses` walk, built per press so each reads
 //! the world at call time.
 
-use adw::prelude::*;
-
 use crate::produce_runs as runs;
 use crate::ui::produce_page;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
@@ -333,9 +331,7 @@ pub fn transcode_from_button(window: &adw::ApplicationWindow) {
 }
 
 fn report(window: &adw::ApplicationWindow, said: String) -> String {
-    if let Some(status) = crate::ui::window::find_status(window.upcast_ref()) {
-        status.set_text(&said);
-    }
+    crate::ui::widgets::say(window, &said);
     crate::ui::window::log_line(&said);
     said
 }

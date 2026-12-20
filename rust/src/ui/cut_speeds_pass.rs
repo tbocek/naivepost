@@ -7,22 +7,12 @@ use crate::ui::window;
 
 /// Placed speeds go through `record_edit`, never `seed_review_cut`, so one ↶ takes the pass back.
 pub fn run_speeds_pass(window: &adw::ApplicationWindow) -> String {
-    let inputs = window::pass_inputs();
-    let cut_ = window::newest_review_cut();
-    let out = walk_speeds(&inputs, &cut_);
-    window::land_pass(window, &cut_, &out);
-    out.said
+    clip_pass::run(window, walk_speeds)
 }
 
 pub fn walk_speeds(inputs: &window::PassInputs, cut_: &crate::cut::Cut) -> window::PassOut {
-    // An ask no answer reached is said as that, not as an answer of nothing (§09 §2 S8).
-    let failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    walk_speeds_with(inputs, cut_, &failed, &|round, batch| {
-        let (calls, why) = ask_speeds(inputs, cut_, batch, round);
-        if why.is_some() {
-            *failed.borrow_mut() = why;
-        }
-        calls
+    walk_speeds_with(inputs, cut_, &|round, batch| {
+        ask_speeds(inputs, cut_, batch, round)
     })
 }
 
@@ -30,13 +20,9 @@ pub fn run_speeds_pass_with_reply(
     window: &adw::ApplicationWindow,
     calls: &[crate::cut_speed_pass::Call],
 ) -> String {
-    let inputs = window::pass_inputs();
-    let over = window::newest_review_cut();
-    let out = walk_speeds_with(&inputs, &over, &std::cell::RefCell::new(None), &|_, _| {
-        calls.to_vec()
-    });
-    window::land_pass(window, &over, &out);
-    out.said
+    clip_pass::run(window, |inputs, over| {
+        walk_speeds_with(inputs, over, &|_, _| (calls.to_vec(), None))
+    })
 }
 
 /// No calls when there is nothing to ask about or nowhere to ask it.
@@ -45,7 +31,7 @@ fn ask_speeds(
     cut_: &crate::cut::Cut,
     batch: &crate::tools::clips::Clips,
     attempt: u32,
-) -> (Vec<crate::cut_speed_pass::Call>, Option<String>) {
+) -> clip_pass::Asked<crate::cut_speed_pass::Call> {
     let Some(tree) = inputs.tree.as_ref() else {
         window::log_line("!!! speed: no project folder to ask from -- nothing asked");
         return (Vec::new(), None);
@@ -72,25 +58,19 @@ fn ask_speeds(
         attempt,
         &crate::cancel_leg::cancel_check_now(),
     );
-    if asked.failed {
-        return (asked.calls, Some(asked.reason));
-    }
-    (asked.calls, None)
+    (asked.calls, asked.failed.then_some(asked.reason))
 }
 
 /// `ask` is called once per round, so a retry asks again.
 fn walk_speeds_with(
     inputs: &window::PassInputs,
     cut_: &crate::cut::Cut,
-    failed: &std::cell::RefCell<Option<String>>,
-    ask: &dyn Fn(u32, &crate::tools::clips::Clips) -> Vec<crate::cut_speed_pass::Call>,
+    ask: &dyn Fn(u32, &crate::tools::clips::Clips) -> clip_pass::Asked<crate::cut_speed_pass::Call>,
 ) -> window::PassOut {
-    if !policy::pass_runs(&inputs.policy, policy::Pass::Speeds) {
-        return window::PassOut {
-            said: "speeds are off \u{2014} the context ruled them out".to_string(),
-            cut: None,
-        };
+    if let Some(off) = clip_pass::ruled_out(&inputs.policy, policy::Pass::Speeds) {
+        return clip_pass::unchanged(off);
     }
+    let failed = std::cell::RefCell::new(None);
     let mut cut_ = cut_.clone();
     let mut changed = false;
     let mut batch = clip_pass::visible_clips(&cut_);
@@ -101,7 +81,10 @@ fn walk_speeds_with(
     let footage = crate::cut_speed_pass::footage_total(&batch);
 
     let (placed, refusals) = clip_pass::rounds(
-        &|attempt| crate::cut_speed_pass::place(&batch, &ask(attempt, &batch)),
+        &|attempt| {
+            let calls = clip_pass::noting(&failed, ask(attempt, &batch));
+            crate::cut_speed_pass::place(&batch, &calls)
+        },
         &|_| None,
         crate::cut_speed_pass::rejected,
     );
@@ -118,16 +101,7 @@ fn walk_speeds_with(
         None => crate::cut_speed_pass::no_answer(),
     };
     clip_pass::say_refusals(&mut said, refusals);
-    if let (Some(why), false) = (failed.borrow().clone(), changed) {
-        said = format!("speed: no answer came back ({why}) \u{2014} the cut stands as it was");
-        window::log_line(&format!("!!! {said}"));
-    } else {
-        window::log_line(&said);
-    }
-    window::PassOut {
-        said,
-        cut: changed.then_some(cut_),
-    }
+    clip_pass::finish("speed", said, failed.into_inner(), changed.then_some(cut_))
 }
 
 /// The clips some spoken line of the session timeline overlaps (`session.tsv`, its SPEAKER and NARRATOR rows).

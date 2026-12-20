@@ -3,8 +3,8 @@
 use adw::prelude::*;
 
 use crate::produce_flow;
-use crate::ui::narrate_voices::set_status as say;
 use crate::ui::produce_page_state::{ProducePage, PAGE};
+use crate::ui::widgets::say;
 
 pub fn open_dialog() -> Option<adw::MessageDialog> {
     PAGE.with(

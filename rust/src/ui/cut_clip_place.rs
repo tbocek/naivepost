@@ -216,14 +216,7 @@ pub fn drag_to(window: &adw::ApplicationWindow, dx: f64, last: bool) {
     let line = crate::ui::window_selection::preview_playhead();
     let at = dragged_to(&drag.geo, drag.from, drag.press_x, dx, line);
     let next = placed_at(&drag.cut, &drag.base, at);
-    if next != window::newest_review_cut() {
-        if drag.pushed {
-            crate::ui::window_history_zoom::amend_edit(window, &next);
-        } else {
-            window::record_edit(window, &next);
-            drag.pushed = true;
-        }
-    }
+    crate::ui::window_history_zoom::record_drag(window, &next, &mut drag.pushed);
     if !last {
         HELD.with(|held| *held.borrow_mut() = Some(drag.clone()));
     }

@@ -55,23 +55,10 @@ pub fn press_through_page(window: &adw::ApplicationWindow) -> String {
 }
 
 pub fn base_cut() -> crate::cut::Cut {
-    crate::cut::Cut {
-        segs: vec![
-            crate::cut::Seg {
-                s: 0.0,
-                e: SCENE_GAP_START - GAP_SECONDS,
-                cam: 0,
-                ..Default::default()
-            },
-            crate::cut::Seg {
-                s: SCENE_GAP_START,
-                e: LANE_SECONDS,
-                cam: 0,
-                ..Default::default()
-            },
-        ],
-        ..Default::default()
-    }
+    crate::snapshot::kept_cut(&[
+        (0.0, SCENE_GAP_START - GAP_SECONDS),
+        (SCENE_GAP_START, LANE_SECONDS),
+    ])
 }
 
 fn write_words_files(tree: &Tree) -> Result<(), String> {

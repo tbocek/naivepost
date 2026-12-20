@@ -6,8 +6,12 @@ use gtk4 as gtk;
 use crate::cut::Cut;
 use crate::fx_text;
 use crate::fx_zoom;
+use crate::ui::cut_form_drawer::Drawer;
 use crate::ui::cut_preview_frame;
+use crate::ui::widgets;
 use crate::ui::window::{self, record_edit, selection, set_held_effect};
+
+pub(crate) const ZOOM: Drawer<fx_zoom::Form> = Drawer::new("zoom", |page| &page.zoom_form);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pressed {
@@ -239,9 +243,7 @@ const OVERLAYS_NAME: &str = "preview-overlays";
 
 fn overlay_stack(win: &adw::ApplicationWindow) -> Option<gtk::Box> {
     let content = win.content()?;
-    window::find_widget_by_name(&content, OVERLAYS_NAME)?
-        .downcast::<gtk::Box>()
-        .ok()
+    crate::ui::widgets::find::<gtk::Box>(&content, OVERLAYS_NAME)
 }
 
 fn plate_widget(win: &adw::ApplicationWindow) -> Option<gtk::Label> {
@@ -264,8 +266,7 @@ fn ensure_plate(stack: &gtk::Box) -> gtk::Label {
 }
 
 fn plate_in(stack: &gtk::Box) -> Option<gtk::Label> {
-    window::find_widget_by_name(stack.upcast_ref(), PLATE_NAME)
-        .and_then(|w| w.downcast::<gtk::Label>().ok())
+    crate::ui::widgets::find::<gtk::Label>(stack, PLATE_NAME)
 }
 
 fn hide_plate(win: &adw::ApplicationWindow) {
@@ -351,19 +352,11 @@ pub fn set_zoom_armed(armed: bool) {
 }
 
 pub fn zoom_form_open() -> Option<fx_zoom::Form> {
-    CUT_PAGE.with(
-        |CutPage {
-             zoom_form: cell, ..
-         }| cell.borrow().clone(),
-    )
+    ZOOM.open()
 }
 
 pub fn set_zoom_form(form: Option<fx_zoom::Form>) {
-    CUT_PAGE.with(
-        |CutPage {
-             zoom_form: cell, ..
-         }| *cell.borrow_mut() = form,
-    );
+    ZOOM.set(form);
 }
 
 pub const PREVIEW_PANEL_W: f64 = 240.0;
@@ -424,61 +417,19 @@ pub fn zoom_drag_ended_with_source(
     ui::land_zoom_form(window)
 }
 
-fn zoom_form_box_raw(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
-    let content = window.content()?;
-    ui::find_widget_by_name(&content, &cut_zoom_form_name())?
-        .downcast::<gtk::Box>()
-        .ok()
-}
-
-fn cut_zoom_form_name() -> String {
-    format!("zoom-form-{}", crate::shell::Page::Cut.label())
-}
-
 pub fn zoom_form_box(window: &adw::ApplicationWindow) -> Option<gtk::Box> {
     // Only the owning window: every tab builds a `zoom-form` and a closed window's tree survives parented.
-    if !ui::zoom_form_owner(window) {
+    if !ZOOM.owned_by(window) {
         return None;
     }
-    let content = window.content()?;
-    ui::find_widget_by_name(&content, &cut_zoom_form_name())?
-        .downcast::<gtk::Box>()
-        .ok()
+    ZOOM.holder(window)
 }
 
 /// F3.1 S4: draw `Zoom at m:ss`; children are cleared from the holder, never by name.
 pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
-    if let Some(holder) = zoom_form_box_raw(window) {
-        holder.set_visible(false);
-        let stale: Vec<gtk::Widget> = holder
-            .observe_children()
-            .iter::<glib::Object>()
-            .flatten()
-            .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-            .collect();
-        for old in stale {
-            holder.remove(&old);
-        }
-    }
-    // Built into locals and appended last in one pass (GTK asserts on appending a parented widget).
-    CUT_PAGE.with(
-        |CutPage {
-             last_zoom_window: cell,
-             ..
-         }| *cell.borrow_mut() = Some(window.clone()),
-    );
-    let Some(holder) = zoom_form_box(window) else {
+    let Some(holder) = ZOOM.emptied(window) else {
         return;
     };
-    let stale: Vec<gtk::Widget> = holder
-        .observe_children()
-        .iter::<glib::Object>()
-        .flatten()
-        .filter_map(|child| child.downcast::<gtk::Widget>().ok())
-        .collect();
-    for old in stale {
-        holder.remove(&old);
-    }
 
     let heading = gtk::Label::new(Some(&fx_zoom::form_title(form.at)));
     heading.set_widget_name("zoom-heading");
@@ -521,9 +472,7 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
         "zoom-field-fade-in",
         &trim_seconds(form.trans),
     );
-    if let Some(entry) = find_named(fade_in.upcast_ref(), "zoom-field-fade-in")
-        .and_then(|w| w.downcast::<gtk::Entry>().ok())
-    {
+    if let Some(entry) = widgets::find::<gtk::Entry>(&fade_in, "zoom-field-fade-in") {
         entry.set_sensitive(!form.stay);
         if form.stay {
             entry.set_tooltip_text(Some(fx_zoom::NO_GLIDE_IN));
@@ -535,9 +484,7 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
         "zoom-field-fade-out",
         &trim_seconds(form.tout),
     );
-    if let Some(entry) = find_named(fade_out.upcast_ref(), "zoom-field-fade-out")
-        .and_then(|w| w.downcast::<gtk::Entry>().ok())
-    {
+    if let Some(entry) = widgets::find::<gtk::Entry>(&fade_out, "zoom-field-fade-out") {
         let greyed = fx_zoom::fade_out_greyed(form.stay);
         entry.set_sensitive(!greyed);
         if greyed {
@@ -545,9 +492,6 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
         }
     }
 
-    let curve_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let curve_key = gtk::Label::new(Some(fx_zoom::FORM_FIELDS[4]));
-    curve_key.set_xalign(0.0);
     let curve_value = gtk::DropDown::from_strings(&fx_zoom::ZOOM_CURVES);
     curve_value.set_widget_name("zoom-field-curve");
     curve_value.set_tooltip_text(Some(fx_zoom::CURVE_HELP));
@@ -558,8 +502,7 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
             .position(|name| *name == shown)
             .unwrap_or(0) as u32,
     );
-    curve_row.append(&curve_key);
-    curve_row.append(&curve_value);
+    let curve_row = widgets::keyed(fx_zoom::FORM_FIELDS[4], &curve_value);
     {
         let owner = window.clone();
         curve_value.connect_selected_notify(move |choice| {
@@ -582,8 +525,6 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
             let _ = ui::land_zoom_form(&owner);
         });
     }
-
-    let footer = super::cut_form_buttons::form_note("zoom");
 
     // Handlers go on before parenting: `set_active(true)` fires `toggled`, which would write `stay` unchosen.
     let owner = window.clone();
@@ -628,13 +569,8 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
     holder.append(&fade_in);
     holder.append(&fade_out);
     holder.append(&curve_row);
-    holder.append(&footer);
-    holder.set_visible(true);
-    set_zoom_form(Some(form.clone()));
-    crate::ui::cut_form_live::begin(window, "zoom");
-    super::cut_form_buttons::wire_live_fields(window, "zoom", |win| {
-        let _ = ui::land_zoom_form(win);
-    });
+    holder.append(&ZOOM.note());
+    ZOOM.shown(window, &holder, form.clone(), ui::land_zoom_form);
     crate::ui::cut_form_frame::set_pinned(
         window,
         crate::ui::cut_form_frame::open_form_title().as_deref(),
@@ -642,17 +578,12 @@ pub fn show_zoom_form(window: &adw::ApplicationWindow, form: &fx_zoom::Form) {
 }
 
 pub fn zoom_field_row(label: &str, help: &str, name: &str, value: &str) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let key = gtk::Label::new(Some(label));
-    key.set_xalign(0.0);
-    row.append(&key);
     let entry = gtk::Entry::new();
     entry.set_widget_name(name);
     entry.set_text(value);
     entry.set_tooltip_text(Some(help));
     entry.set_width_chars(6);
-    row.append(&entry);
-    row
+    widgets::keyed(label, &entry)
 }
 
 pub fn trim_seconds(seconds: f64) -> String {
@@ -661,20 +592,6 @@ pub fn trim_seconds(seconds: f64) -> String {
     } else {
         format!("{seconds}")
     }
-}
-
-fn find_named(node: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if node.widget_name() == name {
-        return Some(node.clone());
-    }
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if let Some(found) = find_named(&current, name) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
 }
 
 fn store_zoom_stay(stay: bool) {
@@ -707,17 +624,7 @@ fn store_zoom_stay(stay: bool) {
 }
 
 pub fn zoom_entry(name: &str) -> Option<gtk::Entry> {
-    CUT_PAGE.with(
-        |CutPage {
-             last_zoom_window: cell,
-             ..
-         }| {
-            cell.borrow()
-                .as_ref()
-                .and_then(|w| ui::find_widget_by_name(w.upcast_ref(), name))
-                .and_then(|w| w.downcast::<gtk::Entry>().ok())
-        },
-    )
+    ZOOM.find(name)
 }
 
 /// F3.1 S2: the box's size in the picture's pixels: always the pinned frame, never the realized allocation (which

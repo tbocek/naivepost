@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 
-use crate::ui::window::find_status;
+use crate::ui::widgets::say;
 use crate::{cut, cut_play_leg, cut_review, cut_screen, preview, ui};
 pub const PLAY_LABEL: &str = crate::cut_screen::PLAY_GLYPH_REVIEW;
 pub const PAUSE_LABEL: &str = "\u{23f8}\u{2702}\u{2702}";
@@ -61,23 +61,7 @@ pub fn paint(window: &adw::ApplicationWindow) {
     button.set_sensitive(cut_screen::can_review(
         &ui::window_preview::newest_review_cut(),
     ));
-    let player = ui::preview_player();
-    // ⏸ also needs the transport playing, since a parked review owes a ▶.
-    let [_recording_lit, _cut_lit, ours_lit] =
-        crate::tab_states::preview_lits(&crate::cut_screen::Preview {
-            cut_only: player.cut_only,
-            reviewing: player.reviewing,
-        });
-    crate::ui::cut_record_play::set_steady_label(
-        &button,
-        if ours_lit && player.transport.playing {
-            PAUSE_LABEL
-        } else {
-            PLAY_LABEL
-        },
-        &[PLAY_LABEL, PAUSE_LABEL],
-    );
-    crate::ui::cut_record_play::light_lit(window);
+    crate::ui::cut_record_play::paint_face(window, &button, 2, PLAY_LABEL, PAUSE_LABEL);
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,13 +91,6 @@ pub fn step(cut_: &cut::Cut, review: &mut cut_review::Review, from: f64) -> Outc
         cut_review::Move::Lost => Outcome::LineMoved {
             status: cut_review::LINE_MOVED,
         },
-    }
-}
-
-/// The Cut page has no review readout; every preview sentence goes to the status row (§D).
-fn say(window: &adw::ApplicationWindow, line: &str) {
-    if let Some(status) = find_status(window.upcast_ref()) {
-        status.set_text(line);
     }
 }
 
